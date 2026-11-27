@@ -196,8 +196,12 @@
 
             var table = '<table>';
             for (var key in props) { 
-                if (key !== 'geometry' && key !== 'id') { 
-                    table += '<tr><td>' + key + '</td><td>' + props[key] + '</td></tr>'; 
+                if (key !== 'geometry' && key !== 'id') {
+                    var val = props[key];
+                    // Omit attributes with null, undefined, or empty/whitespace-only string values
+                    if (val !== null && val !== undefined && String(val).trim() !== '') {
+                        table += '<tr><td>' + key + '</td><td>' + val + '</td></tr>'; 
+                    }
                 } 
             }
             table += '</table>';
