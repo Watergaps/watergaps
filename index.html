@@ -114,7 +114,6 @@
         proj4.defs('EPSG:3857','+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs');
         var container = document.getElementById('popup'), content = document.getElementById('popup-content'), closer = document.getElementById('popup-closer');
         var overlay = new ol.Overlay({ element: container, autoPan: true });
-        closer.onclick = function() { overlay.setPosition(undefined); return false; };
 
         var esriTopo = new ol.layer.Tile({ title: 'ESRI World Topo', type: 'base', visible: true, source: new ol.source.XYZ({ url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', crossOrigin: 'anonymous' }) });
         var openTopo = new ol.layer.Tile({ title: 'OpenTopoMap', visible: true, opacity: 0.7, source: new ol.source.XYZ({ url: 'https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png', crossOrigin: 'anonymous' }) });
@@ -124,20 +123,26 @@
         var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: false });
         map.addControl(ls);
 
-        // Highlight Layer Setup
+        // Highlight Layer Setup (Always visible above all vector layers)
         var highlightSource = new ol.source.Vector();
         var highlightLayer = new ol.layer.Vector({
             source: highlightSource,
             zIndex: 9999,
             style: new ol.style.Style({
                 image: new ol.style.Circle({
-                    radius: 10,
-                    fill: new ol.style.Fill({ color: 'rgba(255, 204, 0, 0.8)' }),
+                    radius: 9,
+                    fill: new ol.style.Fill({ color: 'rgba(255, 204, 0, 0.9)' }),
                     stroke: new ol.style.Stroke({ color: '#ff3300', width: 3 })
                 })
             })
         });
         map.addLayer(highlightLayer);
+
+        closer.onclick = function() {
+            overlay.setPosition(undefined);
+            highlightSource.clear();
+            return false;
+        };
 
         // Reference store for the TD Reach layer
         var tdReachLayer = null;
@@ -175,43 +180,46 @@
             var q = document.getElementById('search-input').value.trim();
             if (q.length < 3) return;
 
-            fetch('https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(q))
-                .then(r => r.json())
+            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
+                headers: { 'Accept': 'application/json' }
+            })
+                .then(r => {
+                    if (!r.ok) throw new Error('Network response was not ok');
+                    return r.json();
+                })
                 .then(data => {
-                    if (data.length > 0) {
-                        var coord = ol.proj.fromLonLat([parseFloat(data[0].lon), parseFloat(data[0].lat)]);
+                    if (data && data.length > 0) {
+                        var lon = parseFloat(data[0].lon);
+                        var lat = parseFloat(data[0].lat);
+                        var coord = ol.proj.fromLonLat([lon, lat]);
+
+                        // Always clear previous markers and place the search dot at the exact matched coordinate
                         highlightSource.clear();
+                        var searchMarker = new ol.Feature({
+                            geometry: new ol.geom.Point(coord),
+                            name: data[0].display_name
+                        });
+                        highlightSource.addFeature(searchMarker);
 
                         // Check for nearby TD Reach feature in vector layer
                         var matchedFeature = null;
                         var searchBuffer = 25000; // Search within ~25km radius
                         
-                        if (tdReachLayer) {
+                        if (tdReachLayer && tdReachLayer.getSource().getFeatures().length > 0) {
                             var source = tdReachLayer.getSource();
                             var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(coord), searchBuffer);
                             
-                            // Check intersecting features
                             source.forEachFeatureIntersectingExtent(searchExtent, function(f) {
                                 if (!matchedFeature) matchedFeature = f;
                             });
                         }
 
                         if (matchedFeature) {
-                            // Focus map on matched TD reach coordinate
                             var targetExtent = matchedFeature.getGeometry().getExtent();
                             var centerCoord = ol.extent.getCenter(targetExtent);
                             map.getView().animate({ center: centerCoord, zoom: 11, duration: 1200 });
-                            
-                            // Directly display feature attributes!
                             renderFeaturePopup(matchedFeature, centerCoord);
                         } else {
-                            // Fallback: Show yellow point highlight for general searches
-                            var feature = new ol.Feature({
-                                geometry: new ol.geom.Point(coord),
-                                name: data[0].display_name
-                            });
-                            highlightSource.addFeature(feature);
-
                             map.getView().animate({ center: coord, zoom: 11, duration: 1200 });
                             content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
                             overlay.setPosition(coord);
@@ -225,7 +233,8 @@
                     alert("Error retrieving location data.");
                 });
         };
-        document.getElementById('search-input').onkeypress = (e) => { 
+
+        document.getElementById('search-input').onkeypress = function(e) { 
             if (e.key === "Enter") document.getElementById('search-btn').click(); 
         };
 
@@ -265,7 +274,11 @@
         ls.showPanel();
         
         map.on('singleclick', function(evt) {
-            var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) { return f; });
+            var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
+                // Ignore the search highlight marker on click so underlying layers can be inspected
+                if (highlightSource.getFeatures().indexOf(f) !== -1) return null;
+                return f;
+            });
             if (feature) {
                 renderFeaturePopup(feature, evt.coordinate);
             } else { 
