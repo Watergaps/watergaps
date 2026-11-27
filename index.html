@@ -41,6 +41,8 @@
                 box-shadow: 0 1px 5px rgba(0,0,0,0.1);
             }
             #search-input { border: none; padding: 8px 12px; font-size: 12px; flex-grow: 1; outline: none; }
+            #clear-search-btn { background: transparent; color: #888; border: none; padding: 0 8px; cursor: pointer; font-size: 12px; display: none; }
+            #clear-search-btn:hover { color: #222; }
             #search-btn { background: #444; color: white; border: none; padding: 0 15px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
             #search-btn:hover { background: #222; }
 
@@ -105,7 +107,11 @@
             </span>
         </div>
 
-        <div id="search-container"><input type="text" id="search-input" placeholder="Search river or location..."><button id="search-btn">🔍</button></div>
+        <div id="search-container">
+            <input type="text" id="search-input" placeholder="Search river or location...">
+            <button id="clear-search-btn" title="Clear search marker">✖</button>
+            <button id="search-btn">🔍</button>
+        </div>
 
         <div id="map"></div>
         <div id="popup" class="ol-popup"><a href="#" id="popup-closer" class="ol-popup-closer"></a><div id="popup-content"></div></div>
@@ -144,10 +150,19 @@
         });
         map.addLayer(highlightLayer);
 
+        // Closing the popup ONLY closes the info box; the search dot remains on the map
         closer.onclick = function() {
             overlay.setPosition(undefined);
-            highlightSource.clear();
             return false;
+        };
+
+        // Optional clear button inside search bar to remove the dot when desired
+        var clearBtn = document.getElementById('clear-search-btn');
+        clearBtn.onclick = function() {
+            highlightSource.clear();
+            overlay.setPosition(undefined);
+            document.getElementById('search-input').value = '';
+            clearBtn.style.display = 'none';
         };
 
         // Reference store for the TD Reach layer
@@ -206,17 +221,19 @@
                 var lat = parseFloat(data[0].lat);
                 var searchedCoord = ol.proj.fromLonLat([lon, lat]);
 
-                // 1. Place a dot at the exact searched coordinate (works for towns, rivers, or any place)
+                // 1. Place the yellow dot at the exact searched coordinate
                 highlightSource.clear();
                 var locationDot = new ol.Feature({
                     geometry: new ol.geom.Point(searchedCoord),
-                    isSearchMarker: true
+                    isSearchMarker: true,
+                    label: data[0].display_name
                 });
                 highlightSource.addFeature(locationDot);
+                clearBtn.style.display = 'inline-block';
 
-                // 2. Check if there is a nearby TD Reach within 25km
+                // 2. Only auto-open a TD Reach popup if the search is directly on a reach (within 1.5 km)
                 var matchedFeature = null;
-                var searchBuffer = 25000;
+                var searchBuffer = 1500;
                 if (tdReachLayer && tdReachLayer.getSource()) {
                     var source = tdReachLayer.getSource();
                     var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), searchBuffer);
@@ -225,7 +242,7 @@
                     });
                 }
 
-                // 3. Center on the searched location and show appropriate popup
+                // 3. Center on the searched location and display popup
                 map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
 
                 if (matchedFeature) {
@@ -287,12 +304,17 @@
         
         map.on('singleclick', function(evt) {
             var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
-                if (f.get('isSearchMarker')) return null;
+                if (f.get('isSearchMarker')) {
+                    // Clicking the yellow dot re-opens its location label if the popup was closed
+                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + f.get('label') + '</span>';
+                    overlay.setPosition(evt.coordinate);
+                    return 'handled';
+                }
                 return f;
             });
-            if (feature) {
+            if (feature && feature !== 'handled') {
                 renderFeaturePopup(feature, evt.coordinate);
-            } else { 
+            } else if (!feature) { 
                 overlay.setPosition(undefined); 
             }
         });
