@@ -51,10 +51,20 @@
             .layer-switcher button { width: 38px !important; height: 38px !important; background-color: #444444 !important; background-image: none !important; border: 2px solid #fff !important; border-radius: 4px !important; box-shadow: 0 2px 5px rgba(0,0,0,0.3) !important; }
             .layer-switcher button::after { content: '≡'; color: white; font-size: 28px; font-weight: bold; line-height: 32px; }
 
+            /* Keep checkboxes aligned to the top line when a layer has sub-legend items */
+            .layer-switcher li.layer { display: flex; align-items: flex-start; margin-bottom: 4px; }
+            .layer-switcher li.layer input { margin-top: 2px; flex-shrink: 0; }
+            .layer-switcher li.layer label { display: inline-block; line-height: 1.35; cursor: pointer; }
+
             /* Legend Icons */
-            .legend-icon { display: inline-block; margin-right: 10px; vertical-align: middle; }
+            .legend-icon { display: inline-block; margin-right: 8px; vertical-align: middle; flex-shrink: 0; }
             .legend-circle { border-radius: 50%; border: 1.5px solid white; box-shadow: 0 0 2px rgba(0,0,0,0.3); }
             .legend-line { width: 18px; border-radius: 1px; }
+            .legend-line-dashed { width: 18px; height: 0 !important; border-bottom: 3px dashed #e31a1c; background: transparent !important; }
+
+            /* Sub-legend styling for TD reach ID_METHOD categories */
+            .sub-legend-group { display: block; margin-top: 3px; padding-left: 12px; }
+            .sub-legend-item { display: flex; align-items: center; font-size: 10px; color: #444; margin-top: 2px; }
 
             /* Attribute Popup */
             .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 400px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
@@ -267,28 +277,78 @@
             }
         });
 
-        function getVectorStyle(color, width, radius, strokeColor) {
+        function getVectorStyle(color, width, radius, strokeColor, isTdReach) {
             return function(feature, resolution) {
-                var finalRadius = resolution > 10000 ? radius * 0.6 : radius, finalWidth = resolution > 10000 ? width * 0.8 : width;
-                return new ol.style.Style({ stroke: new ol.style.Stroke({ color: color, width: finalWidth }), image: new ol.style.Circle({ radius: finalRadius, fill: new ol.style.Fill({ color: color }), stroke: new ol.style.Stroke({color: strokeColor, width: 1.2}) }) });
+                var finalRadius = resolution > 10000 ? radius * 0.6 : radius;
+                var finalWidth = resolution > 10000 ? width * 0.8 : width;
+                var lineDash = null;
+
+                if (isTdReach) {
+                    var idMethod = (feature.get('ID_METHOD') || feature.get('id_method') || '').toString().trim().toLowerCase();
+                    if (idMethod === 'visual verification only') {
+                        lineDash = [6, 6];
+                    }
+                }
+
+                return new ol.style.Style({
+                    stroke: new ol.style.Stroke({
+                        color: color,
+                        width: finalWidth,
+                        lineDash: lineDash,
+                        lineCap: 'butt'
+                    }),
+                    image: new ol.style.Circle({
+                        radius: finalRadius,
+                        fill: new ol.style.Fill({ color: color }),
+                        stroke: new ol.style.Stroke({ color: strokeColor, width: 1.2 })
+                    })
+                });
             };
         }
 
         function loadR2Layer(fileName, color, width, layerTitle, zIndex, radius, strokeColor, type) {
             const url = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/" + fileName.replace(/ /g, "%20") + "?v=" + Date.now();
-            let iconHtml = type === 'circle' ? `<span class="legend-icon legend-circle" style="background:${color}; border-color:${strokeColor}; width:${radius*1.6}px; height:${radius*1.6}px;"></span>` : `<span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>`;
+            const isTdReach = (fileName === 'TD reach.fgb');
+
+            let titleHtml = '';
+            if (isTdReach) {
+                titleHtml = `
+                    <span>TD reach</span>
+                    <span class="sub-legend-group">
+                        <span class="sub-legend-item">
+                            <span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>
+                            <span>REM algorithm+visual verification</span>
+                        </span>
+                        <span class="sub-legend-item">
+                            <span class="legend-icon legend-line-dashed"></span>
+                            <span>Visual verification only</span>
+                        </span>
+                    </span>
+                `;
+            } else {
+                let iconHtml = type === 'circle'
+                    ? `<span class="legend-icon legend-circle" style="background:${color}; border-color:${strokeColor}; width:${radius*1.6}px; height:${radius*1.6}px;"></span>`
+                    : `<span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>`;
+                titleHtml = iconHtml + layerTitle;
+            }
+
             const source = new ol.source.Vector({ loader: function(extent, resolution, projection) { 
                 fetch(url).then(res => res.arrayBuffer()).then(async buf => { 
                     const iter = flatgeobuf.deserialize(new Uint8Array(buf)); 
                     for await (const f of iter) { f.getGeometry().transform('EPSG:4326', projection); this.addFeature(f); } 
                 }); 
             } });
-            const layer = new ol.layer.Vector({ title: iconHtml + layerTitle, source: source, zIndex: zIndex, style: getVectorStyle(color, width, radius, strokeColor) });
+            const layer = new ol.layer.Vector({
+                title: titleHtml,
+                source: source,
+                zIndex: zIndex,
+                style: getVectorStyle(color, width, radius, strokeColor, isTdReach)
+            });
             overlayGroup.getLayers().push(layer);
             ls.renderPanel(); 
             
             // Store reference to TD reach layer for spatial search matching
-            if (fileName === 'TD reach.fgb') {
+            if (isTdReach) {
                 tdReachLayer = layer;
             }
         }
