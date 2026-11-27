@@ -123,18 +123,24 @@
         var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: false });
         map.addControl(ls);
 
-        // Highlight Layer Setup (Always visible above all vector layers)
+        // Search Marker Overlay Layer (rendered directly on map at maximum zIndex)
         var highlightSource = new ol.source.Vector();
         var highlightLayer = new ol.layer.Vector({
             source: highlightSource,
-            zIndex: 9999,
-            style: new ol.style.Style({
-                image: new ol.style.Circle({
-                    radius: 9,
-                    fill: new ol.style.Fill({ color: 'rgba(255, 204, 0, 0.9)' }),
-                    stroke: new ol.style.Stroke({ color: '#ff3300', width: 3 })
-                })
-            })
+            zIndex: 99999,
+            updateWhileAnimating: true,
+            updateWhileInteracting: true,
+            style: function() {
+                return [
+                    new ol.style.Style({
+                        image: new ol.style.Circle({
+                            radius: 10,
+                            fill: new ol.style.Fill({ color: '#ffcc00' }),
+                            stroke: new ol.style.Stroke({ color: '#d90000', width: 3 })
+                        })
+                    })
+                ];
+            }
         });
         map.addLayer(highlightLayer);
 
@@ -175,68 +181,74 @@
             overlay.setPosition(coord);
         }
 
-        // Smart Search Logic
-        document.getElementById('search-btn').onclick = function() {
+        function runSearch() {
             var q = document.getElementById('search-input').value.trim();
-            if (q.length < 3) return;
+            if (q.length < 2) return;
+
+            var searchBtn = document.getElementById('search-btn');
+            searchBtn.textContent = '⏳';
 
             fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
                 headers: { 'Accept': 'application/json' }
             })
-                .then(r => {
-                    if (!r.ok) throw new Error('Network response was not ok');
-                    return r.json();
-                })
-                .then(data => {
-                    if (data && data.length > 0) {
-                        var lon = parseFloat(data[0].lon);
-                        var lat = parseFloat(data[0].lat);
-                        var coord = ol.proj.fromLonLat([lon, lat]);
+            .then(function(r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(function(data) {
+                searchBtn.textContent = '🔍';
+                if (!data || data.length === 0) {
+                    alert("Location not found.");
+                    return;
+                }
 
-                        // Always clear previous markers and place the search dot at the exact matched coordinate
-                        highlightSource.clear();
-                        var searchMarker = new ol.Feature({
-                            geometry: new ol.geom.Point(coord),
-                            name: data[0].display_name
-                        });
-                        highlightSource.addFeature(searchMarker);
+                var lon = parseFloat(data[0].lon);
+                var lat = parseFloat(data[0].lat);
+                var searchedCoord = ol.proj.fromLonLat([lon, lat]);
 
-                        // Check for nearby TD Reach feature in vector layer
-                        var matchedFeature = null;
-                        var searchBuffer = 25000; // Search within ~25km radius
-                        
-                        if (tdReachLayer && tdReachLayer.getSource().getFeatures().length > 0) {
-                            var source = tdReachLayer.getSource();
-                            var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(coord), searchBuffer);
-                            
-                            source.forEachFeatureIntersectingExtent(searchExtent, function(f) {
-                                if (!matchedFeature) matchedFeature = f;
-                            });
-                        }
-
-                        if (matchedFeature) {
-                            var targetExtent = matchedFeature.getGeometry().getExtent();
-                            var centerCoord = ol.extent.getCenter(targetExtent);
-                            map.getView().animate({ center: centerCoord, zoom: 11, duration: 1200 });
-                            renderFeaturePopup(matchedFeature, centerCoord);
-                        } else {
-                            map.getView().animate({ center: coord, zoom: 11, duration: 1200 });
-                            content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
-                            overlay.setPosition(coord);
-                        }
-                    } else { 
-                        alert("Location not found."); 
-                    }
-                })
-                .catch(err => {
-                    console.error("Geocoding failed:", err);
-                    alert("Error retrieving location data.");
+                // 1. Place a dot at the exact searched coordinate (works for towns, rivers, or any place)
+                highlightSource.clear();
+                var locationDot = new ol.Feature({
+                    geometry: new ol.geom.Point(searchedCoord),
+                    isSearchMarker: true
                 });
-        };
+                highlightSource.addFeature(locationDot);
 
-        document.getElementById('search-input').onkeypress = function(e) { 
-            if (e.key === "Enter") document.getElementById('search-btn').click(); 
-        };
+                // 2. Check if there is a nearby TD Reach within 25km
+                var matchedFeature = null;
+                var searchBuffer = 25000;
+                if (tdReachLayer && tdReachLayer.getSource()) {
+                    var source = tdReachLayer.getSource();
+                    var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), searchBuffer);
+                    source.forEachFeatureIntersectingExtent(searchExtent, function(f) {
+                        if (!matchedFeature) matchedFeature = f;
+                    });
+                }
+
+                // 3. Center on the searched location and show appropriate popup
+                map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
+
+                if (matchedFeature) {
+                    renderFeaturePopup(matchedFeature, searchedCoord);
+                } else {
+                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
+                    overlay.setPosition(searchedCoord);
+                }
+            })
+            .catch(function(err) {
+                searchBtn.textContent = '🔍';
+                console.error("Geocoding failed:", err);
+                alert("Error retrieving location data.");
+            });
+        }
+
+        document.getElementById('search-btn').onclick = runSearch;
+        document.getElementById('search-input').addEventListener('keydown', function(e) { 
+            if (e.key === "Enter") {
+                e.preventDefault();
+                runSearch();
+            }
+        });
 
         function getVectorStyle(color, width, radius, strokeColor) {
             return function(feature, resolution) {
@@ -275,8 +287,7 @@
         
         map.on('singleclick', function(evt) {
             var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
-                // Ignore the search highlight marker on click so underlying layers can be inspected
-                if (highlightSource.getFeatures().indexOf(f) !== -1) return null;
+                if (f.get('isSearchMarker')) return null;
                 return f;
             });
             if (feature) {
