@@ -84,7 +84,7 @@
             }
 
             .layer-switcher { top: 215px !important; right: 20px !important; z-index: 2000 !important; }
-            .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 480px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
+            .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 500px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
             .layer-switcher button { width: 38px !important; height: 38px !important; background-color: #444444 !important; background-image: none !important; border: 2px solid #fff !important; border-radius: 4px !important; box-shadow: 0 2px 5px rgba(0,0,0,0.3) !important; }
             .layer-switcher button::after { content: '≡'; color: white; font-size: 28px; font-weight: bold; line-height: 32px; }
 
@@ -101,7 +101,7 @@
             .sub-legend-item { display: flex; align-items: center; font-size: 10px; color: #444; margin-top: 2px; }
 
             /* Attribute Popup */
-            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 340px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 330px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
             .ol-popup-closer { text-decoration: none; position: absolute; top: 4px; right: 8px; color: #888; font-size: 14px; z-index: 10; }
             .ol-popup-closer:after { content: "✖"; }
             #popup-content table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; margin-top: 8px; }
@@ -127,19 +127,20 @@
             }
             .popup-feedback-btn:hover { background-color: #2c974b; }
 
-            /* Bottom Overlaid Dual-Axis Longitudinal Profile Drawer */
+            /* Bottom Overlaid Dual-Axis Profile Panel with space from bottom edge */
             #profile-drawer {
                 display: none;
                 position: fixed;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                height: 250px;
+                left: 14px;
+                right: 14px;
+                bottom: 14px;
+                height: 236px;
                 z-index: 2500;
                 background: rgba(255, 255, 255, 0.99);
-                border-top: 2px solid #444;
-                box-shadow: 0 -3px 12px rgba(0,0,0,0.18);
-                padding: 8px 16px 10px 16px;
+                border: 1.5px solid #444;
+                border-radius: 4px;
+                box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+                padding: 8px 14px 10px 14px;
                 box-sizing: border-box;
             }
             #profile-header {
@@ -157,7 +158,7 @@
             .p-swatch-pp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e31a1c; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #e31a1c; margin-right: 4px; vertical-align: middle; }
             #close-profile-btn { background: #444; color: #fff; border: none; border-radius: 2px; padding: 3px 9px; font-size: 11px; cursor: pointer; }
             #close-profile-btn:hover { background: #222; }
-            #profile-chart-wrap { position: relative; border: 1px solid #dcdcdc; background: #fcfcfc; border-radius: 2px; height: 204px; width: 100%; box-sizing: border-box; }
+            #profile-chart-wrap { position: relative; border: 1px solid #dcdcdc; background: #fcfcfc; border-radius: 2px; height: 192px; width: 100%; box-sizing: border-box; }
             #profile-canvas { width: 100%; height: 100%; display: block; }
         </style>
         <title>Global Transverse Drainages</title>
@@ -205,8 +206,8 @@
                 <div id="profile-title">Stream Profile</div>
                 <div id="profile-legend">
                     <span><i class="p-swatch-line"></i>River Elevation (Left Axis, m)</span>
-                    <span><i class="p-swatch" style="background:rgba(227,26,28,0.25);border-color:#c9181a;"></i>Transverse Relative Elev. (Right Axis, m)</span>
-                    <span><i class="p-swatch" style="background:rgba(130,130,130,0.25);border-color:#555;"></i>Non-Transverse Relative Elev. (Right Axis, m)</span>
+                    <span><i class="p-swatch" style="background:rgba(227,26,28,0.28);border-color:#c9181a;"></i>Transverse Relative Elev. (Right Axis, m)</span>
+                    <span><i class="p-swatch" style="background:rgba(130,130,130,0.28);border-color:#555;"></i>Non-Transverse Relative Elev. (Right Axis, m)</span>
                     <span><i class="p-swatch-pp"></i>Pour Point (PP)</span>
                 </div>
                 <button type="button" id="close-profile-btn">✖ Close</button>
@@ -338,15 +339,15 @@
             return { min: minV - pad, max: maxV + pad };
         }
 
-        function drawOverlaidProfile(pts, isTransverse) {
+        function drawOverlaidProfile(pts, featureIsTransverse) {
             var canvas = document.getElementById('profile-canvas');
             var rect = canvas.getBoundingClientRect();
             canvas.width = Math.max(300, Math.floor(rect.width));
-            canvas.height = Math.max(150, Math.floor(rect.height));
+            canvas.height = Math.max(140, Math.floor(rect.height));
             var ctx = canvas.getContext('2d');
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            var pad = { top: 20, right: 56, bottom: 28, left: 56 };
+            var pad = { top: 18, right: 58, bottom: 26, left: 58 };
             var w = Math.max(50, canvas.width - pad.left - pad.right);
             var h = Math.max(50, canvas.height - pad.top - pad.bottom);
 
@@ -368,7 +369,7 @@
                 return pad.top + h - ((val - rng.min) / (rng.max - rng.min)) * h;
             }
 
-            // Grid and Left/Right Axes
+            // Horizontal gridlines and Left/Right Axes
             ctx.strokeStyle = '#e5e5e5';
             ctx.lineWidth = 1;
             for (var g = 0; g <= 4; g++) {
@@ -387,7 +388,7 @@
             ctx.lineTo(pad.left + w, pad.top);
             ctx.stroke();
 
-            // Left Axis ticks: River Elevation (ELEVATION)
+            // Left Axis: River Elevation (ELEVATION)
             ctx.font = '10px sans-serif';
             if (elevRange) {
                 ctx.fillStyle = '#1f78b4';
@@ -397,9 +398,9 @@
                 ctx.fillText(elevRange.min.toFixed(0) + ' m', pad.left - 6, pad.top + h);
             }
 
-            // Right Axis ticks: Relative Elevation (AE-ELEV_DEM)
+            // Right Axis: Relative Elevation (AE-ELEV_DEM)
             if (relRange) {
-                ctx.fillStyle = isTransverse ? '#c9181a' : '#555555';
+                ctx.fillStyle = '#555555';
                 ctx.textAlign = 'left';
                 ctx.fillText(relRange.max.toFixed(0) + ' m', pad.left + w + 6, pad.top + 4);
                 ctx.fillText(((relRange.min + relRange.max) / 2).toFixed(0) + ' m', pad.left + w + 6, pad.top + h / 2 + 3);
@@ -409,59 +410,49 @@
             // X Axis sequence labels
             ctx.fillStyle = '#444';
             ctx.textAlign = 'left';
-            ctx.fillText('Pt #' + pts[0][0], pad.left, pad.top + h + 17);
+            ctx.fillText('Pt #' + pts[0][0], pad.left, pad.top + h + 16);
             ctx.textAlign = 'center';
-            ctx.fillText('Point Sequence Along Stream', pad.left + w / 2, pad.top + h + 17);
+            ctx.fillText('Point Sequence Along Stream', pad.left + w / 2, pad.top + h + 16);
             ctx.textAlign = 'right';
-            ctx.fillText('Pt #' + pts[n - 1][0], pad.left + w, pad.top + h + 17);
+            ctx.fillText('Pt #' + pts[n - 1][0], pad.left + w, pad.top + h + 16);
             ctx.textAlign = 'left';
 
-            // 1. Filled Relative Elevation Profile (light red for transverse, grey for non-transverse)
+            // 1. Filled Relative Elevation Profile (per-point transverse flag if present, otherwise feature flag)
             if (relRange) {
-                var fillRgba = isTransverse ? 'rgba(227, 26, 28, 0.25)' : 'rgba(130, 130, 130, 0.25)';
-                var relStroke = isTransverse ? '#c9181a' : '#666666';
+                var hasPerPointTrans = pts.some(function(p) { return p[4] === 1; });
                 var baselineY = pad.top + h;
 
-                ctx.beginPath();
-                var startedFill = false;
-                var lastX = pad.left;
-                for (var i = 0; i < n; i++) {
-                    var rv = pts[i][2];
-                    if (typeof rv !== 'number' || isNaN(rv)) continue;
-                    var rx = xAt(i);
-                    var ry = yFromRange(rv, relRange);
-                    if (!startedFill) {
-                        ctx.moveTo(rx, baselineY);
-                        ctx.lineTo(rx, ry);
-                        startedFill = true;
-                    } else {
-                        ctx.lineTo(rx, ry);
-                    }
-                    lastX = rx;
-                }
-                if (startedFill) {
-                    ctx.lineTo(lastX, baselineY);
+                for (var i = 0; i < n - 1; i++) {
+                    var v1 = pts[i][2];
+                    var v2 = pts[i + 1][2];
+                    if (typeof v1 !== 'number' || isNaN(v1) || typeof v2 !== 'number' || isNaN(v2)) continue;
+
+                    var ptIsTrans = hasPerPointTrans ? (pts[i][4] === 1 || pts[i + 1][4] === 1) : featureIsTransverse;
+                    var fillRgba = ptIsTrans ? 'rgba(227, 26, 28, 0.26)' : 'rgba(130, 130, 130, 0.26)';
+                    var segStroke = ptIsTrans ? '#c9181a' : '#666666';
+
+                    var x1 = xAt(i), y1 = yFromRange(v1, relRange);
+                    var x2 = xAt(i + 1), y2 = yFromRange(v2, relRange);
+
+                    ctx.beginPath();
+                    ctx.moveTo(x1, baselineY);
+                    ctx.lineTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                    ctx.lineTo(x2, baselineY);
                     ctx.closePath();
                     ctx.fillStyle = fillRgba;
                     ctx.fill();
-                }
 
-                ctx.beginPath();
-                var startedRelLine = false;
-                for (var j = 0; j < n; j++) {
-                    var rv2 = pts[j][2];
-                    if (typeof rv2 !== 'number' || isNaN(rv2)) continue;
-                    var rx2 = xAt(j);
-                    var ry2 = yFromRange(rv2, relRange);
-                    if (!startedRelLine) { ctx.moveTo(rx2, ry2); startedRelLine = true; }
-                    else { ctx.lineTo(rx2, ry2); }
+                    ctx.beginPath();
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                    ctx.strokeStyle = segStroke;
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
                 }
-                ctx.strokeStyle = relStroke;
-                ctx.lineWidth = 1.2;
-                ctx.stroke();
             }
 
-            // 2. Plain River Elevation Line (ELEVATION)
+            // 2. Plain River Elevation Line (ELEVATION, Left Axis)
             if (elevRange) {
                 ctx.beginPath();
                 var startedElev = false;
@@ -478,7 +469,7 @@
                 ctx.stroke();
             }
 
-            // 3. Mark Pour Points (PP) on both River Elevation and Relative Elevation series
+            // 3. Mark Pour Points (PP) on both series
             for (var m = 0; m < n; m++) {
                 if (pts[m][3] === 1) {
                     var ppx = xAt(m);
@@ -528,7 +519,7 @@
             var drawer = document.getElementById('profile-drawer');
             drawer.style.display = 'block';
             document.getElementById('profile-title').textContent =
-                reachName + ' — STREAM_INDEX_NO: ' + (streamId || 'N/A') + (isTransverse ? ' [Transverse]' : ' [Non-Transverse]');
+                reachName + ' — STREAM_INDEX_NO: ' + (streamId || 'N/A');
 
             var pts = streamId && streamProfilesData[streamId] ? streamProfilesData[streamId] : [];
             drawOverlaidProfile(pts, isTransverse);
