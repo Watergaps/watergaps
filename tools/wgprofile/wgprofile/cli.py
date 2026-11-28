@@ -1,0 +1,312 @@
+"""wgprofile: precompute elevation profiles for watergaps.com.
+
+    wgprofile plan   [--bbox W,S,E,N]   what would be done (TDs, DEM tiles, GB)
+    wgprofile run    [--bbox W,S,E,N]   do everything; safe to interrupt and rerun
+    wgprofile status                    counts per stage, recent failures
+    wgprofile push   REMOTE             rclone sync out/ to e.g. r2:bucket/profiles/v1
+
+Each run picks up where the last one stopped: finished DEM tiles and
+up-to-date profiles are never redone.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+
+from .net import write_atomic
+
+HERE = Path(__file__).resolve().parent.parent
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def keep_awake():
+    """Stop the computer sleeping while we run (sleep kills downloads)."""
+    if sys.platform == "darwin" and shutil.which("caffeinate"):
+        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    elif sys.platform == "win32":
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+
+
+def parse_bbox(s):
+    if not s:
+        return None
+    v = tuple(float(x) for x in s.split(","))
+    if len(v) != 4:
+        raise argparse.ArgumentTypeError("bbox is W,S,E,N")
+    return v
+
+
+# ---------------------------------------------------------------- stages
+def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
+    """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus)."""
+    from .dem import stores
+    from .lines import bounds_with_buffer, build_lines, write_line
+    from .profile import P
+    st = stores(data, log=log)
+    recs = build_lines(data, bbox, log=log)
+    for r in recs:
+        if r["status"] == "ok":
+            b = bounds_with_buffer(r["coords"], P.half_width_m + 1500)
+            if dem_mode == "cop30":
+                r["dem"] = "cop30"
+            elif st["3dep"].covers(b):
+                r["dem"] = "3dep"
+            elif dem_mode == "3dep":
+                r.update(status="skip", reason="outside USGS 3DEP coverage")
+            else:
+                r["dem"] = "cop30"
+        if r["status"] == "ok":
+            write_line(data, r)
+        else:
+            _set_status(out, r["slug"], {"id": r["id"], "status": r["status"], "reason": r["reason"]})
+    return recs
+
+
+def needed_tiles(stores_, recs):
+    """{dem key: [tile names]} for the selected TDs."""
+    from .lines import bounds_with_buffer
+    from .profile import P
+    need = {}
+    for r in recs:
+        if r["status"] != "ok":
+            continue
+        store = stores_[r["dem"]]
+        b = bounds_with_buffer(r["coords"], P.half_width_m + 1500)
+        need.setdefault(r["dem"], set()).update(
+            n for n in store.tiles_for_bounds(*b) if n in store.existing())
+    return {k: sorted(v) for k, v in need.items()}
+
+
+# Per-output state lives next to the outputs (excluded from push).
+def _set_status(out: Path, slug: str, st: dict):
+    write_atomic(out / ".state" / f"{slug}.json", json.dumps({**st, "t": time.time()}))
+
+
+def _get_status(out: Path, slug: str) -> dict | None:
+    p = out / ".state" / f"{slug}.json"
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def _calc_one(line_path: str, data: str, out: str, dem: str) -> dict:
+    """Worker process: compute one profile. Never raises."""
+    from .dem import stores
+    from .profile import compute, inputs_hash
+    rec = json.loads(Path(line_path).read_text())
+    rec["dem"] = dem  # this run's choice; line files are shared between runs
+    t0 = time.time()
+    try:
+        prof = compute(rec, stores(Path(data), log=lambda *a: None)[rec["dem"]])
+        prof["inputs_hash"] = inputs_hash(rec)
+        write_atomic(Path(out) / "profiles" / f"{rec['slug']}.json",
+                     json.dumps(prof, separators=(",", ":")))
+        return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "hash": prof["inputs_hash"],
+                "dem": rec["dem"], "secs": round(time.time() - t0, 1)}
+    except Exception as e:
+        return {"id": rec["id"], "slug": rec["slug"], "status": "error",
+                "reason": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+
+
+def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
+    from .profile import inputs_hash
+    todo = []
+    for r in recs:
+        if r["status"] != "ok":
+            continue
+        st = _get_status(out, r["slug"])
+        fresh = (st and st.get("status") == "ok" and st.get("hash") == inputs_hash(r)
+                 and (out / "profiles" / f"{r['slug']}.json").exists())
+        if force or not fresh:
+            todo.append(r)
+    log(f"compute: {len(todo)} profiles to (re)compute, {workers} workers")
+    ok = err = 0
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(_calc_one, str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"])
+                for r in todo]
+        for k, f in enumerate(as_completed(futs), 1):
+            res = f.result()
+            if res["status"] != "ok":
+                # Keep serving the last good profile until a recompute succeeds.
+                prev = _get_status(out, res["slug"]) or {}
+                last = prev.get("hash") if prev.get("status") == "ok" else prev.get("last_ok_hash")
+                if last:
+                    res["last_ok_hash"] = last
+            _set_status(out, res["slug"], res)
+            if res["status"] == "ok":
+                ok += 1
+                log(f"  [{k}/{len(todo)}] ok    {res['id']} [{res['dem']}] ({res['secs']}s)")
+            else:
+                err += 1
+                log(f"  [{k}/{len(todo)}] ERROR {res['id']}: {res['reason'][:150]}")
+                with open(data / "failures.jsonl", "a") as fh:
+                    fh.write(json.dumps({**res, "t": time.time()}) + "\n")
+    return ok, err
+
+
+def stage_names(data: Path, out: Path, recs):
+    """OSM names for TDs whose data has no RIVER_NAME (cached; never fails the run)."""
+    from .names import name_for
+    todo = [r for r in recs if r["status"] == "ok" and not r["meta"].get("RIVER_NAME")
+            and not (data / "names" / f"{r['slug']}.json").exists()
+            and (out / "profiles" / f"{r['slug']}.json").exists()]
+    if not todo:
+        return
+    log(f"names: looking up {len(todo)} unnamed rivers in OpenStreetMap")
+    found = 0
+    for k, r in enumerate(todo, 1):
+        prof = json.loads((out / "profiles" / f"{r['slug']}.json").read_text())
+        n = name_for(data, r["slug"], prof, log=log)
+        found += bool(n)
+        if k % 25 == 0 or k == len(todo):
+            log(f"  [{k}/{len(todo)}] {found} named so far")
+
+
+def write_manifest(data: Path, out: Path):
+    """Index of every profile that exists, read by the web page."""
+    profiles = {}
+    for p in sorted((out / ".state").glob("*.json")):
+        st = json.loads(p.read_text())
+        h = st.get("hash") if st.get("status") == "ok" else st.get("last_ok_hash")
+        if h and (out / "profiles" / f"{p.stem}.json").exists():
+            profiles[st["id"]] = {"f": p.stem, "h": h[:8]}
+            npath = data / "names" / f"{p.stem}.json"
+            if npath.exists():
+                nm = json.loads(npath.read_text()).get("name")
+                if nm:
+                    profiles[st["id"]]["osm_name"] = nm
+    write_atomic(out / "manifest.json", json.dumps(
+        {"format": 1, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+         "profiles": profiles}, separators=(",", ":"), sort_keys=True))
+    return len(profiles)
+
+
+# ---------------------------------------------------------------- commands
+TILE_GB = {"cop30": 0.035, "3dep": 0.46}
+
+
+def cmd_plan(a):
+    from collections import Counter
+    from .dem import stores
+    from .fetch import fetch_layers
+    fetch_layers(a.data, log=log)
+    recs = stage_lines(a.data, a.out, a.bbox, a.dem)
+    st = stores(a.data, log=log)
+    n_ok = sum(r["status"] == "ok" for r in recs)
+    print(f"TDs selected: {len(recs)} ({n_ok} usable, {len(recs) - n_ok} skipped)")
+    print(f"DEM per TD: {dict(Counter(r['dem'] for r in recs if r['status'] == 'ok'))}")
+    for r in recs:
+        if r["status"] != "ok":
+            print(f"  skip {r['id']}: {r['reason']}")
+    gb = 0.0
+    for key, tiles in needed_tiles(st, recs).items():
+        todo = [t for t in tiles if not st[key].have(t)]
+        gb += len(todo) * TILE_GB[key]
+        print(f"{key}: {len(tiles)} tiles needed, {len(todo)} to download (~{len(todo) * TILE_GB[key]:.1f} GB)")
+    print(f"To download: ~{gb:.1f} GB "
+          f"(~{gb * 8000 / 25 / 3600:.1f} h at 25 Mbps, ~{gb * 8000 / 100 / 3600:.1f} h at 100 Mbps)")
+
+
+def cmd_run(a):
+    from .dem import stores
+    from .fetch import fetch_layers
+    keep_awake()
+    t0 = time.time()
+    log(f"data: {a.data}   out: {a.out}")
+    log("1/4 layers")
+    fetch_layers(a.data, refresh=a.refresh, log=log)
+    log("2/4 river lines")
+    recs = stage_lines(a.data, a.out, a.bbox, a.dem)
+    log(f"  {sum(r['status'] == 'ok' for r in recs)} of {len(recs)} TDs usable (DEM: {a.dem})")
+    log("3/4 DEM tiles")
+    st = stores(a.data, log=log)
+    missing_all = []
+    for key, tiles in needed_tiles(st, recs).items():
+        store = st[key]
+        missing = [t for t in tiles if not store.have(t)]
+        log(f"  {key}: {len(tiles)} needed, {len(missing)} to download")
+        for rnd in range(3):  # a few passes so transient failures clear in one run
+            errors = store.fetch_many(missing, workers=a.dl_workers) if missing else {}
+            missing = list(errors)
+            if not missing:
+                break
+            log(f"  {len(missing)} tiles failed; retry pass {rnd + 2} in 60 s")
+            time.sleep(60)
+        missing_all += missing
+    missing = missing_all
+    if missing:
+        log(f"  {len(missing)} tiles still missing; their TDs will error and retry next run")
+    log("4/4 profiles (+ OSM names)")
+    ok, err = stage_calc(a.data, a.out, recs, a.workers, force=a.force)
+    if not a.no_names:
+        stage_names(a.data, a.out, recs)
+    n = write_manifest(a.data, a.out)
+    log(f"done in {(time.time() - t0) / 60:.1f} min: {ok} computed, {err} errors; "
+        f"manifest lists {n} profiles")
+    if err or missing:
+        log("Some items failed. Just run the same command again to retry them.")
+        sys.exit(2)
+
+
+def cmd_status(a):
+    from collections import Counter
+    sts = [json.loads(p.read_text()) for p in (a.out / ".state").glob("*.json")]
+    c = Counter(s["status"] for s in sts)
+    print(f"profiles in {a.out}: {dict(c)}  by DEM: {dict(Counter(s.get('dem') for s in sts if s['status'] == 'ok'))}")
+    for d in ("dem", "dem3dep"):
+        tiles = list((a.data / d).glob("*.tif"))
+        parts = list((a.data / d).glob("*.part"))
+        print(f"{d}: {len(tiles)} tiles ({sum(t.stat().st_size for t in tiles) / 1e9:.1f} GB), {len(parts)} partial")
+    for s in [s for s in sts if s["status"] != "ok"][:20]:
+        print(f"  {s['status']:5} {s['id']}: {s.get('reason', '')[:120]}")
+
+
+def cmd_push(a):
+    if not shutil.which("rclone"):
+        sys.exit("rclone not found: install it from https://rclone.org/downloads/")
+    cmd = ["rclone", "sync", str(a.out), a.remote, "--checksum", "--exclude", ".state/**", "--retries", "10",
+           "--low-level-retries", "20", "--transfers", "8", "--progress"]
+    if a.dry_run:
+        cmd.append("--dry-run")
+    print(" ".join(cmd))
+    sys.exit(subprocess.call(cmd))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="wgprofile", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", type=Path, default=HERE / "data", help="cache dir (DEM tiles, state)")
+    ap.add_argument("--out", type=Path, default=HERE / "out", help="output dir to publish")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("plan", "run"):
+        s = sub.add_parser(name)
+        s.add_argument("--bbox", type=parse_bbox, help="W,S,E,N in degrees; default: whole world")
+        s.add_argument("--dem", choices=["auto", "cop30", "3dep"], default="auto",
+                       help="auto = USGS 3DEP 10 m where it covers the TD, else Copernicus 30 m")
+        if name == "run":
+            s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+            s.add_argument("--dl-workers", type=int, default=3)
+            s.add_argument("--refresh", action="store_true", help="re-download the published layers")
+            s.add_argument("--force", action="store_true", help="recompute every profile")
+            s.add_argument("--no-names", action="store_true", help="skip OpenStreetMap name lookups")
+    sub.add_parser("status")
+    s = sub.add_parser("push")
+    s.add_argument("remote")
+    s.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "push": cmd_push}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+# wgprofile pipeline: DEM cache, state, and generated profiles (published to R2, not git)
+tools/wgprofile/data/
+tools/wgprofile/out/
+__pycache__/
+tools/wgprofile/out_*/

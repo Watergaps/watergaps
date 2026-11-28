@@ -1,0 +1,50 @@
+# wgprofile: elevation profiles for watergaps.com
+
+Precomputes an elevation profile for each transverse drainage (TD). The site's
+`profile.js` shows it from the map popup ("📈 Elevation profile").
+
+Each profile shows:
+- the river bed along the TD reach (60 km upstream to 40 km downstream of the pour point);
+- the land on the left and right of the river, measured on cross-lines ±4 km;
+- where the land on **both** sides rises downstream while the river keeps falling (the "apparently uphill" stretches);
+- valley width and a cross-section at any point.
+
+## Inputs
+- **The site's published layers**, the same `.fgb` files the map loads from R2. The river line for each TD is its `TD reach` geometry. The pour point and checkpoints (`SGMT_INDEX`) orient it.
+- **Copernicus GLO-30 DEM**: 30 m, global, from the AWS Open Data bucket `copernicus-dem-30m`. No account needed. It is a surface model, so forest canopy and buildings add a few metres.
+
+## Run (macOS / Linux; Windows instructions to come)
+```sh
+cd tools/wgprofile
+python3 -m pip install -e .            # or: uv run wgprofile ...
+wgprofile plan --bbox=-123.5,36.5,-120.5,39.5   # how many TDs / tiles / GB
+wgprofile run  --bbox=-123.5,36.5,-120.5,39.5   # do it (omit --bbox for the whole world)
+wgprofile status
+wgprofile push r2:<bucket>/profiles/v1           # rclone remote; see below
+```
+
+`run` is safe to interrupt (Ctrl-C, sleep, crash, power cut) and to run again. It picks up where it stopped:
+- **DEM tiles** download to `data/dem/*.part`, resume with HTTP Range after a drop, and are checked against S3's MD5 before being kept.
+- **Profiles** are written atomically. Each records a hash of its inputs and is recomputed only when its inputs change.
+- **Failures** go to `data/failures.jsonl`. `run` exits with code 2 if anything failed, so just run it again.
+- **Sleep:** the computer is kept awake while `run` works (`caffeinate` on macOS, `SetThreadExecutionState` on Windows).
+
+Options:
+- `--data DIR` puts the cache (DEM tiles, state) somewhere else, e.g. an external SSD.
+- `--out DIR` sets where the publishable files go.
+- `--refresh` re-downloads the layers after the dataset changes.
+
+## Output (`out/`, published to R2 under `profiles/v1/`)
+- `manifest.json`: `{TD_INDEX_NO: {f: <file stem>, h: <hash>}}`. The page shows the button only for listed TDs.
+- `profiles/<slug>.json`: one per TD, about 40–80 KB.
+
+## Previewing locally
+Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8770/`. On localhost, `profile.js` reads profiles from `tools/wgprofile/out/` instead of R2. Add `?profiles=<url>` to point it anywhere else.
+
+## Publishing (needs the bucket owner)
+1. Create an R2 API token with write access to the bucket.
+2. `rclone config` → new remote `r2`, type S3 / Cloudflare.
+3. Run `wgprofile push r2:<bucket>/profiles/v1`. The bucket's CORS must allow GET from watergaps.com; it already does for the `.fgb` layers.
+
+## Releasing a change to profile.js
+`index.html` loads `profile.js?v=<version>`. Bump that version whenever `profile.js` changes. Static hosts let browsers cache the file (GitHub Pages: 10 minutes), so without a new version, visitors can keep running the old script.
