@@ -21,15 +21,16 @@
             .ol-zoom { top: 105px !important; left: 10px !important; }
 
             /* Right side: Sidebar Column */
-            #abstract-box { right: 20px; width: 260px; padding: 12px; }
-            #abstract-box p { margin: 0; font-size: 11px; color: #444; line-height: 1.4; }
+            #abstract-box { right: 20px; width: 260px; padding: 10px 12px; }
+            #abstract-box p { margin: 0; font-size: 11px; color: #444; line-height: 1.35; }
+            #abstract-box .hint { display: block; margin-top: 5px; font-size: 10px; color: #222; background: #f5f7fa; padding: 4px 6px; border-left: 2px solid #444; }
             #abstract-box .disclaimer { display: block; margin-top: 6px; font-style: italic; font-size: 10px; color: #8e44ad; border-top: 1px solid #eee; padding-top: 4px; }
             #abstract-box .disclaimer a { color: #8e44ad; text-decoration: underline; font-weight: 600; }
             #abstract-box .disclaimer a:hover { color: #5e2d79; }
             
             #search-container {
                 position: absolute;
-                top: 115px; 
+                top: 142px; 
                 right: 20px;
                 z-index: 1000;
                 display: flex;
@@ -40,18 +41,53 @@
                 overflow: hidden;
                 box-shadow: 0 1px 5px rgba(0,0,0,0.1);
             }
-            #search-input { border: none; padding: 8px 12px; font-size: 12px; flex-grow: 1; outline: none; }
+            #search-input { border: none; padding: 7px 10px; font-size: 12px; flex-grow: 1; outline: none; }
             #clear-search-btn { background: transparent; color: #888; border: none; padding: 0 8px; cursor: pointer; font-size: 12px; display: none; }
             #clear-search-btn:hover { color: #222; }
-            #search-btn { background: #444; color: white; border: none; padding: 0 15px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
+            #search-btn { background: #444; color: white; border: none; padding: 0 14px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
             #search-btn:hover { background: #222; }
 
-            .layer-switcher { top: 160px !important; right: 20px !important; z-index: 2000 !important; }
-            .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 250px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
+            /* Compact Click Action Mode Bar */
+            #click-mode-bar {
+                position: absolute;
+                top: 180px;
+                right: 20px;
+                z-index: 1000;
+                width: 286px;
+                box-sizing: border-box;
+                background: rgba(255, 255, 255, 0.98);
+                border: 1px solid #ccc;
+                border-radius: 2px;
+                padding: 5px 8px;
+                box-shadow: 0 1px 5px rgba(0,0,0,0.1);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-size: 10.5px;
+            }
+            #click-mode-bar span { font-weight: 600; color: #444; }
+            .mode-btns { display: flex; gap: 3px; }
+            .mode-btn {
+                border: 1px solid #bbb;
+                background: #f8f8f8;
+                color: #333;
+                padding: 2px 7px;
+                font-size: 10px;
+                border-radius: 2px;
+                cursor: pointer;
+            }
+            .mode-btn.active {
+                background: #444;
+                color: #fff;
+                border-color: #444;
+                font-weight: 600;
+            }
+
+            .layer-switcher { top: 215px !important; right: 20px !important; z-index: 2000 !important; }
+            .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 450px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
             .layer-switcher button { width: 38px !important; height: 38px !important; background-color: #444444 !important; background-image: none !important; border: 2px solid #fff !important; border-radius: 4px !important; box-shadow: 0 2px 5px rgba(0,0,0,0.3) !important; }
             .layer-switcher button::after { content: '≡'; color: white; font-size: 28px; font-weight: bold; line-height: 32px; }
 
-            /* Keep checkboxes aligned to the top line when a layer has sub-legend items */
             .layer-switcher li.layer { display: flex; align-items: flex-start; margin-bottom: 4px; }
             .layer-switcher li.layer input { margin-top: 2px; flex-shrink: 0; }
             .layer-switcher li.layer label { display: inline-block; line-height: 1.35; cursor: pointer; }
@@ -61,13 +97,11 @@
             .legend-circle { border-radius: 50%; border: 1.5px solid white; box-shadow: 0 0 2px rgba(0,0,0,0.3); }
             .legend-line { width: 18px; border-radius: 1px; }
             .legend-line-dashed { width: 18px; height: 0 !important; border-bottom: 3px dashed #e31a1c; background: transparent !important; }
-
-            /* Sub-legend styling for TD reach ID_METHOD categories */
             .sub-legend-group { display: block; margin-top: 3px; padding-left: 12px; }
             .sub-legend-item { display: flex; align-items: center; font-size: 10px; color: #444; margin-top: 2px; }
 
             /* Attribute Popup */
-            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 400px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 360px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
             .ol-popup-closer { text-decoration: none; position: absolute; top: 4px; right: 8px; color: #888; font-size: 14px; z-index: 10; }
             .ol-popup-closer:after { content: "✖"; }
             #popup-content table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; margin-top: 8px; }
@@ -76,7 +110,6 @@
             #popup-content td:last-child { color: #000; text-align: left; }
             #popup-content tr:nth-child(even) { background-color: #fafafa; }
             
-            /* Popup Correction Button */
             .popup-feedback-btn {
                 display: block;
                 margin-top: 2px;
@@ -92,9 +125,41 @@
                 white-space: nowrap;
                 transition: background-color 0.2s;
             }
-            .popup-feedback-btn:hover {
-                background-color: #2c974b;
+            .popup-feedback-btn:hover { background-color: #2c974b; }
+
+            /* Bottom Longitudinal Profile Drawer */
+            #profile-drawer {
+                display: none;
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                height: 225px;
+                z-index: 2500;
+                background: rgba(255, 255, 255, 0.98);
+                border-top: 2px solid #444;
+                box-shadow: 0 -3px 12px rgba(0,0,0,0.18);
+                padding: 8px 14px 10px 14px;
+                box-sizing: border-box;
             }
+            #profile-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-size: 12px;
+                margin-bottom: 6px;
+                gap: 10px;
+            }
+            #profile-title { font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            #profile-legend { display: flex; align-items: center; gap: 14px; font-size: 10.5px; color: #444; flex-wrap: wrap; }
+            .p-swatch { display: inline-block; width: 14px; height: 9px; margin-right: 4px; vertical-align: middle; border: 1px solid #555; }
+            .p-swatch-line { display: inline-block; width: 14px; height: 0; border-top: 2px solid #222; margin-right: 4px; vertical-align: middle; }
+            .p-swatch-pp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e31a1c; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #e31a1c; margin-right: 4px; vertical-align: middle; }
+            #close-profile-btn { background: #444; color: #fff; border: none; border-radius: 2px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+            #close-profile-btn:hover { background: #222; }
+            #profile-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 175px; }
+            .chart-box { position: relative; border: 1px solid #e0e0e0; background: #fafafa; border-radius: 2px; }
+            .chart-box canvas { width: 100%; height: 100%; display: block; }
         </style>
         <title>Global Transverse Drainages</title>
     </head>
@@ -110,7 +175,8 @@
         </div>
         
         <div id="abstract-box" class="top-panel">
-            <p>This map displays endorheic and exorheic watersheds associated with transverse drainage systems. Click any feature to view drainage attributes.</p>
+            <p>This map displays endorheic and exorheic watersheds associated with transverse drainage systems.</p>
+            <span class="hint">Click a stream/reach line to open Info Card, Profile, or Both (set mode below).</span>
             <span class="disclaimer">
                 Note: Work in progress / Subject to change. 
                 <a href="https://github.com/Watergaps/watergaps/issues/new?title=General%20Feedback&labels=feedback" target="_blank">Leave feedback</a>
@@ -123,13 +189,56 @@
             <button id="search-btn">🔍</button>
         </div>
 
+        <div id="click-mode-bar">
+            <span>On click:</span>
+            <div class="mode-btns">
+                <button type="button" class="mode-btn" data-mode="info">Info Card</button>
+                <button type="button" class="mode-btn" data-mode="profile">Profile</button>
+                <button type="button" class="mode-btn active" data-mode="both">Both</button>
+            </div>
+        </div>
+
         <div id="map"></div>
         <div id="popup" class="ol-popup"><a href="#" id="popup-closer" class="ol-popup-closer"></a><div id="popup-content"></div></div>
+
+        <div id="profile-drawer">
+            <div id="profile-header">
+                <div id="profile-title">Stream Profile</div>
+                <div id="profile-legend">
+                    <span><i class="p-swatch-line"></i>River Elevation (ELEVATION)</span>
+                    <span><i class="p-swatch" style="background:rgba(227,26,28,0.28);border-color:#e31a1c;"></i>Transverse Relative Elev. (AE-ELEV_DEM)</span>
+                    <span><i class="p-swatch" style="background:rgba(130,130,130,0.28);border-color:#777;"></i>Non-Transverse Relative Elev.</span>
+                    <span><i class="p-swatch-pp"></i>Pour Point (PP)</span>
+                </div>
+                <button type="button" id="close-profile-btn">✖ Close</button>
+            </div>
+            <div id="profile-charts">
+                <div class="chart-box"><canvas id="elev-canvas"></canvas></div>
+                <div class="chart-box"><canvas id="rel-elev-canvas"></canvas></div>
+            </div>
+        </div>
 
         <script>
         proj4.defs('EPSG:3857','+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs');
         var container = document.getElementById('popup'), content = document.getElementById('popup-content'), closer = document.getElementById('popup-closer');
         var overlay = new ol.Overlay({ element: container, autoPan: true });
+
+        var clickMode = 'both';
+        document.querySelectorAll('.mode-btn').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.mode-btn').forEach(function(b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+                clickMode = btn.getAttribute('data-mode');
+            });
+        });
+
+        // Load pre-aggregated stream profile lookup (keyed by STREAM_INDEX_NO)
+        var streamProfilesData = {};
+        var profileDataUrl = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/stream_profiles.json?v=" + Date.now();
+        fetch(profileDataUrl)
+            .then(function(r) { return r.ok ? r.json() : {}; })
+            .then(function(json) { streamProfilesData = json || {}; })
+            .catch(function() { streamProfilesData = {}; });
 
         var esriTopo = new ol.layer.Tile({ title: 'ESRI World Topo', type: 'base', visible: true, source: new ol.source.XYZ({ url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', crossOrigin: 'anonymous' }) });
         var openTopo = new ol.layer.Tile({ title: 'OpenTopoMap', visible: true, opacity: 0.7, source: new ol.source.XYZ({ url: 'https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png', crossOrigin: 'anonymous' }) });
@@ -139,7 +248,6 @@
         var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: false });
         map.addControl(ls);
 
-        // Search Marker Overlay Layer (rendered directly on map at maximum zIndex)
         var highlightSource = new ol.source.Vector();
         var highlightLayer = new ol.layer.Vector({
             source: highlightSource,
@@ -147,26 +255,26 @@
             updateWhileAnimating: true,
             updateWhileInteracting: true,
             style: function() {
-                return [
-                    new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 10,
-                            fill: new ol.style.Fill({ color: '#ffcc00' }),
-                            stroke: new ol.style.Stroke({ color: '#d90000', width: 3 })
-                        })
+                return [new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 10,
+                        fill: new ol.style.Fill({ color: '#ffcc00' }),
+                        stroke: new ol.style.Stroke({ color: '#d90000', width: 3 })
                     })
-                ];
+                })];
             }
         });
         map.addLayer(highlightLayer);
 
-        // Closing the popup ONLY closes the info box; the search dot remains on the map
         closer.onclick = function() {
             overlay.setPosition(undefined);
             return false;
         };
 
-        // Optional clear button inside search bar to remove the dot when desired
+        document.getElementById('close-profile-btn').onclick = function() {
+            document.getElementById('profile-drawer').style.display = 'none';
+        };
+
         var clearBtn = document.getElementById('clear-search-btn');
         clearBtn.onclick = function() {
             highlightSource.clear();
@@ -175,8 +283,17 @@
             clearBtn.style.display = 'none';
         };
 
-        // Reference store for the TD Reach layer
         var tdReachLayer = null;
+        var transverseStreamIds = new Set();
+
+        function isTransverseFeature(props) {
+            if (!props) return false;
+            var tdIdx = (props.TD_INDEX_NO || props.td_index_no || '').toString().trim();
+            var isTd = (props.IS_TD || props.is_td || props.TRANSVERSE || '').toString().trim().toLowerCase();
+            if (tdIdx !== '' || isTd === '1' || isTd === 'true' || isTd === 'yes' || isTd === 'td') return true;
+            var sId = (props.STREAM_INDEX_NO || props.stream_index_no || '').toString().trim();
+            return sId !== '' && transverseStreamIds.has(sId);
+        }
 
         function renderFeaturePopup(feature, coord) {
             var props = feature.getProperties();
@@ -198,7 +315,6 @@
             for (var key in props) { 
                 if (key !== 'geometry' && key !== 'id') {
                     var val = props[key];
-                    // Omit attributes with null, undefined, or empty/whitespace-only string values
                     if (val !== null && val !== undefined && String(val).trim() !== '') {
                         table += '<tr><td>' + key + '</td><td>' + val + '</td></tr>'; 
                     }
@@ -208,6 +324,147 @@
 
             content.innerHTML = `<a href="${githubUrl}" target="_blank" class="popup-feedback-btn">💬 Comment / Suggest Correction / Report Error</a>` + table;
             overlay.setPosition(coord);
+        }
+
+        function drawLineChart(canvasId, titleText, pts, valueIdx, fillMode, isTransverse) {
+            var canvas = document.getElementById(canvasId);
+            var rect = canvas.getBoundingClientRect();
+            canvas.width = Math.max(200, Math.floor(rect.width));
+            canvas.height = Math.max(100, Math.floor(rect.height));
+            var ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            var pad = { top: 22, right: 14, bottom: 22, left: 46 };
+            var w = canvas.width - pad.left - pad.right;
+            var h = canvas.height - pad.top - pad.bottom;
+
+            ctx.fillStyle = '#333';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.fillText(titleText, pad.left, 14);
+
+            var valid = pts.filter(function(p) { return typeof p[valueIdx] === 'number' && !isNaN(p[valueIdx]); });
+            if (valid.length === 0) {
+                ctx.fillStyle = '#777';
+                ctx.font = '11px sans-serif';
+                ctx.fillText('No profile points found for this STREAM_INDEX_NO.', pad.left, pad.top + h / 2);
+                return;
+            }
+
+            var vals = valid.map(function(p) { return p[valueIdx]; });
+            var minV = Math.min.apply(null, vals);
+            var maxV = Math.max.apply(null, vals);
+            if (minV === maxV) { maxV = minV + 1; }
+            var span = maxV - minV;
+            minV -= span * 0.08;
+            maxV += span * 0.08;
+
+            var n = pts.length;
+            function xAt(i) { return pad.left + (n === 1 ? w / 2 : (i / (n - 1)) * w); }
+            function yAt(v) { return pad.top + h - ((v - minV) / (maxV - minV)) * h; }
+
+            // Axes & Y ticks
+            ctx.strokeStyle = '#ddd';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pad.left, pad.top);
+            ctx.lineTo(pad.left, pad.top + h);
+            ctx.lineTo(pad.left + w, pad.top + h);
+            ctx.stroke();
+
+            ctx.fillStyle = '#666';
+            ctx.font = '9.5px sans-serif';
+            ctx.fillText(maxV.toFixed(0) + ' m', 4, pad.top + 8);
+            ctx.fillText(minV.toFixed(0) + ' m', 4, pad.top + h);
+            ctx.fillText('Pt #' + pts[0][0], pad.left, pad.top + h + 14);
+            ctx.fillText('Pt #' + pts[n - 1][0], pad.left + w - 34, pad.top + h + 14);
+
+            // Filled relative elevation profile (light red for transverse, grey otherwise)
+            if (fillMode === 'rel') {
+                var fillRgba = isTransverse ? 'rgba(227, 26, 28, 0.25)' : 'rgba(130, 130, 130, 0.25)';
+                var strokeHex = isTransverse ? '#c9181a' : '#555555';
+                ctx.beginPath();
+                var started = false;
+                for (var i = 0; i < n; i++) {
+                    var v = pts[i][valueIdx];
+                    if (typeof v !== 'number') continue;
+                    var px = xAt(i), py = yAt(v);
+                    if (!started) { ctx.moveTo(px, pad.top + h); ctx.lineTo(px, py); started = true; }
+                    else { ctx.lineTo(px, py); }
+                }
+                if (started) {
+                    ctx.lineTo(xAt(n - 1), pad.top + h);
+                    ctx.closePath();
+                    ctx.fillStyle = fillRgba;
+                    ctx.fill();
+                }
+
+                ctx.beginPath();
+                started = false;
+                for (var j = 0; j < n; j++) {
+                    var vj = pts[j][valueIdx];
+                    if (typeof vj !== 'number') continue;
+                    var qx = xAt(j), qy = yAt(vj);
+                    if (!started) { ctx.moveTo(qx, qy); started = true; } else { ctx.lineTo(qx, qy); }
+                }
+                ctx.strokeStyle = strokeHex;
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+            } else {
+                // Plain river elevation line
+                ctx.beginPath();
+                var startedLine = false;
+                for (var k = 0; k < n; k++) {
+                    var vk = pts[k][valueIdx];
+                    if (typeof vk !== 'number') continue;
+                    var lx = xAt(k), ly = yAt(vk);
+                    if (!startedLine) { ctx.moveTo(lx, ly); startedLine = true; } else { ctx.lineTo(lx, ly); }
+                }
+                ctx.strokeStyle = '#1f78b4';
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+            }
+
+            // Mark Pour Points (PP) on both profiles
+            for (var m = 0; m < n; m++) {
+                if (pts[m][3] === 1 && typeof pts[m][valueIdx] === 'number') {
+                    var ppx = xAt(m);
+                    var ppy = yAt(pts[m][valueIdx]);
+
+                    ctx.save();
+                    ctx.setLineDash([3, 3]);
+                    ctx.strokeStyle = 'rgba(227, 26, 28, 0.65)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(ppx, pad.top);
+                    ctx.lineTo(ppx, pad.top + h);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    ctx.beginPath();
+                    ctx.arc(ppx, ppy, 4.5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#e31a1c';
+                    ctx.fill();
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function openStreamProfile(feature) {
+            var props = feature.getProperties();
+            var streamId = (props.STREAM_INDEX_NO || props.stream_index_no || '').toString().trim();
+            var reachName = props.RIVER_NAME || props.river_name || props.NAME || props.name || 'Unnamed Stream';
+            var isTransverse = isTransverseFeature(props);
+
+            var drawer = document.getElementById('profile-drawer');
+            drawer.style.display = 'block';
+            document.getElementById('profile-title').textContent =
+                reachName + ' — STREAM_INDEX_NO: ' + (streamId || 'N/A') + (isTransverse ? ' [Transverse]' : ' [Non-Transverse]');
+
+            var pts = streamId && streamProfilesData[streamId] ? streamProfilesData[streamId] : [];
+            drawLineChart('elev-canvas', 'River Elevation (ELEVATION)', pts, 1, 'line', isTransverse);
+            drawLineChart('rel-elev-canvas', 'Relative Elevation (AE-ELEV_DEM)', pts, 2, 'rel', isTransverse);
         }
 
         function runSearch() {
@@ -235,7 +492,6 @@
                 var lat = parseFloat(data[0].lat);
                 var searchedCoord = ol.proj.fromLonLat([lon, lat]);
 
-                // 1. Place the yellow dot at the exact searched coordinate
                 highlightSource.clear();
                 var locationDot = new ol.Feature({
                     geometry: new ol.geom.Point(searchedCoord),
@@ -245,7 +501,6 @@
                 highlightSource.addFeature(locationDot);
                 clearBtn.style.display = 'inline-block';
 
-                // 2. Only auto-open a TD Reach popup if the search is directly on a reach (within 1.5 km)
                 var matchedFeature = null;
                 var searchBuffer = 1500;
                 if (tdReachLayer && tdReachLayer.getSource()) {
@@ -256,7 +511,6 @@
                     });
                 }
 
-                // 3. Center on the searched location and display popup
                 map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
 
                 if (matchedFeature) {
@@ -339,7 +593,14 @@
             const source = new ol.source.Vector({ loader: function(extent, resolution, projection) { 
                 fetch(url).then(res => res.arrayBuffer()).then(async buf => { 
                     const iter = flatgeobuf.deserialize(new Uint8Array(buf)); 
-                    for await (const f of iter) { f.getGeometry().transform('EPSG:4326', projection); this.addFeature(f); } 
+                    for await (const f of iter) {
+                        f.getGeometry().transform('EPSG:4326', projection);
+                        if (isTdReach) {
+                            var sid = (f.get('STREAM_INDEX_NO') || f.get('stream_index_no') || '').toString().trim();
+                            if (sid) transverseStreamIds.add(sid);
+                        }
+                        this.addFeature(f);
+                    } 
                 }); 
             } });
             const layer = new ol.layer.Vector({
@@ -351,7 +612,6 @@
             overlayGroup.getLayers().push(layer);
             ls.renderPanel(); 
             
-            // Store reference to TD reach layer for spatial search matching
             if (isTdReach) {
                 tdReachLayer = layer;
             }
@@ -369,7 +629,6 @@
         map.on('singleclick', function(evt) {
             var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
                 if (f.get('isSearchMarker')) {
-                    // Clicking the yellow dot re-opens its location label if the popup was closed
                     content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + f.get('label') + '</span>';
                     overlay.setPosition(evt.coordinate);
                     return 'handled';
@@ -377,7 +636,21 @@
                 return f;
             });
             if (feature && feature !== 'handled') {
-                renderFeaturePopup(feature, evt.coordinate);
+                var geomType = feature.getGeometry() ? feature.getGeometry().getType() : '';
+                var isLine = geomType.indexOf('LineString') !== -1;
+
+                if (isLine) {
+                    if (clickMode === 'info' || clickMode === 'both') {
+                        renderFeaturePopup(feature, evt.coordinate);
+                    } else {
+                        overlay.setPosition(undefined);
+                    }
+                    if (clickMode === 'profile' || clickMode === 'both') {
+                        openStreamProfile(feature);
+                    }
+                } else {
+                    renderFeaturePopup(feature, evt.coordinate);
+                }
             } else if (!feature) { 
                 overlay.setPosition(undefined); 
             }
