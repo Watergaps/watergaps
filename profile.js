@@ -67,6 +67,16 @@
   #wgp .tools select { font-size:11px; }
   #wgp .tools label { white-space:nowrap; }
   #wgp .hide { display:none !important; }
+  #wgp-outlets { padding:6px 10px 4px; border-bottom:1px solid #eee; font-size:11px; color:#333; }
+  #wgp-outlets table { border-collapse:collapse; width:100%; margin:3px 0; }
+  #wgp-outlets td { padding:2px 4px; border-bottom:1px solid #f2f2f2; white-space:nowrap; }
+  #wgp-outlets td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  #wgp-outlets tr.picked td { background:#eaf6ec; }
+  #wgp-outlets button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:1px 6px; font-size:10.5px; cursor:pointer; }
+  #wgp-outlets button:hover { background:#f2f2f2; }
+  #wgp-outlets button.pick { border-color:#2e8b57; color:#1e6b40; font-weight:600; }
+  #wgp-outlets .row2 { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:2px; }
+  #wgp-outlets .k { color:#666; }
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
   #wgp .tools button:hover { background:#f2f2f2; }
   #wgp .legend i { display:inline-block; width:14px; height:9px; margin-right:4px; vertical-align:-1px; border-radius:2px; }
@@ -143,6 +153,7 @@
             <input type="range" id="wgp-level" min="0" max="600" step="5" value="0" style="width:160px"></label><b id="wgp-level-v"></b>
           <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
+          <button id="wgp-lake-pick" title="Record the plugged point as this TD's pour point" style="border-color:#2e8b57;color:#1e6b40;font-weight:600">Pick plugged point</button>
         </div>
         <div class="tools v2 hide" id="wgp-tools-v2">
           <span class="seg" id="wgp-preset" title="Set every control below at once">
@@ -186,6 +197,7 @@
         <div class="tip" id="wgp-tip"></div>
       </div>
       <div class="side">
+        <div id="wgp-outlets" class="hide"></div>
         <div class="cap" id="wgp-xs-title" style="padding-top:6px">Cross-section</div>
         <svg id="wgp-xs" style="flex:1"></svg>
         <div class="cap" id="wgp-foot" style="padding-bottom:6px"></div>
@@ -210,6 +222,57 @@
       }
     });
     map.addLayer(mapLayer);
+    // Pour point, candidate outlets and the expert's pick: a layer of their own,
+    // above our river line (99990) and lake (99980), which would otherwise cover
+    // the site's pour-point dot. Point symbols are in pixels, so they stay the
+    // same size at every zoom.
+    markSrc = new ol.source.Vector();
+    markLayer = new ol.layer.Vector({ source: markSrc, zIndex: 99995, style: markStyle });
+    map.addLayer(markLayer);
+  }
+  var markLayer = null, markSrc = null, INK = '#191919', PICK = '#2e8b57';
+  function markText(t, dy, color) {
+    return new ol.style.Text({ text: t, offsetY: dy, font: '600 12px system-ui, sans-serif',
+      fill: new ol.style.Fill({ color: color || INK }), stroke: new ol.style.Stroke({ color: '#fff', width: 4 }) });
+  }
+  function markStyle(f) {
+    var k = f.wgpKind;
+    if (k === 'pp') return [
+      // wide halo ring: findable when zoomed out
+      new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: '#fff', width: 5 }) }) }),
+      new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: INK, width: 2 }) }) }),
+      // the chart's "Pour point (dataset)" symbol
+      new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: '#fff' }), stroke: new ol.style.Stroke({ color: INK, width: 2.5 }) }),
+                           text: markText('Pour point', -24) })];
+    if (k === 'cand') {
+      var big = f.wgpPredicted, picked = f.wgpPicked;
+      var st = [new ol.style.Style({
+        image: new ol.style.RegularShape({ points: 4, radius: big ? 12 : 10, angle: 0,
+          fill: new ol.style.Fill({ color: picked ? PICK : INK }), stroke: new ol.style.Stroke({ color: '#fff', width: 2 }) }),
+        text: new ol.style.Text({ text: String(f.wgpRank), font: '700 11px system-ui, sans-serif', fill: new ol.style.Fill({ color: '#fff' }) }) })];
+      if (picked) st.push(new ol.style.Style({ text: markText('your pick', 22, '#1e6b40') }));
+      return st;
+    }
+    if (k === 'pick') return [
+      new ol.style.Style({ image: new ol.style.Circle({ radius: 9, fill: new ol.style.Fill({ color: PICK }), stroke: new ol.style.Stroke({ color: '#fff', width: 2.5 }) }),
+                           text: markText('your pick', 20, '#1e6b40') })];
+    return null;
+  }
+  // tops: the candidate outlets to show ([{k, s, rank, predicted}]), or null for none.
+  function setMarks(tops) {
+    if (!markSrc || !D) return;
+    markSrc.clear();
+    var pt = function (lo, la) { return new ol.geom.Point(ol.proj.fromLonLat([lo, la])); };
+    var pk = getPicks()[D.id], onCand = false;
+    (tops || []).slice().reverse().forEach(function (o) {   // #1 drawn last, on top
+      var st = D.spill.i[o.k], f = ourFeature('cand', pt(D.lon[st], D.lat[st]));
+      f.wgpRank = o.rank; f.wgpPredicted = o.predicted;
+      // a pick on a candidate turns that diamond green (same 0.6 km test as the panel)
+      if (pk && Math.abs(pk.s_km - o.s) < 0.6) { f.wgpPicked = true; onCand = true; }
+      markSrc.addFeature(f);
+    });
+    markSrc.addFeature(ourFeature('pp', pt(D.pp.lon, D.pp.lat)));
+    if (pk && !onCand) markSrc.addFeature(ourFeature('pick', pt(pk.lon, pk.lat)));
   }
 
   // ------------------------------------------------------------ state
@@ -280,7 +343,7 @@
   }
   function close() {
     seq++; currentId = null;
-    root.classList.remove('open'); if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null; D = null;
+    root.classList.remove('open'); if (mapSrc) mapSrc.clear(); if (markSrc) markSrc.clear(); hoverDot = hoverXs = null; D = null;
     clearLake();
     var pop = document.getElementById('popup'); if (pop) pop.style.maxHeight = '';
   }
@@ -369,6 +432,7 @@
     q('wgp-lake-row').classList.toggle('hide', m !== 'v3');
     q('wgp-strip-v3').classList.toggle('hide', m !== 'v3');
     q('wgp-method').classList.toggle('hide', m !== 'v1');
+    if (m !== 'v3') q('wgp-outlets').classList.add('hide');
     document.querySelectorAll('#wgp-algo button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === m); });
     if (m !== 'v3') clearLake();
   }
@@ -405,6 +469,7 @@
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
   function drawProfile() {
+    setMarks(null);
     if (mode() === 'v3') return drawProfileV3();
     if (mode() === 'v2') return drawProfileV2();
     var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
@@ -924,6 +989,15 @@
       var nOut = Q.preds.length + (Q.others || []).length;
       document.getElementById('wgp-flags3').textContent = '· ' + nOut + ' basin outlet' + (nOut === 1 ? '' : 's');
     }
+    // the expert's pick, if any
+    var pk = getPicks()[D.id];
+    if (pk && pk.s_km >= view[0] && pk.s_km <= view[1]) {
+      var kx = X(pk.s_km), ky = Y(bedAt(pk.s_km));
+      el('path', { d: 'M' + kx + ',' + (ky - 22) + 'l6,-10h-12z', fill: '#2e8b57' }, svg);
+      el('line', { x1: kx, x2: kx, y1: ky - 22, y2: ky - 4, stroke: '#2e8b57', 'stroke-width': 2 }, svg);
+      el('text', { x: kx + 8, y: ky - 26, style: 'fill:#1e6b40;font-weight:600' }, svg).textContent = 'your pick';
+    }
+    renderOutlets(Q);
     drawSpillTrack(Q, cap);
     drawLakeTrack(Q);
     hoverLayer(svg, base);
@@ -959,6 +1033,61 @@
     el('line', { x1: M.l, x2: W - M.r, y1: fy(thr), y2: fy(thr), stroke: V('--rise'), 'stroke-dasharray': '4 3' }, svg);
     if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
     trackCross.push(el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg));
+  }
+
+  // ---- expert picks: which point is the real pour point (saved in this browser)
+  function getPicks() { try { return JSON.parse(localStorage.getItem('wgp-picks') || '{}'); } catch (e) { return {}; } }
+  function savePick(pick) {
+    var all = getPicks(); all[pick.td] = pick;
+    try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {}
+    drawProfile();
+  }
+  function clearPick(id) { var all = getPicks(); delete all[id]; try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} drawProfile(); }
+  function makePick(source, k) {
+    // k: index into spill test points (null = the dataset's pour point)
+    var sp = D.spill, key = spillKey();
+    var station = k == null ? D.pp.i : sp.i[k];
+    return {
+      td: D.id, river: document.getElementById('wgp-title').textContent.replace(' — elevation profile', ''),
+      source: source, s_km: k == null ? D.pp.s_km : D.s_km[station],
+      lon: k == null ? D.pp.lon : D.lon[station], lat: k == null ? D.pp.lat : D.lat[station],
+      spill_m: k == null ? null : sp.depth[key][k], lake_km2: k == null ? null : (sp.lake_km2 || {})[key] ? sp.lake_km2[key][k] : null,
+      plug_r_m: +key, dataset_pp_s_km: D.pp.s_km, dataset_pp: [D.pp.lon, D.pp.lat],
+      settings: { detect: V3.detect, bSmin: V3.bSmin, bRatio: V3.bRatio, bAmin: V3.bAmin, bPick: V3.bPick },
+      picked_at: new Date().toISOString(),
+    };
+  }
+  function downloadPicks() {
+    var all = getPicks(), list = Object.keys(all).map(function (k) { return all[k]; });
+    var blob = new Blob([JSON.stringify({ format: 1, picks: list }, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'watergap-pour-point-picks.json';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+  function renderOutlets(Q) {
+    var box = document.getElementById('wgp-outlets');
+    if (mode() !== 'v3' || V3.detect !== 'basin') { box.classList.add('hide'); return; }
+    box.classList.remove('hide');
+    var key = spillKey(), sd = D.spill.depth[key];
+    var all = Q.preds.concat(Q.others || []).map(function (o) {
+      var v = sd[o.k]; return { k: o.k, s: o.s, spill: v, area: o.area, vol: (v || 0) * (o.area || 0), predicted: Q.preds.indexOf(o) >= 0 };
+    });
+    all.sort(function (a, b) { return b.vol - a.vol; });
+    var top = all.slice(0, 3), pick = getPicks()[D.id], nAll = all.length;
+    setMarks(top.map(function (o, r) { return { k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; }));
+    var near = function (s) { return pick && Math.abs(pick.s_km - s) < 0.6; };
+    var rows = top.map(function (o, r) {
+      return '<tr class="' + (near(o.s) ? 'picked' : '') + '"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
+        '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
+        '<td>' + (o.predicted ? '◆ predicted' : '') + '</td>' +
+        '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '">Pick</button></td></tr>';
+    }).join('');
+    box.innerHTML = '<b>Candidate pour points</b> <span class="k">top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area</span>' +
+      (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
+                  : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
+      '<div class="row2"><button class="pick" data-act="dataset">Dataset pour point is right</button>' +
+      (pick ? '<span>✓ Your pick: <b>km ' + pick.s_km.toFixed(1) + '</b> <span class="k">(' + pick.source + ')</span></span> <button data-act="clear">Clear</button>'
+            : '<span class="k">No pick yet. Or click the chart, then “Pick plugged point”.</span>') +
+      '<span style="flex:1"></span><button data-act="download" title="Save every pick made in this browser as a JSON file">Download picks (' + Object.keys(getPicks()).length + ')</button></div>';
   }
 
   function drawLakeTrack(Q) {
@@ -1251,6 +1380,19 @@
     });
     q('wgp-level').addEventListener('input', function (e) { lake.level = +e.target.value; renderLake(); });
     q('wgp-lake-spill').addEventListener('click', function () { if (lake.k != null) setPlug(lake.k, null); });
+    q('wgp-outlets').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button'); if (!b || !D) return;
+      var act = b.dataset.act, k = b.dataset.k != null ? +b.dataset.k : null;
+      if (act === 'lake') setPlug(k, null);
+      else if (act === 'pick') savePick(makePick('outlet #' + b.dataset.rank, k));
+      else if (act === 'dataset') savePick(makePick('dataset pour point', null));
+      else if (act === 'clear') clearPick(D.id);
+      else if (act === 'download') downloadPicks();
+    });
+    q('wgp-lake-pick').addEventListener('click', function () {
+      if (!D || lake.k == null) { q('wgp-lake-info').textContent = 'Click the chart first to plug the river at the point you want to pick.'; return; }
+      savePick(makePick('plugged point', lake.k));
+    });
     q('wgp-lake-hide').addEventListener('click', function () { clearLake(); if (D) drawProfile(); q('wgp-lake-info').textContent = 'Click the chart to plug the river there and see the lake that backs up behind it.'; });
   })();
   document.getElementById('wgp-tol').addEventListener('change', function (e) { V2.tolKm = +e.target.value; if (D) drawProfile(); });
@@ -1303,7 +1445,7 @@
 
   var tdParam = new URLSearchParams(location.search).get('td');
   if (tdParam) {
-    // Profile first (opening it closes any popup), then the popup once the layers are in.
+    // Profile first, then the info box once the layers are in: a shared link shows both.
     manifestReady.then(function () {
       if (manifest[tdParam]) open(tdParam);
       var tries = 0, timer = setInterval(function () {
@@ -1315,6 +1457,10 @@
       if (typeof renderFeaturePopup === 'function') renderFeaturePopup(f, c);
       }, 500);
     });
+  }
+
+  function hidePopup() {
+    if (typeof overlay !== 'undefined' && overlay.setPosition) overlay.setPosition(undefined);
   }
 
   function copyLink(btn, id) {
@@ -1354,7 +1500,8 @@
         if (!manifest[id]) return;
         var b = document.createElement('button');
         b.className = 'popup-profile-btn'; b.textContent = '📈 Elevation profile';
-        b.onclick = function (e) { e.preventDefault(); open(id); };
+        // The drawer replaces the info box: hide it (the deep link keeps it, see below).
+        b.onclick = function (e) { e.preventDefault(); open(id); hidePopup(); };
         row.insertBefore(b, link);
       });
     },
