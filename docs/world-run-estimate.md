@@ -33,7 +33,9 @@ The site itself stays on Cloudflare Pages' free plan. The map reads from R2's pu
 
 ## Ways to cut the download
 
-1. **Read only what's needed from the cloud files instead of whole tiles (recommended).** Both elevation sources are cloud-optimised GeoTIFFs with built-in lower-resolution overviews. The flood test only uses a 60 m grid, so it could read just that part over HTTP range requests. Expected to cut the download by roughly 5–10× (to perhaps 70–150 GB), at the cost of many small requests, which suit a reliable connection better than a flaky one. About a day of work.
+The download is the slowest step of a whole-world run: ~15–18 h at 100 Mbps and ~60–70 h at 25 Mbps, against ~7–12 h of compute. Cutting it is the way to speed up the whole run, and it also reduces the disk needed. It only has to happen once, because later runs reuse the downloaded tiles. On a fast connection with enough disk (or a cloud machine in AWS us-west-2, where both elevation sources are hosted), it may not be worth the extra work.
+
+1. **Read only what's needed from the cloud files instead of whole tiles.** Both elevation sources are cloud-optimised GeoTIFFs with built-in lower-resolution overviews. The flood test only uses a 60 m grid, so it could read just that part over HTTP range requests. Expected to cut the download by roughly 5–10× (to perhaps 70–150 GB), at the cost of many small requests, which suit a reliable connection better than a flaky one. About a day of work.
 2. **Use 3DEP only near the river.** Use it for the river line and bed within ~5 km, with Copernicus for the flood-test grid. Probably saves ~200 GB. Copernicus is a surface model (tree canopy counts as ground), so mixing it with the bare-earth bed would skew spill depths somewhat in forest.
 3. **Skip 3DEP entirely** and use Copernicus everywhere. Saves 366 GB or more, but loses the 10 m bare-earth accuracy in the US.
 
