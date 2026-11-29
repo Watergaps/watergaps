@@ -519,7 +519,10 @@
     hws.sort(function (a, b) { return a - b; });
     var med = hws.length ? hws[hws.length >> 1] : 0, radii = d.spill.radii_m, idx = 0;
     while (idx < radii.length - 1 && radii[idx] < 1.5 * med) idx++;
-    return { idx: idx, floorHalfM: med };
+    // Newer profiles store the pipeline's choice (same rule): use it, so the page
+    // and the flood test's wider-window decision always agree.
+    var stored = d.spill.auto_plug_m != null ? radii.indexOf(d.spill.auto_plug_m) : -1;
+    return { idx: stored >= 0 ? stored : idx, floorHalfM: med };
   }
   var auto = { idx: 0, floorHalfM: 0 };
   function plugLabel() {
@@ -1266,8 +1269,9 @@
     });
     return RL.loading;
   }
-  function listed() {
-    var st = RL.st, picks = getPicks(), q = st.q.trim().toLowerCase();
+  // filters: false = search only (to count what the region/pick filters hide)
+  function listed(filters) {
+    var st = filters === false ? { q: RL.st.q, region: '', status: '' } : RL.st, picks = getPicks(), q = st.q.trim().toLowerCase();
     var out = (RL.rows || []).filter(function (r) {
       if (q && r.hay.indexOf(q) < 0) return false;
       if (st.region && (CONT[r.cont] || r.cont) !== st.region) return false;
@@ -1286,6 +1290,13 @@
     return out.sort(sorts[st.sort] || sorts.name);
   }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // Short description of the active region / pick filters ('' when none)
+  function filterLabel() {
+    var parts = [];
+    if (RL.st.region) parts.push(RL.st.region);
+    if (RL.st.status) parts.push(RL.st.status === 'todo' ? 'not picked yet' : 'picked');
+    return parts.join(', ');
+  }
   function renderList() {
     if (!RL.rows) return;
     RL.shown = listed();
@@ -1298,6 +1309,11 @@
         '<span class="pk" title="' + (n ? n + ' pick' + (n > 1 ? 's' : '') : 'Not picked yet') + '">' + (n ? '✓' + (n > 1 ? n : '') : '') + '</span>' +
         '<span class="rg">' + esc(r.region || r.id) + '</span><span class="dm">' + (r.dem === '3dep' ? 'USGS 10 m' : r.dem ? 'Copernicus 30 m' : '') + '</span></div>';
     }).join('') || '<div class="row" style="cursor:default;color:#777">No rivers match.</div>';
+    // Rivers the region / pick filters hide (that match the search): offer to show them.
+    var hidden = (RL.st.region || RL.st.status) ? listed(false).length - RL.shown.length : 0;
+    if (hidden > 0) document.getElementById('wgp-rl-rows').insertAdjacentHTML('beforeend',
+      '<div class="row more" style="cursor:pointer;color:#257de0;font-weight:600" data-act="showall">' + hidden + ' more ' +
+      (RL.st.q.trim() ? 'match' + (hidden === 1 ? 'es' : '') + ' ' : '') + 'outside ' + esc(filterLabel()) + ' — show all</div>');
     var cur = rl.querySelector('.row.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
     fitListHeight();
   }
@@ -1319,7 +1335,9 @@
     loadRivers().then(function () {
       if (!RL.shown.length || RL.shown.length !== listed().length) RL.shown = listed();
       var i = RL.shown.findIndex(function (r) { return r.id === currentId; });
-      pos.textContent = i >= 0 ? (i + 1) + ' / ' + RL.shown.length : RL.shown.length ? '– / ' + RL.shown.length : '';
+      pos.textContent = (i >= 0 ? (i + 1) + ' / ' + RL.shown.length : RL.shown.length ? '– / ' + RL.shown.length : '') +
+        (filterLabel() ? ' · ' + filterLabel() : '');
+      pos.title = filterLabel() ? 'The list is filtered to ' + filterLabel() + '. Change it under ☰ List.' : '';
       prev.disabled = !RL.shown.length || i === 0; next.disabled = !RL.shown.length || i === RL.shown.length - 1;
       if (rl.classList.contains('open')) renderList();
     });
@@ -1351,6 +1369,11 @@
   document.getElementById('wgp-prev').addEventListener('click', function () { step(-1); });
   document.getElementById('wgp-next').addEventListener('click', function () { step(1); });
   document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-act=showall]')) {
+      RL.st.region = ''; RL.st.status = '';
+      document.getElementById('wgp-rl-region').value = ''; document.getElementById('wgp-rl-status').value = '';
+      saveListState(); renderList(); syncList(); return;
+    }
     var row = ev.target.closest('.row[data-i]'); if (row) go(RL.shown[+row.dataset.i].id);
   });
   var rlQ = document.getElementById('wgp-rl-q');
