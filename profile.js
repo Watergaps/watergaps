@@ -280,7 +280,7 @@
         (d.clipped.up || d.clipped.down ? ' (of a ' + d.clipped.reach_km + ' km reach)' : '');
       document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + d.dem + '. River line: the TD reach snapped to the valley floor in that elevation data. ' +
         'Black dots: watergaps.com checkpoints (' + (d.pp.dem || 'SRTM') + ' elevations). ' +
-        'Drag on the chart to zoom, double-click to reset.';
+        'Drag on any of the three charts to zoom, double-click to reset.';
       drawMapRiver(); requestAnimationFrame(function () { drawAll(); fitMap(); });
     }).catch(function (e) {
       if (my !== seq) return;
@@ -375,37 +375,55 @@
   }
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
+  // Hover, zoom and plug work the same on the profile and on both strips under it:
+  // hover = crosshair on all three, tooltip, cross-section and map dot; drag = zoom
+  // to that stretch; click = plug the river there; double-click = whole profile.
+  var hov = null;   // the profile chart's crosshair and river-bed dot
+  var plugTimer = 0;
+  function sAt(px) { return view[0] + (px - M.l) / (W - M.l - M.r) * (view[1] - view[0]); }
   function hoverLayer(svg, base) {
-    var S = D.s_km, BED = D.bed, tip = document.getElementById('wgp-tip');
-    var cross = el('line', { y1: M.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg);
-    var dot = el('circle', { r: 4, fill: V('--river'), stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }, svg);
-    var sel = el('rect', { y: M.t, height: base - M.t, fill: '#666', 'fill-opacity': 0.12, visibility: 'hidden' }, svg);
-    var hit = el('rect', { x: M.l, y: M.t, width: Math.max(0, W - M.l - M.r), height: Math.max(0, base - M.t), fill: 'transparent', style: 'cursor:crosshair' }, svg);
+    hov = { cross: el('line', { y1: M.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg),
+            dot: el('circle', { r: 4, fill: V('--river'), stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }, svg) };
+    interact(svg, M.t, base);
+  }
+  function hoverAt(px) {
+    var S = D.s_km, i = nearestIdx(sAt(px)), xx = X(S[i]), tip = document.getElementById('wgp-tip');
+    [hov.cross].concat(trackCross).forEach(function (c) { c.setAttribute('x1', xx); c.setAttribute('x2', xx); c.setAttribute('visibility', 'visible'); });
+    hov.dot.setAttribute('cx', xx); hov.dot.setAttribute('cy', Y(D.bed[i])); hov.dot.setAttribute('visibility', 'visible');
+    tip.innerHTML = tipAt(i);
+    tip.style.display = 'block';
+    tip.style.left = (px + 16 + 210 > W ? px - 216 : px + 16) + 'px'; tip.style.top = (M.t + 24) + 'px';
+    mapHover(i, drawXs(i));
+  }
+  function hoverOff() {
+    [hov.cross, hov.dot].concat(trackCross).forEach(function (c) { c.setAttribute('visibility', 'hidden'); });
+    document.getElementById('wgp-tip').style.display = 'none';
+  }
+  function interact(svg, top, base) {
+    var sel = el('rect', { y: top, height: Math.max(0, base - top), fill: '#666', 'fill-opacity': 0.12, visibility: 'hidden' }, svg);
+    var hit = el('rect', { x: M.l, y: top, width: Math.max(0, W - M.l - M.r), height: Math.max(0, base - top), fill: 'transparent', style: 'cursor:crosshair' }, svg);
     var drag = null;
-    function sAt(px) { return view[0] + (px - M.l) / (W - M.l - M.r) * (view[1] - view[0]); }
+    var pxOf = function (ev) { return ev.clientX - svg.getBoundingClientRect().left; };
     hit.addEventListener('mousemove', function (ev) {
-      var r = svg.getBoundingClientRect(), px = ev.clientX - r.left, i = nearestIdx(sAt(px)), xx = X(S[i]);
-      [cross].forEach(function (c) { c.setAttribute('x1', xx); c.setAttribute('x2', xx); c.setAttribute('visibility', 'visible'); });
-      trackCross.forEach(function (c) { c.setAttribute('x1', xx); c.setAttribute('x2', xx); c.setAttribute('visibility', 'visible'); });
-      dot.setAttribute('cx', xx); dot.setAttribute('cy', Y(BED[i])); dot.setAttribute('visibility', 'visible');
-      tip.innerHTML = tipAt(i);
-      tip.style.display = 'block';
-      var tx = px + 16 + 210 > W ? px - 216 : px + 16;
-      tip.style.left = tx + 'px'; tip.style.top = (M.t + 24) + 'px';
+      var px = pxOf(ev);
+      if (hov) hoverAt(px);
       if (drag != null) { var a = Math.min(drag, px), b = Math.max(drag, px); sel.setAttribute('x', a); sel.setAttribute('width', b - a); sel.setAttribute('visibility', 'visible'); }
-      var row = drawXs(i); mapHover(i, row);
     });
-    hit.addEventListener('mouseleave', function () { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; trackCross.forEach(function (c) { c.setAttribute('visibility', 'hidden'); }); });
-    hit.addEventListener('mousedown', function (ev) { drag = ev.clientX - svg.getBoundingClientRect().left; ev.preventDefault(); });
+    hit.addEventListener('mouseleave', function () { if (hov) hoverOff(); });
+    hit.addEventListener('mousedown', function (ev) { drag = pxOf(ev); ev.preventDefault(); });
     hit.addEventListener('mouseup', function (ev) {
-      var px = ev.clientX - svg.getBoundingClientRect().left;
+      var px = pxOf(ev);
       if (drag != null && Math.abs(px - drag) > 8) { view = [sAt(Math.min(drag, px)), sAt(Math.max(drag, px))]; drawProfile(); fitMap(); }
-      else if (drag != null) setPlug(spillNearest(sAt(px)), null);
+      else if (drag != null) {
+        // Plug after a short wait: plugging redraws the charts, which would swallow
+        // the second click of a double-click (zoom out).
+        var k = spillNearest(sAt(px));
+        clearTimeout(plugTimer); plugTimer = setTimeout(function () { setPlug(k, null); }, 250);
+      }
       drag = null;
     });
-    hit.addEventListener('dblclick', zoomOut);
+    hit.addEventListener('dblclick', function () { clearTimeout(plugTimer); zoomOut(); });
   }
-
 
   function setZoomOut(full) {
     document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.style.display = full ? 'none' : ''; });
@@ -615,6 +633,7 @@
     el('line', { x1: M.l, x2: W - M.r, y1: fy(thr), y2: fy(thr), stroke: V('--rise'), 'stroke-dasharray': '4 3' }, svg);
     if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
     trackCross.push(el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg));
+    interact(svg, m.t, base);
   }
 
   // ---- expert picks: which point is the real pour point (saved in this browser)
@@ -697,6 +716,7 @@
     if (opt.detect === 'basin') el('line', { x1: M.l, x2: W - M.r, y1: fy(opt.bAmin), y2: fy(opt.bAmin), stroke: V('--rise'), 'stroke-dasharray': '4 3' }, svg);
     if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
     trackCross.push(el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg));
+    interact(svg, m.t, base);
   }
 
   function tipAt(i) {
