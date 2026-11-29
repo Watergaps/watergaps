@@ -36,6 +36,13 @@ Options:
 - `--out DIR` sets where the publishable files go.
 - `--refresh` re-downloads the layers after the dataset changes.
 
+## Tests
+```
+pip install -e ".[test]"
+pytest
+```
+They use small synthetic terrains (no downloads) and take about a second. GitHub Actions (`.github/workflows/tests.yml`) runs them, plus a syntax check of `profile.js`, on every push and pull request.
+
 ## Output (`out/`, published to R2 under `profiles/v1/`)
 - `manifest.json`: `{TD_INDEX_NO: {f: <file stem>, h: <hash>}}`. The page shows the button only for listed TDs.
 - `profiles/<slug>.json`: one per TD, about 40–80 KB.
