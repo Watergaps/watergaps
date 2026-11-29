@@ -5,13 +5,12 @@ Ported from the Salinas prototype (watergap.py ``profile_from_line``):
 - the river bed is the lowest ground near the line (HydroSHEDS lines can sit a
   couple of hundred metres off the true channel), then a running minimum
   downstream;
-- transects perpendicular to a smoothed valley axis, ±``half_width_m``;
-- the land on each side is measured two ways:
-  - pct: 90th percentile of the transect;
-  - crest: first prominent ridge crest;
-- both-sides envelope = min(left, right): land higher on only one side is not
-  a watergap;
-- valley width = wall-to-wall distance at ``wall_rise_m`` above the bed.
+- cross-sections perpendicular to a smoothed valley axis, ±``half_width_m``,
+  every ``xsec_every_m``;
+- the flood test (spill depth, see spill.py) every km.
+
+Earlier versions also computed side heights and valley width along the river
+(v1) and circular point buffer metrics (v2); see git tag algos-v1-v2-v3.
 """
 from __future__ import annotations
 
@@ -22,17 +21,15 @@ from dataclasses import asdict, dataclass
 import numpy as np
 from pyproj import Transformer
 from scipy.ndimage import gaussian_filter1d
-from scipy.signal import find_peaks
 from shapely.geometry import LineString
 from shapely.ops import transform as shp_transform
 
 from . import __version__
 from .dem import Mosaic
 from .refine import RefineParams, refine_line
-from .cpb import CPBParams, cpb_metrics
 from .spill import SpillParams, build_grid, spill_series, terrain_png
 
-PROFILE_FORMAT = 5
+PROFILE_FORMAT = 6
 
 
 @dataclass(frozen=True)
@@ -42,11 +39,6 @@ class Params:
     half_width_m: float = 4000
     transect_step_m: float = 30
     channel_radius_m: float = 60   # line is snapped to the DEM channel first
-    side_percentile: float = 90
-    crest_prominence_m: float = 20
-    crest_smoothing_m: float = 100
-    along_smoothing_m: float = 600
-    wall_rise_m: float = 30
     xsec_every_m: float = 1000
     xsec_step_m: float = 100
 
@@ -55,39 +47,13 @@ P = Params()
 
 
 def corridor_m() -> float:
-    """How far from the river line the DEM must reach (cross-lines and buffers)."""
-    return max(P.half_width_m, max(CPBParams().radii_m)) + 1500
+    """How far from the river line the DEM must reach (cross-sections)."""
+    return P.half_width_m + 1500
 
 
 def tiles_buffer_m() -> float:
     """How far from the river the DEM tiles must reach (incl. the spill search window)."""
     return max(corridor_m(), SpillParams().win_m + 2500)
-
-
-_PAPER = None
-
-
-def paper_stats(data_dir) -> dict:
-    """Per-point buffer stats from the dataset's published CSV, keyed by
-    DATABASE_INDEX_NO (empty if the CSV isn't in data/zenodo/)."""
-    global _PAPER
-    if _PAPER is None:
-        import csv
-        from pathlib import Path
-        _PAPER = {}
-        f = Path(data_dir) / "zenodo" / "td_stats.csv"
-        if f.exists():
-            with open(f, newline="", encoding="utf-8", errors="replace") as fh:
-                for row in csv.DictReader(fh):
-                    def num(k):
-                        try:
-                            return round(float(row[k]), 1)
-                        except (TypeError, ValueError):
-                            return None
-                    _PAPER[row["DATABASE_INDEX_NO"]] = {
-                        "ae": num("AE-ELEV_DEM"), "me": num("ME-ELEV_DEM"), "asp": num("AVG_SLOPE_PCT"),
-                        "elev": num("ELEVATION"), "avg": num("AVG_ELEV_M")}
-    return _PAPER
 
 
 def params_for(dem_key: str) -> tuple[Params, RefineParams]:
@@ -106,7 +72,6 @@ def inputs_hash(line_rec: dict) -> str:
                         sort_keys=True).encode())
     h.update(json.dumps(asdict(p), sort_keys=True).encode())
     h.update(json.dumps(asdict(rp), sort_keys=True).encode())
-    h.update(json.dumps(asdict(CPBParams()), sort_keys=True).encode())
     h.update(json.dumps(asdict(SpillParams()), sort_keys=True).encode())
     h.update(f"{__version__}/{PROFILE_FORMAT}".encode())
     return h.hexdigest()[:16]
@@ -121,25 +86,6 @@ def _resample(xy: np.ndarray, spacing: float):
 
 def _ints(a):
     return [None if not np.isfinite(v) else int(round(float(v))) for v in a]
-
-
-def _ridge_crest(z: np.ndarray, offs: np.ndarray, p: Params):
-    sig = p.crest_smoothing_m / p.transect_step_m
-    fill = np.nanmin(z) if np.isfinite(z).any() else 0.0
-    zs = gaussian_filter1d(np.nan_to_num(z, nan=fill), sig, axis=1, mode="nearest")
-    h, d = np.empty(len(z)), np.empty(len(z))
-    for i, row in enumerate(zs):
-        peaks, _ = find_peaks(row, prominence=p.crest_prominence_m)
-        k = int(peaks[0]) if len(peaks) else int(np.argmax(row))
-        h[i], d[i] = row[k], offs[k]
-    return h, d
-
-
-def _wall_distance(z, bed, offs, p: Params):
-    sig = p.crest_smoothing_m / p.transect_step_m
-    zs = gaussian_filter1d(np.nan_to_num(z, nan=-1e9), sig, axis=1, mode="nearest")
-    above = zs - bed[:, None] >= p.wall_rise_m
-    return np.where(above.any(axis=1), offs[np.argmax(above, axis=1)], p.half_width_m)
 
 
 def compute(line_rec: dict, store) -> dict:
@@ -199,44 +145,14 @@ def compute(line_rec: dict, store) -> dict:
     offs = np.arange(p.transect_step_m, p.half_width_m + 1e-6, p.transect_step_m)
     zl = sample(xy[:, 0:1] + lx[:, None] * offs, xy[:, 1:2] + ly[:, None] * offs)
     zr = sample(xy[:, 0:1] - lx[:, None] * offs, xy[:, 1:2] - ly[:, None] * offs)
-    sig_s = p.along_smoothing_m / p.station_m
-
-    def smooth(a):
-        a = np.asarray(a, float)
-        good = np.isfinite(a)
-        if not good.any():
-            return a
-        filled = np.interp(np.arange(len(a)), np.flatnonzero(good), a[good])
-        return gaussian_filter1d(filled, sig_s, mode="nearest")
-
-    def method(left, right, extra=None):
-        L, R = smooth(left), smooth(right)
-        out = {"left": _ints(L), "right": _ints(R), "envelope": _ints(np.minimum(L, R))}
-        out.update(extra or {})
-        return out
-
-    with np.errstate(all="ignore"):
-        pct = method(np.nanpercentile(zl, p.side_percentile, axis=1),
-                     np.nanpercentile(zr, p.side_percentile, axis=1))
-    (cl, dl), (cr, dr) = _ridge_crest(zl, offs, p), _ridge_crest(zr, offs, p)
-    crest = method(cl, cr, {"left_dist_m": _ints(dl), "right_dist_m": _ints(dr)})
-    bed_f = np.nan_to_num(bed, nan=np.nanmin(bed))
-    vw = smooth(_wall_distance(zl, bed_f, offs, p)) + smooth(_wall_distance(zr, bed_f, offs, p))
-
-    # Circular point buffers (the published method), every km, several radii.
-    bed_for_cpb = np.where(np.isfinite(bed), bed, np.nanmin(bed))
-    cpb = cpb_metrics(xy, s, bed_for_cpb, np.column_stack([lx, ly]), to_ll, mosaic)
+    bed_f = np.where(np.isfinite(bed), bed, np.nanmin(bed))
     # Spill depth (the flood test) on a coarser grid over a wider area.
     sp = SpillParams()
     Zs, geo, srow, scol = build_grid(
         xy, to_ll, lambda a, b, c, d: Mosaic(store, a, b, c, d, res_deg=sp.res_m / 111_000 / 2), sp)
-    spill = spill_series(Zs, srow, scol, bed_for_cpb, p.station_m, sp)
+    spill = spill_series(Zs, srow, scol, bed_f, p.station_m, sp)
     spill["grid"] = {**geo, "epsg": epsg, "z_offset": sp.z_offset, "file": f"terrain/{line_rec['slug']}.png"}
     png = terrain_png(Zs, sp)
-    paper = paper_stats(store.dir.parent)
-    for c in checkpoints:
-        if c.get("dbi") in paper:
-            c["paper"] = paper[c["dbi"]]
 
     lon, lat = to_ll.transform(xy[:, 0], xy[:, 1])
     every = max(1, int(round(p.xsec_every_m / p.station_m)))
@@ -266,13 +182,10 @@ def compute(line_rec: dict, store) -> dict:
         "lat": [round(float(v), 5) for v in lat],
         "bed": _ints(bed),
         "bed_raw": _ints(bed_raw),
-        "methods": {"pct": pct, "crest": crest},
-        "valley_width_m": _ints(vw),
         "pp": {**pp_rec, "i": i_pp},
         "clipped": line_rec["clipped"],
         "line": "TD reach (HydroSHEDS) snapped to the DEM channel within 1.2 km",
         "checkpoints": checkpoints,
-        "cpb": cpb,
         "spill": spill,
         "_terrain_png": png,
         "xsec": {

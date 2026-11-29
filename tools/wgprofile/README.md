@@ -5,9 +5,11 @@ Precomputes an elevation profile for each transverse drainage (TD). The site's
 
 Each profile shows:
 - the river bed along the TD reach (60 km upstream to 40 km downstream of the pour point);
-- the land on the left and right of the river, measured on cross-lines ±4 km;
-- where the land on **both** sides rises downstream while the river keeps falling (the "apparently uphill" stretches);
-- valley width and a cross-section at any point.
+- the flood test: at each km, how high water would rise behind a plug in the river before it found a way around (spill depth), and the area of the lake behind it;
+- basin outlets (wide, shallow lakes behind the plug) as candidate pour points, and the lake on the map;
+- a cross-section at any point.
+
+Earlier algorithms (v1 cross-lines with side heights, v2 circular point buffers after Lee 2026) are in git at tag `algos-v1-v2-v3`.
 
 ## Inputs
 - **The site's published layers**, the same `.fgb` files the map loads from R2. The river line for each TD is its `TD reach` geometry. The pour point and checkpoints (`SGMT_INDEX`) orient it.

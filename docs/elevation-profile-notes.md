@@ -6,8 +6,10 @@
 
 Each transverse drainage (TD) on watergaps.com can show an elevation profile:
 - the river bed;
-- the land on each side of the river;
-- the stretches where the land on **both** sides rises downstream while the river keeps falling (an "apparently uphill" river).
+- the flood test: how high water would rise behind a plug at each point before it found a way around, and the lake it would make;
+- candidate pour points (basin outlets), with buttons to record which one is right.
+
+Earlier algorithms (v1 cross-lines, v2 circular point buffers) were removed; they are in git at tag `algos-v1-v2-v3`.
 
 The pipeline works end to end on a MacBook for the 13 TDs around San Francisco. Windows support, the global run and publishing to R2 are not done yet.
 
@@ -40,19 +42,18 @@ The pipeline works end to end on a MacBook for the 13 TDs around San Francisco. 
 ### Profile (per TD)
 - **Stations** every 200 m along the snapped line.
 - **River bed:** the lowest ground within 30 m (3DEP) or 60 m (Copernicus) of the line. A running minimum downstream then removes bridge decks and other spikes.
-- **Cross-lines** run ±4 km on each side, perpendicular to a smoothed valley axis. Each side's height is measured two ways:
-  - **90th percentile:** the 90th-percentile ground height along the cross-line;
-  - **Ridge crest:** the first summit at least 20 m higher than its surroundings.
-- **Lower side:** min(left, right). Land that is higher on only one side is not a watergap.
-- **Valley width:** wall to wall, where the ground first stands 30 m above the river.
-- **Cross-sections** every 1 km, plus one at the pour point.
+- **Cross-sections** ±4 km, perpendicular to a smoothed valley axis, every 1 km plus one at the pour point.
+- **Flood test** every 1 km (`spill.py`): plug the valley with a disc (0.5–3 km radius) and find the lowest water level at which the river upstream connects to the river downstream around the plug, on a 60 m grid within 30 km. Spill depth = that level minus the river bed. The lake area just below the spill level is saved too, and the grid is written as a 16-bit terrain PNG so the page can draw the lake.
 
 ### Front end (`profile.js`)
 - **Hooks:** two lines in `index.html` (a script tag and one call in `renderFeaturePopup`). No libraries; vanilla JS + SVG.
-- **Profile chart:** river bed, left and right sides, the lower side, orange "rising downstream" shading, the dataset's checkpoints as dots, and the pour point.
+- **Profile chart:** river bed, spill level, basin outlets (orange) with the predicted pour point and other outlets as diamonds, the dataset's checkpoints as dots, and the pour point. Strips below show spill depth and lake area.
+- **Basin outlet** rule: spill ≥ 20 m, lake ≥ 3 km², lake area per metre of spill ≥ 0.10 km²/m (all adjustable). "High spill" mode flags any high-spill stretch instead.
+- **Lake:** clicking the chart plugs the river there and draws the lake behind the plug on the map, with a water-level slider.
+- **Candidate pour points:** the top 3 outlets by spill × lake area, numbered on the map, with Lake and Pick buttons. Picks are kept in the browser and downloaded as JSON.
+- **Map:** the pour point, candidates and pick sit on their own layer above the river and lake, with a halo ring so they stay visible when zoomed out.
 - **Hover:** a tooltip, a cross-section that follows the cursor, and a dot plus cross-line on the map.
-- **Toggles:** 90th percentile / ridge crest, each side / lower side only, m / ft.
-- **Valley-width strip** under the chart.
+- **Toggles:** m / ft.
 - **Zoom:** drag on the chart to zoom in, double-click to reset.
 - **Data location:** reads `profiles/v1/manifest.json` and `profiles/v1/profiles/<slug>.json` from R2. On localhost it reads `tools/wgprofile/out/` instead; `?profiles=<url>` overrides.
 
