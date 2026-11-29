@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import replace, asdict, dataclass
 
 import numpy as np
 from pyproj import Transformer
@@ -27,9 +27,9 @@ from shapely.ops import transform as shp_transform
 from . import __version__
 from .dem import Mosaic
 from .refine import RouteParams, route_line
-from .spill import SpillParams, build_grid, spill_series, terrain_png
+from .spill import SpillParams, build_grid, needs_wide, spill_series, terrain_png
 
-PROFILE_FORMAT = 8
+PROFILE_FORMAT = 9
 
 
 @dataclass(frozen=True)
@@ -51,9 +51,11 @@ def corridor_m() -> float:
     return P.half_width_m + 1500
 
 
-def tiles_buffer_m() -> float:
-    """How far from the river the DEM tiles must reach (incl. the spill search window)."""
-    return max(corridor_m(), SpillParams().win_m + 2500)
+def tiles_buffer_m(wide: bool = False) -> float:
+    """How far from the river the DEM tiles must reach (incl. the spill search window;
+    ``wide``: the second pass's wider window, see spill.needs_wide)."""
+    sp = SpillParams()
+    return max(corridor_m(), (sp.wide_win_m if wide else sp.win_m) + 2500)
 
 
 def params_for(dem_key: str) -> tuple[Params, RouteParams]:
@@ -88,7 +90,10 @@ def _ints(a):
     return [None if not np.isfinite(v) else int(round(float(v))) for v in a]
 
 
-def compute(line_rec: dict, store) -> dict:
+def compute(line_rec: dict, store, wide: bool = False) -> dict:
+    """One TD's profile. ``wide``: run the flood test with the wider search window
+    (SpillParams.wide_win_m); the caller does this when a normal run's result has
+    ``spill.needs_wide`` (and has fetched the extra DEM tiles)."""
     p, rp = params_for(store.key)
     epsg = line_rec["epsg"]
     to_utm = Transformer.from_crs(4326, epsg, always_xy=True)
@@ -148,6 +153,8 @@ def compute(line_rec: dict, store) -> dict:
     bed_f = np.where(np.isfinite(bed), bed, np.nanmin(bed))
     # Spill depth (the flood test) on a coarser grid over a wider area.
     sp = SpillParams()
+    if wide:
+        sp = replace(sp, win_m=sp.wide_win_m)
     Zs, geo, srow, scol = build_grid(
         xy, to_ll, lambda a, b, c, d: Mosaic(store, a, b, c, d, res_deg=sp.res_m / 111_000 / 2), sp)
     spill = spill_series(Zs, srow, scol, bed_f, p.station_m, sp)
@@ -168,7 +175,7 @@ def compute(line_rec: dict, store) -> dict:
                             xy[i, 1] + sign * ly[i] * p.half_width_m)
         return [round(a[0], 5), round(a[1], 5)]
 
-    return {
+    prof = {
         "format": PROFILE_FORMAT,
         "id": line_rec["id"],
         "meta": line_rec["meta"],
@@ -194,3 +201,36 @@ def compute(line_rec: dict, store) -> dict:
                       "tip_l": tip(i, +1), "tip_r": tip(i, -1)} for i in xs_idx],
         },
     }
+    # The plug size the page opens this river with; only lakes at that size decide
+    # whether the flood test needs the wider window.
+    spill["auto_plug_m"] = auto_plug_m(prof)
+    spill["needs_wide"] = needs_wide(spill, spill["auto_plug_m"])
+    return prof
+
+
+def auto_plug_m(prof: dict) -> int:
+    """Plug radius for this river: a plug only works if it spans the valley floor.
+    Floor half-width = how far from the channel the ground stays within 5 m of the
+    bed, averaged over both sides; take the median over the cross-sections (upper
+    median). Radius = the smallest precomputed one >= 1.5 x that, never below the
+    smallest. (profile.js uses this stored value; it has the same rule as a fallback.)"""
+    offs = prof["xsec"]["offsets_m"]
+    hws = []
+    for r in prof["xsec"]["rows"]:
+        b = prof["bed"][r["i"]]
+        if b is None:
+            continue
+        hw = 0.0
+        for side in ("l", "r"):
+            z, j = r[side], 0
+            while j < len(z) and z[j] is not None and z[j] <= b + 5:
+                j += 1
+            hw += (offs[j] if j < len(offs) else offs[-1]) / 2
+        hws.append(hw)
+    hws.sort()
+    med = hws[len(hws) // 2] if hws else 0
+    radii = prof["spill"]["radii_m"]
+    i = 0
+    while i < len(radii) - 1 and radii[i] < 1.5 * med:
+        i += 1
+    return int(radii[i])

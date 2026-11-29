@@ -70,3 +70,29 @@ def test_seeds_on_a_straight_reach_are_plug_plus_gap_away():
     row = np.zeros(40, int); col = np.round(np.arange(40) * STATION / SP.res_m).astype(int)
     ku, kd = seed_stations(row, col, 20, 500, SP)
     assert (20 - ku, kd - 20) == (4, 4)
+
+
+def test_lake_touching_the_window_edge_asks_for_the_wide_pass():
+    from dataclasses import replace
+    from wgprofile.spill import needs_wide
+    Z, row, col, bed, s = terrain()
+    res = spill_series(Z, row, col, bed, STATION, SP)   # 6 km window: the lake behind the gorge fills the floodplain past it
+    k_gorge = int(np.argmin(np.abs(np.asarray(res["i"]) * STATION - 15000)))
+    k_open = int(np.argmin(np.abs(np.asarray(res["i"]) * STATION - 6000)))
+    assert res["edge"]["500"][k_gorge] == 1
+    assert res["edge"]["500"][k_open] == 0
+    assert needs_wide(res, sp=SP) and needs_wide(res, 500, SP)
+    assert not needs_wide(res, 1000, SP)   # no lakes measured at that size
+    # already at the wide window: no further pass
+    assert not needs_wide({**res, "win_m": SP.wide_win_m}, sp=SP)
+    # an edge-touching lake that barely ponds doesn't count
+    shallow = {**res, "depth": {"500": [5 if d is not None else None for d in res["depth"]["500"]]}}
+    assert not needs_wide(shallow, sp=SP)
+
+
+def test_small_lake_stays_inside_the_window():
+    Z, row, col, bed, s = terrain()
+    big = SpillParams(radii_m=(500,), win_m=30000, res_m=60)
+    res = spill_series(Z, row, col, bed, STATION, big)
+    k = int(np.argmin(np.abs(np.asarray(res["i"]) * STATION - 6000)))
+    assert res["edge"]["500"][k] == 0

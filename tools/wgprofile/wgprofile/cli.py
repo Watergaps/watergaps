@@ -100,31 +100,43 @@ def _get_status(out: Path, slug: str) -> dict | None:
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def _calc_one(line_path: str, data: str, out: str, dem: str) -> dict:
-    """Worker process: compute one profile. Never raises."""
+def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False) -> dict:
+    """Worker process: compute one profile. Never raises. The result's "wide" is
+    "pending" when the flood test needs the wider window (second pass), "done"
+    after that pass, else absent."""
     from .dem import stores
     from .profile import compute, inputs_hash
     rec = json.loads(Path(line_path).read_text())
     rec["dem"] = dem  # this run's choice; line files are shared between runs
     t0 = time.time()
     try:
-        prof = compute(rec, stores(Path(data), log=lambda *a: None)[rec["dem"]])
+        prof = compute(rec, stores(Path(data), log=lambda *a: None)[rec["dem"]], wide=wide)
         prof["inputs_hash"] = inputs_hash(rec)
         png = prof.pop("_terrain_png", None)
         if png is not None:
             write_atomic(Path(out) / "terrain" / f"{rec['slug']}.png", png)
         write_atomic(Path(out) / "profiles" / f"{rec['slug']}.json",
                      json.dumps(prof, separators=(",", ":")))
-        return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "hash": prof["inputs_hash"],
-                "dem": rec["dem"], "secs": round(time.time() - t0, 1), "summary": summary(prof)}
+        res = {"id": rec["id"], "slug": rec["slug"], "status": "ok", "hash": prof["inputs_hash"],
+               "dem": rec["dem"], "secs": round(time.time() - t0, 1), "summary": summary(prof)}
+        if wide:
+            res["wide"] = "done"
+        elif prof["spill"].get("needs_wide"):
+            res["wide"] = "pending"
+        return res
     except Exception as e:
         return {"id": rec["id"], "slug": rec["slug"], "status": "error",
                 "reason": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
 
 
 def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
+    """Compute profiles in two passes. Pass 1: every TD whose inputs changed.
+    Pass 2: TDs whose lakes reached the edge of the flood test's search window
+    (state "wide": "pending", from pass 1 or an earlier run) are recomputed with
+    the wider window, after fetching the extra DEM tiles here in the main
+    process. If pass 2 fails, the pass-1 profile stays and pass 2 retries next run."""
     from .profile import inputs_hash
-    todo = []
+    todo, wide_todo = [], []
     for r in recs:
         if r["status"] != "ok":
             continue
@@ -133,32 +145,76 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
                  and (out / "profiles" / f"{r['slug']}.json").exists())
         if force or not fresh:
             todo.append(r)
+        elif st.get("wide") == "pending":
+            wide_todo.append(r)
     log(f"compute: {len(todo)} profiles to (re)compute, {workers} workers")
+    ok, err, pending = _run_pass(data, out, todo, workers, wide=False)
+    wide_todo += [r for r in todo if r["slug"] in pending]
+    if wide_todo:
+        log(f"compute: {len(wide_todo)} profiles have lakes reaching the edge of the search window; "
+            f"recomputing them with the wider window")
+        ready = _fetch_wide_tiles(data, wide_todo)
+        ok2, err2, _ = _run_pass(data, out, ready, workers, wide=True)
+        err += err2 + (len(wide_todo) - len(ready))
+    return ok, err
+
+
+def _fetch_wide_tiles(data: Path, recs) -> list:
+    """Download the DEM tiles the wider window needs; return the TDs that have them all."""
+    from .dem import stores
+    from .lines import bounds_with_buffer
+    from .profile import tiles_buffer_m
+    st = stores(data, log=log)
+    ready = []
+    for r in recs:
+        store = st[r["dem"]]
+        names = [n for n in store.tiles_for_bounds(*bounds_with_buffer(r["coords"], tiles_buffer_m(wide=True)))
+                 if n in store.existing()]
+        missing = [n for n in names if not store.have(n)]
+        if missing:
+            log(f"  {r['id']}: {len(missing)} more DEM tiles for the wider window")
+            errors = store.fetch_many(missing)
+            if errors:
+                log(f"  {r['id']}: {len(errors)} tiles failed; keeping the normal profile, will retry next run")
+                continue
+        ready.append(r)
+    return ready
+
+
+def _run_pass(data: Path, out: Path, todo, workers: int, wide: bool):
+    """Compute ``todo`` in worker processes. Returns (ok, errors, slugs pending the wide pass)."""
     ok = err = 0
+    pending = set()
+    tag = "wide " if wide else ""
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(_calc_one, str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"])
+        futs = [ex.submit(_calc_one, str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"], wide)
                 for r in todo]
         for k, f in enumerate(as_completed(futs), 1):
             res = f.result()
+            prev = _get_status(out, res["slug"]) or {}
             if res["status"] != "ok":
+                with open(data / "failures.jsonl", "a") as fh:
+                    fh.write(json.dumps({**res, "wide": wide, "t": time.time()}) + "\n")
+                err += 1
+                log(f"  [{k}/{len(todo)}] ERROR {tag}{res['id']}: {res['reason'][:150]}")
+                if wide and prev.get("status") == "ok":
+                    continue   # keep the normal profile (still "wide": "pending": retried next run)
                 # Keep serving the last good profile until a recompute succeeds.
-                prev = _get_status(out, res["slug"]) or {}
                 last = prev.get("hash") if prev.get("status") == "ok" else prev.get("last_ok_hash")
                 if last:
                     res["last_ok_hash"] = last
                     sm = prev.get("summary") if prev.get("status") == "ok" else prev.get("last_ok_summary")
                     if sm:
                         res["last_ok_summary"] = sm
+                _set_status(out, res["slug"], res)
+                continue
             _set_status(out, res["slug"], res)
-            if res["status"] == "ok":
-                ok += 1
-                log(f"  [{k}/{len(todo)}] ok    {res['id']} [{res['dem']}] ({res['secs']}s)")
-            else:
-                err += 1
-                log(f"  [{k}/{len(todo)}] ERROR {res['id']}: {res['reason'][:150]}")
-                with open(data / "failures.jsonl", "a") as fh:
-                    fh.write(json.dumps({**res, "t": time.time()}) + "\n")
-    return ok, err
+            ok += 1
+            if res.get("wide") == "pending":
+                pending.add(res["slug"])
+            log(f"  [{k}/{len(todo)}] ok    {tag}{res['id']} [{res['dem']}] ({res['secs']}s)"
+                + (" - lakes reach the window edge" if res.get("wide") == "pending" else ""))
+    return ok, err, pending
 
 
 def stage_names(data: Path, out: Path, recs):

@@ -38,6 +38,9 @@ class SpillParams:
     win_m: float = 30000                      # search window half-size around each point
     seed_gap_m: float = 300                   # seeds sit this far outside the plug
     precision_m: float = 1.0                  # binary-search precision of the spill level
+    wide_win_m: float = 60000                 # second pass for rivers whose lakes hit the window edge
+    wide_min_spill_m: float = 20              # ...counting only points that really pond
+    wide_trigger: str = "auto plug only"      # ...at the river's auto plug size (profile.auto_plug_m)
     z_offset: int = 1000                      # PNG encoding: value = elevation + offset
 
 
@@ -78,11 +81,13 @@ def seed_stations(row, col, k, r_m, sp: SpillParams):
 
 
 def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
-    """(spill level, lake area in km2 just below it). Level NaN = not testable here,
-    inf = no way around within the window (area None)."""
+    """(spill level, lake area in km2 just below it, whether that lake touches the
+    edge of the search window). Level NaN = not testable here, inf = no way around
+    within the window (area None, edge True). A lake that touches the edge may be
+    bigger than measured, and its spill level could be lower outside the window."""
     ku, kd = seed_stations(row, col, k, r_m, sp)
     if ku is None or kd is None:
-        return np.nan, None
+        return np.nan, None, False
     w = int(sp.win_m / sp.res_m)
     r0, c0 = row[k], col[k]
     ra, rb = max(0, r0 - w), min(Z.shape[0], r0 + w + 1)
@@ -94,7 +99,7 @@ def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
     sd = (row[kd] - ra, col[kd] - ca)
     for s in (su, sd):
         if not (0 <= s[0] < z.shape[0] and 0 <= s[1] < z.shape[1]):
-            return np.nan, None
+            return np.nan, None, False
     box = lambda s: (slice(max(0, s[0] - 1), s[0] + 2), slice(max(0, s[1] - 1), s[1] + 2))
     zu, zd = float(z[box(su)].min()), float(z[box(sd)].min())
 
@@ -111,9 +116,9 @@ def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
 
     lo, hi = max(zu, zd), float(z.max())
     if connected(lo):
-        return lo, 0.0
+        return lo, 0.0, False
     if not connected(hi + 1):
-        return np.inf, None
+        return np.inf, None, True
     while hi - lo > sp.precision_m:
         mid = (lo + hi) / 2
         if connected(mid):
@@ -122,29 +127,49 @@ def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
             lo = mid
     # The lake just below the spill level: cells connected to the upstream seed.
     lab = labels(lo)
-    area = float((lab == lab[su]).sum()) * sp.res_m ** 2 / 1e6
-    return hi, area
+    lake = lab == lab[su]
+    area = float(lake.sum()) * sp.res_m ** 2 / 1e6
+    edge = bool(lake[0].any() or lake[-1].any() or lake[:, 0].any() or lake[:, -1].any())
+    return hi, area, edge
 
 
 def spill_series(Z, row, col, bed, station_m, sp: SpillParams = SpillParams()) -> dict:
     """Spill depth every ``step_m`` for each plug radius."""
     every = max(1, int(round(sp.step_m / station_m)))
     idx = np.arange(0, len(row), every)
-    depth, area = {}, {}
+    depth, area, edges = {}, {}, {}
     for r in sp.radii_m:
-        vals, areas = [], []
+        vals, areas, eds = [], [], []
         for k in idx:
-            lv, a = _spill_level(Z, row, col, int(k), r, station_m, sp)
+            lv, a, e = _spill_level(Z, row, col, int(k), r, station_m, sp)
             if np.isnan(lv) or not np.isfinite(bed[k]):
-                vals.append(None); areas.append(None)
+                vals.append(None); areas.append(None); eds.append(0)
             elif np.isinf(lv):
-                vals.append(NO_ESCAPE); areas.append(None)
+                vals.append(NO_ESCAPE); areas.append(None); eds.append(1)
             else:
-                vals.append(int(round(lv - bed[k]))); areas.append(round(a, 2))
+                vals.append(int(round(lv - bed[k]))); areas.append(round(a, 2)); eds.append(int(e))
         depth[str(r)] = vals
         area[str(r)] = areas
+        edges[str(r)] = eds
     return {"step_m": sp.step_m, "i": [int(v) for v in idx], "radii_m": list(sp.radii_m),
-            "depth": depth, "lake_km2": area, "no_escape": NO_ESCAPE, "win_m": sp.win_m, "res_m": sp.res_m}
+            "depth": depth, "lake_km2": area, "edge": edges, "no_escape": NO_ESCAPE,
+            "win_m": sp.win_m, "res_m": sp.res_m}
+
+
+def needs_wide(spill: dict, radius_m: int | None = None, sp: SpillParams = SpillParams()) -> bool:
+    """True when some point that really ponds (spill >= wide_min_spill_m, or no way
+    around at all) has a lake touching the edge of the search window: the river
+    should get a second pass with ``wide_win_m``. ``radius_m``: only look at that
+    plug size (the river's auto size; other sizes are what-ifs on the page)."""
+    if spill["win_m"] >= sp.wide_win_m:
+        return False
+    for r, eds in spill["edge"].items():
+        if radius_m is not None and int(r) != int(radius_m):
+            continue
+        for e, d in zip(eds, spill["depth"][r]):
+            if e and d is not None and d >= sp.wide_min_spill_m:
+                return True
+    return False
 
 
 def terrain_png(Z: np.ndarray, sp: SpillParams = SpillParams()) -> bytes:

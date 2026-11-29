@@ -45,6 +45,7 @@ The pipeline works end to end on a MacBook for the 13 TDs around San Francisco. 
 - **River bed:** the lowest ground within 30 m (3DEP) or 60 m (Copernicus) of the line. A running minimum downstream then removes bridge decks and other spikes.
 - **Cross-sections** ±4 km, perpendicular to a smoothed valley axis, every 1 km plus one at the pour point.
 - **Flood test** every 1 km (`spill.py`): plug the valley with a disc (0.5–3 km radius) and find the lowest water level at which the river upstream connects to the river downstream around the plug, on a 60 m grid within 30 km. Spill depth = that level minus the river bed. The lake area just below the spill level is saved too, and the grid is written as a 16-bit terrain PNG so the page can draw the lake.
+- **Wider search window, only where needed:** the flood test also records whether each lake touched the edge of its 30 km search window. Such a lake may be bigger than measured, and the water might find a lower way around outside the window. When a lake at the river's auto plug size (see the front end) reaches the edge with spill ≥ 20 m, the river gets a second pass with a 60 km window (same 60 m grid). The run fetches the extra DEM tiles for those rivers first; if that fails, the 30 km profile stays and the second pass is retried next run.
 
 ### Front end (`profile.js`)
 - **Hooks:** two lines in `index.html` (a script tag and one call in `renderFeaturePopup`). No libraries; vanilla JS + SVG.
@@ -128,33 +129,11 @@ Across all 120 checkpoints and pour points in the SF pilot, the further a point 
 
   Not built yet.
 
-## Hosting on the Cloudflare free tier
+## Hosting
 
-Profiles live in R2, not in the site, so the site stays a handful of files on Cloudflare Pages (free plan: 20,000 files per site, 25 MiB per file, 500 builds a month).
+Profiles live in R2, not in the site, so the site stays a handful of files on Cloudflare Pages. Profiles should not go into the Pages site itself: one profile and one terrain grid per TD would crowd the Pages limit of 20,000 files per site and put gigabytes into git. On Pages, a request for a missing `profiles/v1/manifest.json` returns the HTML page; `profile.js` treats that as "not here" and falls back to R2.
 
-| R2, whole world (6,313 TDs) | Use | Free tier per month |
-|---|---|---|
-| Storage: ~425 MB profiles + existing ~175 MB layers | ~0.6 GB | 10 GB |
-| Uploads (Class A): one full push | ~6,300 | 1,000,000 |
-| Downloads (Class B): 6 layers + 1 index per page view, +1 per profile opened | ~7–8 per visit | 10,000,000 (~1.2 M visits) |
-| Bandwidth | free | unlimited |
-
-Adding the 12,044 dashed reaches would bring storage to about 1.5 GB. Profiles should not go into the Pages site itself: 6,313 files (18,000+ with dashed reaches) would crowd the 20,000-file limit and put ~0.5 GB of JSON into git. On Pages, a request for a missing `profiles/v1/manifest.json` returns the HTML page; `profile.js` treats that as "not here" and falls back to R2.
-
-## Scale and cost (whole database)
-
-| | Value |
-|---|---|
-| TDs | 6,313 (6,311 usable) |
-| Copernicus tiles (worldwide) | 6,243 tiles, ~218 GB |
-| 3DEP tiles (US only) | 683 tiles, ~314 GB, covering 642 TDs |
-| Download time, Copernicus | ~5 h at 100 Mbps, ~19 h at 25 Mbps |
-| Download time, 3DEP | ~7 h at 100 Mbps, ~28 h at 25 Mbps |
-| Compute | ~1–3 s per TD, ~10–30 min in all on 10 cores |
-| Output | ~40–80 KB per TD, ~250–500 MB in all |
-| OSM names | a few hours at the public servers' polite rate; can fail and retry |
-
-Downloading whole tiles needs an external SSD; the Mac has ~125 GB free. Alternative: windowed reads of only a ±5 km strip around each river (Cloud-Optimized GeoTIFF range requests). That should be about a tenth of the bytes, at the cost of many more small requests.
+Compute time, download and output sizes, and the monthly R2 cost for a whole-world run are in [world-run-estimate.md](world-run-estimate.md).
 
 ## Suggestion (separate from this feature): faster map loading
 
