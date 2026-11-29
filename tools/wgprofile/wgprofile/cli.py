@@ -116,7 +116,7 @@ def _calc_one(line_path: str, data: str, out: str, dem: str) -> dict:
         write_atomic(Path(out) / "profiles" / f"{rec['slug']}.json",
                      json.dumps(prof, separators=(",", ":")))
         return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "hash": prof["inputs_hash"],
-                "dem": rec["dem"], "secs": round(time.time() - t0, 1)}
+                "dem": rec["dem"], "secs": round(time.time() - t0, 1), "summary": summary(prof)}
     except Exception as e:
         return {"id": rec["id"], "slug": rec["slug"], "status": "error",
                 "reason": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
@@ -146,6 +146,9 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
                 last = prev.get("hash") if prev.get("status") == "ok" else prev.get("last_ok_hash")
                 if last:
                     res["last_ok_hash"] = last
+                    sm = prev.get("summary") if prev.get("status") == "ok" else prev.get("last_ok_summary")
+                    if sm:
+                        res["last_ok_summary"] = sm
             _set_status(out, res["slug"], res)
             if res["status"] == "ok":
                 ok += 1
@@ -176,22 +179,41 @@ def stage_names(data: Path, out: Path, recs):
             log(f"  [{k}/{len(todo)}] {found} named so far")
 
 
+def summary(prof: dict) -> dict:
+    """What the page's river list shows for one profile (see rivers.json)."""
+    m = prof.get("meta") or {}
+    return {"name": m.get("RIVER_NAME"), "main": m.get("MAIN_RIV_NAME"), "basin": m.get("MAIN_BAS_NAME"),
+            "cont": m.get("CONTINENT"), "lon": prof["pp"]["lon"], "lat": prof["pp"]["lat"],
+            "km": prof["s_km"][-1], "dem": prof.get("dem_key")}
+
+
 def write_manifest(data: Path, out: Path):
-    """Index of every profile that exists, read by the web page."""
-    profiles = {}
+    """Index of every profile that exists, read by the web page: manifest.json
+    (id -> file and version; loaded with the page) and rivers.json (one row per
+    profile for the river list; loaded when the list is opened)."""
+    profiles, rivers = {}, []
     for p in sorted((out / ".state").glob("*.json")):
         st = json.loads(p.read_text())
         h = st.get("hash") if st.get("status") == "ok" else st.get("last_ok_hash")
-        if h and (out / "profiles" / f"{p.stem}.json").exists():
-            profiles[st["id"]] = {"f": p.stem, "h": h[:8]}
-            npath = data / "names" / f"{p.stem}.json"
-            if npath.exists():
-                nm = json.loads(npath.read_text()).get("name")
-                if nm:
-                    profiles[st["id"]]["osm_name"] = nm
+        prof_path = out / "profiles" / f"{p.stem}.json"
+        if not (h and prof_path.exists()):
+            continue
+        profiles[st["id"]] = {"f": p.stem, "h": h[:8]}
+        sm = st.get("summary") if st.get("status") == "ok" else st.get("last_ok_summary")
+        if sm is None:  # profiles computed before summaries were saved
+            sm = summary(json.loads(prof_path.read_text()))
+        npath = data / "names" / f"{p.stem}.json"
+        if npath.exists():
+            nm = json.loads(npath.read_text()).get("name")
+            if nm:
+                profiles[st["id"]]["osm_name"] = nm
+                sm = {**sm, "osm_name": nm}
+        rivers.append({"id": st["id"], **{k: v for k, v in sm.items() if v is not None}})
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     write_atomic(out / "manifest.json", json.dumps(
-        {"format": 1, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-         "profiles": profiles}, separators=(",", ":"), sort_keys=True))
+        {"format": 1, "generated": now, "profiles": profiles}, separators=(",", ":"), sort_keys=True))
+    write_atomic(out / "rivers.json", json.dumps(
+        {"format": 1, "generated": now, "rivers": rivers}, separators=(",", ":")))
     return len(profiles)
 
 
