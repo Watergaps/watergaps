@@ -419,7 +419,6 @@
             }
         }
 
-        // Normalize profile points into { sgmt, elev, rel, pp, trans }
         function normalizeProfilePoints(rawPts) {
             if (!Array.isArray(rawPts)) return [];
             return rawPts.map(function(item, idx) {
@@ -439,7 +438,6 @@
                         trans: transNum
                     };
                 }
-                // Array format: [ptSeq, elevVal, aeVal, ppVal, transVal, sgmtIndex?]
                 var sgmtArr = (Array.isArray(item) && item.length >= 6 && item[5] !== undefined && item[5] !== null && item[5] !== '')
                     ? item[5]
                     : (Array.isArray(item) ? item[0] : idx + 1);
@@ -488,7 +486,6 @@
                 return;
             }
 
-            // Compute horizontal position from SGMT_INDEX (numeric if all valid numbers, otherwise sequence index)
             var numericSgmts = pts.map(function(p) { return Number(p.sgmt); });
             var allNumericSgmt = numericSgmts.every(function(v) { return typeof v === 'number' && !isNaN(v) && isFinite(v); });
             var minSgmt = allNumericSgmt ? Math.min.apply(null, numericSgmts) : 0;
@@ -551,7 +548,6 @@
             ctx.fillText('SGMT_INDEX: ' + pts[n - 1].sgmt, pad.left + w, pad.top + h + 16);
             ctx.textAlign = 'left';
 
-            // 1. Filled Relative Elevation Profile (light red where transverse, grey where blank)
             if (relRange) {
                 var baselineY = pad.top + h;
 
@@ -596,7 +592,6 @@
                 }
             }
 
-            // 2. Plain River Elevation Line (ELEVATION, Left Axis)
             if (elevRange) {
                 ctx.beginPath();
                 var startedElev = false;
@@ -613,7 +608,6 @@
                 ctx.stroke();
             }
 
-            // 3. Mark Pour Points (PP) on both series
             for (var m = 0; m < n; m++) {
                 if (pts[m].pp === 1) {
                     var ppx = xAt(m);
