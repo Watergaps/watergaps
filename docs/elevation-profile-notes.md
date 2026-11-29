@@ -126,6 +126,19 @@ Across all 120 checkpoints and pour points in the SF pilot, the further a point 
 
   Not built yet.
 
+## Hosting on the Cloudflare free tier
+
+Profiles live in R2, not in the site, so the site stays a handful of files on Cloudflare Pages (free plan: 20,000 files per site, 25 MiB per file, 500 builds a month).
+
+| R2, whole world (6,313 TDs) | Use | Free tier per month |
+|---|---|---|
+| Storage: ~425 MB profiles + existing ~175 MB layers | ~0.6 GB | 10 GB |
+| Uploads (Class A): one full push | ~6,300 | 1,000,000 |
+| Downloads (Class B): 6 layers + 1 index per page view, +1 per profile opened | ~7–8 per visit | 10,000,000 (~1.2 M visits) |
+| Bandwidth | free | unlimited |
+
+Adding the 12,044 dashed reaches would bring storage to about 1.5 GB. Profiles should not go into the Pages site itself: 6,313 files (18,000+ with dashed reaches) would crowd the 20,000-file limit and put ~0.5 GB of JSON into git. On Pages, a request for a missing `profiles/v1/manifest.json` returns the HTML page; `profile.js` treats that as "not here" and falls back to R2.
+
 ## Scale and cost (whole database)
 
 | | Value |
@@ -167,7 +180,8 @@ Two possible changes, best offered as their own pull request:
 - [ ] Deferred: profiles for the 12,044 "Visual verification only" (dashed) reaches. They have no `TD_INDEX_NO`, no pour point and no checkpoints, and 6,078 have no `STREAM_INDEX_NO` either, so they need a stable ID (ideally added to the dataset). Lines appear to be drawn in the direction of flow (1,487 of 1,487 solid TDs checked), so orientation is solvable. Median length is 22 km, so they likely need extending along the dataset's stream layers.
 - [ ] Offer the map-loading suggestion above as a separate pull request
 - [ ] Questions for the maintainer:
-  - Does Netlify auto-deploy from `main`?
+  - Hosting: watergaps.com is served by Netlify today (its DNS is already on Cloudflare). Is the site moving to Cloudflare Pages, and will Pages deploy from `main`?
+  - Can the R2 bucket get a custom domain (e.g. `data.watergaps.com`)? The `r2.dev` URL is rate-limited and meant for development.
   - Can an R2 write token be created for `push`?
   - How is the pour point defined (barrier crest vs canyon entry/exit)?
   - Should profiles follow the dataset's `MAIN_RIV` trunk where it differs from OSM? On the Salinas the dataset's trunk follows a different upstream branch.
