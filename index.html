@@ -101,40 +101,65 @@
             .sub-legend-item { display: flex; align-items: center; font-size: 10px; color: #444; margin-top: 2px; }
 
             /* Attribute Popup */
-            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 330px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 300px; max-height: 330px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
             .ol-popup-closer { text-decoration: none; position: absolute; top: 4px; right: 8px; color: #888; font-size: 14px; z-index: 10; }
             .ol-popup-closer:after { content: "✖"; }
             #popup-content table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; margin-top: 8px; }
             #popup-content td { padding: 4px 0; border-bottom: 1px solid #f2f2f2; vertical-align: top; word-wrap: break-word; }
-            #popup-content td:first-child { width: 110px; font-weight: bold; color: #666; padding-right: 8px; }
+            #popup-content td:first-child { width: 115px; font-weight: bold; color: #666; padding-right: 8px; }
             #popup-content td:last-child { color: #000; text-align: left; }
             #popup-content tr:nth-child(even) { background-color: #fafafa; }
             
-            .popup-feedback-btn {
-                display: block;
+            .popup-action-row {
+                display: flex;
+                align-items: stretch;
+                gap: 6px;
                 margin-top: 2px;
                 margin-bottom: 8px;
+                padding-right: 14px;
+            }
+            .popup-feedback-btn {
+                flex: 1;
+                display: flex;
+                align-items: center;
+                justify-content: center;
                 background-color: #2ea44f;
                 color: white;
                 text-align: center;
                 padding: 5px 6px;
                 border-radius: 4px;
                 text-decoration: none;
-                font-size: 9.5px;
+                font-size: 9px;
                 font-weight: 600;
-                white-space: nowrap;
+                line-height: 1.25;
                 transition: background-color 0.2s;
             }
             .popup-feedback-btn:hover { background-color: #2c974b; }
+            .popup-deeplink-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                background-color: #444444;
+                color: white;
+                border: none;
+                padding: 5px 8px;
+                border-radius: 4px;
+                font-size: 9px;
+                font-weight: 600;
+                white-space: nowrap;
+                cursor: pointer;
+                transition: background-color 0.2s;
+            }
+            .popup-deeplink-btn:hover { background-color: #222222; }
 
-            /* Bottom Overlaid Dual-Axis Profile Panel with space from bottom edge */
+            /* Bottom Overlaid Dual-Axis Profile Panel with bottom margin */
             #profile-drawer {
                 display: none;
                 position: fixed;
                 left: 14px;
                 right: 14px;
                 bottom: 14px;
-                height: 236px;
+                height: 246px;
                 z-index: 2500;
                 background: rgba(255, 255, 255, 0.99);
                 border: 1.5px solid #444;
@@ -145,20 +170,50 @@
             }
             #profile-header {
                 display: flex;
-                align-items: center;
+                align-items: flex-start;
                 justify-content: space-between;
-                font-size: 12px;
+                font-size: 11.5px;
                 margin-bottom: 6px;
-                gap: 10px;
+                gap: 12px;
             }
-            #profile-title { font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            #profile-legend { display: flex; align-items: center; gap: 14px; font-size: 10.5px; color: #444; flex-wrap: wrap; }
-            .p-swatch { display: inline-block; width: 14px; height: 9px; margin-right: 4px; vertical-align: middle; border: 1px solid #555; }
-            .p-swatch-line { display: inline-block; width: 14px; height: 0; border-top: 2px solid #1f78b4; margin-right: 4px; vertical-align: middle; }
-            .p-swatch-pp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e31a1c; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #e31a1c; margin-right: 4px; vertical-align: middle; }
-            #close-profile-btn { background: #444; color: #fff; border: none; border-radius: 2px; padding: 3px 9px; font-size: 11px; cursor: pointer; }
+            #profile-title {
+                font-weight: 600;
+                color: #222;
+                line-height: 1.3;
+                max-width: 45%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            #profile-title .profile-sub {
+                display: block;
+                font-weight: 500;
+                font-size: 10.5px;
+                color: #555;
+            }
+            #profile-legend {
+                display: flex;
+                align-items: center;
+                gap: 18px;
+                font-size: 10px;
+                color: #444;
+                flex-wrap: wrap;
+            }
+            .legend-pair {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+            }
+            .legend-pair span {
+                display: flex;
+                align-items: center;
+                line-height: 1.25;
+            }
+            .p-swatch { display: inline-block; width: 13px; height: 8px; margin-right: 5px; vertical-align: middle; border: 1px solid #555; flex-shrink: 0; }
+            .p-swatch-line { display: inline-block; width: 13px; height: 0; border-top: 2px solid #1f78b4; margin-right: 5px; vertical-align: middle; flex-shrink: 0; }
+            .p-swatch-pp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e31a1c; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #e31a1c; margin-right: 5px; vertical-align: middle; flex-shrink: 0; }
+            #close-profile-btn { background: #444; color: #fff; border: none; border-radius: 2px; padding: 3px 9px; font-size: 11px; cursor: pointer; flex-shrink: 0; }
             #close-profile-btn:hover { background: #222; }
-            #profile-chart-wrap { position: relative; border: 1px solid #dcdcdc; background: #fcfcfc; border-radius: 2px; height: 192px; width: 100%; box-sizing: border-box; }
+            #profile-chart-wrap { position: relative; border: 1px solid #dcdcdc; background: #fcfcfc; border-radius: 2px; height: 194px; width: 100%; box-sizing: border-box; }
             #profile-canvas { width: 100%; height: 100%; display: block; }
         </style>
         <title>Global Transverse Drainages</title>
@@ -205,10 +260,14 @@
             <div id="profile-header">
                 <div id="profile-title">Stream Profile</div>
                 <div id="profile-legend">
-                    <span><i class="p-swatch-line"></i>River Elevation (Left Axis, m)</span>
-                    <span><i class="p-swatch" style="background:rgba(227,26,28,0.28);border-color:#c9181a;"></i>Transverse Relative Elev. (Right Axis, m)</span>
-                    <span><i class="p-swatch" style="background:rgba(130,130,130,0.28);border-color:#555;"></i>Non-Transverse Relative Elev. (Right Axis, m)</span>
-                    <span><i class="p-swatch-pp"></i>Pour Point (PP)</span>
+                    <div class="legend-pair">
+                        <span><i class="p-swatch-line"></i>River Elevation (Left Axis, m)</span>
+                        <span><i class="p-swatch-pp"></i>Pour Point (PP)</span>
+                    </div>
+                    <div class="legend-pair">
+                        <span><i class="p-swatch" style="background:rgba(227,26,28,0.28);border-color:#c9181a;"></i>Transverse Relative Elev. (Right Axis, m)</span>
+                        <span><i class="p-swatch" style="background:rgba(130,130,130,0.28);border-color:#555;"></i>Non-Transverse Relative Elev. (Right Axis, m)</span>
+                    </div>
                 </div>
                 <button type="button" id="close-profile-btn">✖ Close</button>
             </div>
@@ -237,7 +296,12 @@
         var profileDataUrl = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/stream_profiles.json?v=" + Date.now();
         fetch(profileDataUrl)
             .then(function(r) { return r.ok ? r.json() : {}; })
-            .then(function(json) { streamProfilesData = json || {}; })
+            .then(function(json) {
+                streamProfilesData = json || {};
+                if (activeProfileFeature && document.getElementById('profile-drawer').style.display === 'block') {
+                    openStreamProfile(activeProfileFeature);
+                }
+            })
             .catch(function() { streamProfilesData = {}; });
 
         var esriTopo = new ol.layer.Tile({ title: 'ESRI World Topo', type: 'base', visible: true, source: new ol.source.XYZ({ url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', crossOrigin: 'anonymous' }) });
@@ -287,440 +351,31 @@
         var tdReachLayer = null;
         var transverseStreamIds = new Set();
 
-        function isTransverseFeature(props) {
-            if (!props) return false;
-            var tdIdx = (props.TD_INDEX_NO || props.td_index_no || '').toString().trim();
-            var isTd = (props.IS_TD || props.is_td || props.TRANSVERSE || '').toString().trim().toLowerCase();
-            if (tdIdx !== '' || isTd === '1' || isTd === 'true' || isTd === 'yes' || isTd === 'td') return true;
-            var sId = (props.STREAM_INDEX_NO || props.stream_index_no || '').toString().trim();
-            return sId !== '' && transverseStreamIds.has(sId);
+        function buildDeepLinkUrl(feature, coord) {
+            var props = feature.getProperties();
+            var streamId = (props.STREAM_INDEX_NO || props.stream_index_no || '').toString().trim();
+            var dbIndex = (props.DATABASE_INDEX_NO || props.TD_INDEX_NO || props.ID || props.id || '').toString().trim();
+            var lonLat = coord ? ol.proj.toLonLat(coord) : null;
+            var zoom = map.getView().getZoom();
+            var url = new URL(window.location.href);
+            if (streamId) url.searchParams.set('stream', streamId);
+            if (dbIndex) url.searchParams.set('db', dbIndex);
+            if (lonLat && lonLat.length === 2) {
+                url.searchParams.set('lon', lonLat[0].toFixed(5));
+                url.searchParams.set('lat', lonLat[1].toFixed(5));
+            }
+            if (typeof zoom === 'number' && !isNaN(zoom)) {
+                url.searchParams.set('z', zoom.toFixed(1));
+            }
+            return url.toString();
         }
 
         function renderFeaturePopup(feature, coord) {
             var props = feature.getProperties();
             var reachName = props.RIVER_NAME || props.river_name || props.NAME || props.name || "Unnamed Reach";
             var dbIndex = props.DATABASE_INDEX_NO || props.TD_INDEX_NO || props.ID || props.id || "Unknown ID";
+            var deepLink = buildDeepLinkUrl(feature, coord);
             
             var issueTitle = encodeURIComponent(`Comment / Correction for Reach: ${reachName} (${dbIndex})`);
             var issueBody = encodeURIComponent(
                 `### Reach Comment / Correction / Report Error\n\n` +
-                `- **River / Reach Name:** ${reachName}\n` +
-                `- **Database Index No / ID:** ${dbIndex}\n` +
-                `- **Feedback Type:** [ ] Comment / General Discussion  [ ] Incorrect Name  [ ] Transverse Classification Error  [ ] Other\n\n` +
-                `**Comments / proposed correction:**\n[Please describe your comment or what needs to be changed]\n\n` +
-                `--- *Submitted interactively via watergaps.com map popup*`
-            );
-            var githubUrl = `https://github.com/Watergaps/watergaps/issues/new?title=${issueTitle}&body=${issueBody}&labels=data-correction`;
-
-            var table = '<table>';
-            for (var key in props) { 
-                if (key !== 'geometry' && key !== 'id') {
-                    var val = props[key];
-                    if (val !== null && val !== undefined && String(val).trim() !== '') {
-                        table += '<tr><td>' + key + '</td><td>' + val + '</td></tr>'; 
-                    }
-                } 
-            }
-            table += '</table>';
-
-            content.innerHTML = `<a href="${githubUrl}" target="_blank" class="popup-feedback-btn">💬 Comment / Suggest Correction / Report Error</a>` + table;
-            overlay.setPosition(coord);
-        }
-
-        function getRange(pts, idx) {
-            var vals = pts
-                .map(function(p) { return p[idx]; })
-                .filter(function(v) { return typeof v === 'number' && !isNaN(v); });
-            if (vals.length === 0) return null;
-            var minV = Math.min.apply(null, vals);
-            var maxV = Math.max.apply(null, vals);
-            if (minV === maxV) maxV = minV + 1;
-            var pad = (maxV - minV) * 0.08;
-            return { min: minV - pad, max: maxV + pad };
-        }
-
-        function drawOverlaidProfile(pts, featureIsTransverse) {
-            var canvas = document.getElementById('profile-canvas');
-            var rect = canvas.getBoundingClientRect();
-            canvas.width = Math.max(300, Math.floor(rect.width));
-            canvas.height = Math.max(140, Math.floor(rect.height));
-            var ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            var pad = { top: 18, right: 58, bottom: 26, left: 58 };
-            var w = Math.max(50, canvas.width - pad.left - pad.right);
-            var h = Math.max(50, canvas.height - pad.top - pad.bottom);
-
-            var elevRange = getRange(pts, 1);
-            var relRange = getRange(pts, 2);
-
-            if (!elevRange && !relRange) {
-                ctx.fillStyle = '#666';
-                ctx.font = '12px sans-serif';
-                ctx.fillText('No profile points found for this STREAM_INDEX_NO.', pad.left, pad.top + h / 2);
-                return;
-            }
-
-            var n = pts.length;
-            function xAt(i) {
-                return pad.left + (n <= 1 ? w / 2 : (i / (n - 1)) * w);
-            }
-            function yFromRange(val, rng) {
-                return pad.top + h - ((val - rng.min) / (rng.max - rng.min)) * h;
-            }
-
-            // Horizontal gridlines and Left/Right Axes
-            ctx.strokeStyle = '#e5e5e5';
-            ctx.lineWidth = 1;
-            for (var g = 0; g <= 4; g++) {
-                var gy = pad.top + (g / 4) * h;
-                ctx.beginPath();
-                ctx.moveTo(pad.left, gy);
-                ctx.lineTo(pad.left + w, gy);
-                ctx.stroke();
-            }
-
-            ctx.strokeStyle = '#999';
-            ctx.beginPath();
-            ctx.moveTo(pad.left, pad.top);
-            ctx.lineTo(pad.left, pad.top + h);
-            ctx.lineTo(pad.left + w, pad.top + h);
-            ctx.lineTo(pad.left + w, pad.top);
-            ctx.stroke();
-
-            // Left Axis: River Elevation (ELEVATION)
-            ctx.font = '10px sans-serif';
-            if (elevRange) {
-                ctx.fillStyle = '#1f78b4';
-                ctx.textAlign = 'right';
-                ctx.fillText(elevRange.max.toFixed(0) + ' m', pad.left - 6, pad.top + 4);
-                ctx.fillText(((elevRange.min + elevRange.max) / 2).toFixed(0) + ' m', pad.left - 6, pad.top + h / 2 + 3);
-                ctx.fillText(elevRange.min.toFixed(0) + ' m', pad.left - 6, pad.top + h);
-            }
-
-            // Right Axis: Relative Elevation (AE-ELEV_DEM)
-            if (relRange) {
-                ctx.fillStyle = '#555555';
-                ctx.textAlign = 'left';
-                ctx.fillText(relRange.max.toFixed(0) + ' m', pad.left + w + 6, pad.top + 4);
-                ctx.fillText(((relRange.min + relRange.max) / 2).toFixed(0) + ' m', pad.left + w + 6, pad.top + h / 2 + 3);
-                ctx.fillText(relRange.min.toFixed(0) + ' m', pad.left + w + 6, pad.top + h);
-            }
-
-            // X Axis sequence labels
-            ctx.fillStyle = '#444';
-            ctx.textAlign = 'left';
-            ctx.fillText('Pt #' + pts[0][0], pad.left, pad.top + h + 16);
-            ctx.textAlign = 'center';
-            ctx.fillText('Point Sequence Along Stream', pad.left + w / 2, pad.top + h + 16);
-            ctx.textAlign = 'right';
-            ctx.fillText('Pt #' + pts[n - 1][0], pad.left + w, pad.top + h + 16);
-            ctx.textAlign = 'left';
-
-            // 1. Filled Relative Elevation Profile (per-point transverse flag if present, otherwise feature flag)
-            if (relRange) {
-                var hasPerPointTrans = pts.some(function(p) { return p[4] === 1; });
-                var baselineY = pad.top + h;
-
-                for (var i = 0; i < n - 1; i++) {
-                    var v1 = pts[i][2];
-                    var v2 = pts[i + 1][2];
-                    if (typeof v1 !== 'number' || isNaN(v1) || typeof v2 !== 'number' || isNaN(v2)) continue;
-
-                    var ptIsTrans = hasPerPointTrans ? (pts[i][4] === 1 || pts[i + 1][4] === 1) : featureIsTransverse;
-                    var fillRgba = ptIsTrans ? 'rgba(227, 26, 28, 0.26)' : 'rgba(130, 130, 130, 0.26)';
-                    var segStroke = ptIsTrans ? '#c9181a' : '#666666';
-
-                    var x1 = xAt(i), y1 = yFromRange(v1, relRange);
-                    var x2 = xAt(i + 1), y2 = yFromRange(v2, relRange);
-
-                    ctx.beginPath();
-                    ctx.moveTo(x1, baselineY);
-                    ctx.lineTo(x1, y1);
-                    ctx.lineTo(x2, y2);
-                    ctx.lineTo(x2, baselineY);
-                    ctx.closePath();
-                    ctx.fillStyle = fillRgba;
-                    ctx.fill();
-
-                    ctx.beginPath();
-                    ctx.moveTo(x1, y1);
-                    ctx.lineTo(x2, y2);
-                    ctx.strokeStyle = segStroke;
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-                }
-            }
-
-            // 2. Plain River Elevation Line (ELEVATION, Left Axis)
-            if (elevRange) {
-                ctx.beginPath();
-                var startedElev = false;
-                for (var k = 0; k < n; k++) {
-                    var ev = pts[k][1];
-                    if (typeof ev !== 'number' || isNaN(ev)) continue;
-                    var ex = xAt(k);
-                    var ey = yFromRange(ev, elevRange);
-                    if (!startedElev) { ctx.moveTo(ex, ey); startedElev = true; }
-                    else { ctx.lineTo(ex, ey); }
-                }
-                ctx.strokeStyle = '#1f78b4';
-                ctx.lineWidth = 2.0;
-                ctx.stroke();
-            }
-
-            // 3. Mark Pour Points (PP) on both series
-            for (var m = 0; m < n; m++) {
-                if (pts[m][3] === 1) {
-                    var ppx = xAt(m);
-
-                    ctx.save();
-                    ctx.setLineDash([3, 3]);
-                    ctx.strokeStyle = 'rgba(227, 26, 28, 0.55)';
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.moveTo(ppx, pad.top);
-                    ctx.lineTo(ppx, pad.top + h);
-                    ctx.stroke();
-                    ctx.restore();
-
-                    if (elevRange && typeof pts[m][1] === 'number' && !isNaN(pts[m][1])) {
-                        var epy = yFromRange(pts[m][1], elevRange);
-                        ctx.beginPath();
-                        ctx.arc(ppx, epy, 4.5, 0, Math.PI * 2);
-                        ctx.fillStyle = '#e31a1c';
-                        ctx.fill();
-                        ctx.lineWidth = 1.5;
-                        ctx.strokeStyle = '#ffffff';
-                        ctx.stroke();
-                    }
-
-                    if (relRange && typeof pts[m][2] === 'number' && !isNaN(pts[m][2])) {
-                        var rpy = yFromRange(pts[m][2], relRange);
-                        ctx.beginPath();
-                        ctx.arc(ppx, rpy, 4.5, 0, Math.PI * 2);
-                        ctx.fillStyle = '#e31a1c';
-                        ctx.fill();
-                        ctx.lineWidth = 1.5;
-                        ctx.strokeStyle = '#ffffff';
-                        ctx.stroke();
-                    }
-                }
-            }
-        }
-
-        function openStreamProfile(feature) {
-            activeProfileFeature = feature;
-            var props = feature.getProperties();
-            var streamId = (props.STREAM_INDEX_NO || props.stream_index_no || '').toString().trim();
-            var reachName = props.RIVER_NAME || props.river_name || props.NAME || props.name || 'Unnamed Stream';
-            var isTransverse = isTransverseFeature(props);
-
-            var drawer = document.getElementById('profile-drawer');
-            drawer.style.display = 'block';
-            document.getElementById('profile-title').textContent =
-                reachName + ' — STREAM_INDEX_NO: ' + (streamId || 'N/A');
-
-            var pts = streamId && streamProfilesData[streamId] ? streamProfilesData[streamId] : [];
-            drawOverlaidProfile(pts, isTransverse);
-        }
-
-        window.addEventListener('resize', function() {
-            if (activeProfileFeature && document.getElementById('profile-drawer').style.display === 'block') {
-                openStreamProfile(activeProfileFeature);
-            }
-        });
-
-        function runSearch() {
-            var q = document.getElementById('search-input').value.trim();
-            if (q.length < 2) return;
-
-            var searchBtn = document.getElementById('search-btn');
-            searchBtn.textContent = '⏳';
-
-            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
-                headers: { 'Accept': 'application/json' }
-            })
-            .then(function(r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                return r.json();
-            })
-            .then(function(data) {
-                searchBtn.textContent = '🔍';
-                if (!data || data.length === 0) {
-                    alert("Location not found.");
-                    return;
-                }
-
-                var lon = parseFloat(data[0].lon);
-                var lat = parseFloat(data[0].lat);
-                var searchedCoord = ol.proj.fromLonLat([lon, lat]);
-
-                highlightSource.clear();
-                var locationDot = new ol.Feature({
-                    geometry: new ol.geom.Point(searchedCoord),
-                    isSearchMarker: true,
-                    label: data[0].display_name
-                });
-                highlightSource.addFeature(locationDot);
-                clearBtn.style.display = 'inline-block';
-
-                var matchedFeature = null;
-                var searchBuffer = 1500;
-                if (tdReachLayer && tdReachLayer.getSource()) {
-                    var source = tdReachLayer.getSource();
-                    var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), searchBuffer);
-                    source.forEachFeatureIntersectingExtent(searchExtent, function(f) {
-                        if (!matchedFeature) matchedFeature = f;
-                    });
-                }
-
-                map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
-
-                if (matchedFeature) {
-                    renderFeaturePopup(matchedFeature, searchedCoord);
-                } else {
-                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
-                    overlay.setPosition(searchedCoord);
-                }
-            })
-            .catch(function(err) {
-                searchBtn.textContent = '🔍';
-                console.error("Geocoding failed:", err);
-                alert("Error retrieving location data.");
-            });
-        }
-
-        document.getElementById('search-btn').onclick = runSearch;
-        document.getElementById('search-input').addEventListener('keydown', function(e) { 
-            if (e.key === "Enter") {
-                e.preventDefault();
-                runSearch();
-            }
-        });
-
-        function getVectorStyle(color, width, radius, strokeColor, isTdReach) {
-            return function(feature, resolution) {
-                var finalRadius = resolution > 10000 ? radius * 0.6 : radius;
-                var finalWidth = resolution > 10000 ? width * 0.8 : width;
-                var lineDash = null;
-
-                if (isTdReach) {
-                    var idMethod = (feature.get('ID_METHOD') || feature.get('id_method') || '').toString().trim().toLowerCase();
-                    if (idMethod === 'visual verification only') {
-                        lineDash = [6, 6];
-                    }
-                }
-
-                return new ol.style.Style({
-                    stroke: new ol.style.Stroke({
-                        color: color,
-                        width: finalWidth,
-                        lineDash: lineDash,
-                        lineCap: 'butt'
-                    }),
-                    image: new ol.style.Circle({
-                        radius: finalRadius,
-                        fill: new ol.style.Fill({ color: color }),
-                        stroke: new ol.style.Stroke({ color: strokeColor, width: 1.2 })
-                    })
-                });
-            };
-        }
-
-        function loadR2Layer(fileName, color, width, layerTitle, zIndex, radius, strokeColor, type) {
-            const url = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/" + fileName.replace(/ /g, "%20") + "?v=" + Date.now();
-            const isTdReach = (fileName === 'TD reach.fgb');
-
-            let titleHtml = '';
-            if (isTdReach) {
-                titleHtml = `
-                    <span>TD reach</span>
-                    <span class="sub-legend-group">
-                        <span class="sub-legend-item">
-                            <span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>
-                            <span>REM algorithm+visual verification</span>
-                        </span>
-                        <span class="sub-legend-item">
-                            <span class="legend-icon legend-line-dashed"></span>
-                            <span>Visual verification only</span>
-                        </span>
-                    </span>
-                `;
-            } else {
-                let iconHtml = type === 'circle'
-                    ? `<span class="legend-icon legend-circle" style="background:${color}; border-color:${strokeColor}; width:${radius*1.6}px; height:${radius*1.6}px;"></span>`
-                    : `<span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>`;
-                titleHtml = iconHtml + layerTitle;
-            }
-
-            const source = new ol.source.Vector({ loader: function(extent, resolution, projection) { 
-                fetch(url).then(res => res.arrayBuffer()).then(async buf => { 
-                    const iter = flatgeobuf.deserialize(new Uint8Array(buf)); 
-                    for await (const f of iter) {
-                        f.getGeometry().transform('EPSG:4326', projection);
-                        if (isTdReach) {
-                            var sid = (f.get('STREAM_INDEX_NO') || f.get('stream_index_no') || '').toString().trim();
-                            if (sid) transverseStreamIds.add(sid);
-                        }
-                        this.addFeature(f);
-                    } 
-                }); 
-            } });
-            const layer = new ol.layer.Vector({
-                title: titleHtml,
-                source: source,
-                zIndex: zIndex,
-                style: getVectorStyle(color, width, radius, strokeColor, isTdReach)
-            });
-            overlayGroup.getLayers().push(layer);
-            ls.renderPanel(); 
-            
-            if (isTdReach) {
-                tdReachLayer = layer;
-            }
-        }
-
-        loadR2Layer('TD watersheds endorheic streams.fgb', '#845232', 1.8, 'TD watershed endorheic', 1, 0, '', 'line');
-        loadR2Layer('TD watersheds exorheic streams.fgb', '#1f78b4', 1.8, 'TD watershed exorheic', 2, 0, '', 'line');
-        loadR2Layer('TD reach.fgb', '#e31a1c', 3.0, 'TD reach', 100, 0, '', 'line');
-        loadR2Layer('points upstream of pp.fgb', '#ffffff', 1, 'Points upstream of PP', 110, 3.5, '#333', 'circle');
-        loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle');
-        loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
-
-        ls.showPanel();
-        
-        map.on('singleclick', function(evt) {
-            var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
-                if (f.get('isSearchMarker')) {
-                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + f.get('label') + '</span>';
-                    overlay.setPosition(evt.coordinate);
-                    return 'handled';
-                }
-                return f;
-            });
-            if (feature && feature !== 'handled') {
-                var geomType = feature.getGeometry() ? feature.getGeometry().getType() : '';
-                var isLine = geomType.indexOf('LineString') !== -1;
-
-                if (isLine) {
-                    if (clickMode === 'info' || clickMode === 'both') {
-                        renderFeaturePopup(feature, evt.coordinate);
-                    } else {
-                        overlay.setPosition(undefined);
-                    }
-                    if (clickMode === 'profile' || clickMode === 'both') {
-                        openStreamProfile(feature);
-                    }
-                } else {
-                    renderFeaturePopup(feature, evt.coordinate);
-                }
-            } else if (!feature) { 
-                overlay.setPosition(undefined); 
-            }
-        });
-
-        map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
-        </script>
-    </body>
-</html>
