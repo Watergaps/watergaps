@@ -132,7 +132,7 @@
           <span class="seg" id="wgp-rule" title="Where in each high-spill stretch to put the predicted pour point">
             <button data-v="start">Start</button><button data-v="end" class="on">End</button><button data-v="max">Deepest</button></span>
           </span>
-          <label title="How close a predicted pour point must be to the dataset's pour point to count as detected">Match within
+          <label title="How close a predicted pour point must be to the published pour point to count as detected">Match within
             <select id="wgp-tol"><option value="5">5 km</option><option value="10" selected>10 km</option></select></label>
           <span id="wgp-flags" style="color:#666"></span>
           <span id="wgp-ppstatus" style="font-weight:600"></span>
@@ -201,9 +201,9 @@
       // wide halo ring: findable when zoomed out
       new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: '#fff', width: 5 }) }) }),
       new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: INK, width: 2 }) }) }),
-      // the chart's "Pour point (dataset)" symbol
+      // the chart's "Published pour point" symbol
       new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: '#fff' }), stroke: new ol.style.Stroke({ color: INK, width: 2.5 }) }),
-                           text: markText('Pour point', -24) })];
+                           text: markText('Published pour point', -24) })];
     if (k === 'cand') {
       var big = f.wgpPredicted, picked = f.wgpPicked;
       var st = [new ol.style.Style({
@@ -371,7 +371,7 @@
       '<span><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#191919"/></svg> Predicted pour point</span>' +
       (opt.detect === 'basin' ? '<span><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#fff" stroke="#191919" stroke-width="1.5"/></svg> Other outlets</span>' : '') +
       '<span><i style="background:rgba(37,125,224,.55)"></i>Lake behind the plug (map)</span>' +
-      '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Pour point (dataset)</span>';
+      '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Published pour point</span>';
   }
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
@@ -410,7 +410,7 @@
   function setZoomOut(full) {
     document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.style.display = full ? 'none' : ''; });
   }
-  // How the predictions compare with the dataset's pour point.
+  // How the predictions compare with the published pour point.
   function ppStatus(preds, ppS) {
     var st = document.getElementById('wgp-ppstatus'), tol = opt.tolKm;
     var real = preds.filter(function (q) { return !q.edge; });
@@ -419,9 +419,9 @@
     var d = function (q) { var v = q.s - ppS; return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' km'; };
     var covering = preds.filter(function (q) { return q.edge && ppS >= q.s && ppS <= q.end; })[0];
     if (best && Math.abs(best.s - ppS) <= tol) {
-      st.textContent = '✓ Pour point detected: predicted at km ' + best.s.toFixed(1) + ' (' + d(best) + ' from the dataset)';
+      st.textContent = '✓ Pour point detected: predicted at km ' + best.s.toFixed(1) + ' (' + d(best) + ' from the published one)';
     } else if (covering) {
-      st.textContent = '✗ Not detected: the pour point is inside a stretch flagged from the window start (no start found)';
+      st.textContent = '✗ Not detected: the published pour point is inside a stretch flagged from the window start (no start found)';
     } else if (best) {
       st.textContent = '✗ Missed: nearest prediction km ' + best.s.toFixed(1) + ' (' + d(best) + ')';
     } else {
@@ -564,7 +564,7 @@
       el('line', { x1: px, x2: px, y1: M.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
       el('circle', { cx: px, cy: Y(BED[p.i]), r: 5.5, fill: '#fff', stroke: '#191919', 'stroke-width': 2 }, svg);
       var right = px < W - 160;
-      el('text', { x: px + (right ? 6 : -6), y: M.t + 10, 'text-anchor': right ? 'start' : 'end', style: 'fill:#191919;font-weight:600' }, svg).textContent = 'Pour point (dataset)';
+      el('text', { x: px + (right ? 6 : -6), y: M.t + 10, 'text-anchor': right ? 'start' : 'end', style: 'fill:#191919;font-weight:600' }, svg).textContent = 'Published pour point';
     }
     ppStatus(Q.preds, p.s_km);
     if (opt.detect === 'basin') {
@@ -583,7 +583,7 @@
     drawSpillTrack(Q, cap);
     drawLakeTrack(Q);
     hoverLayer(svg, base);
-    // First draw of this TD: plug at the predicted pour point closest to the dataset's.
+    // First draw of this TD: plug at the predicted pour point closest to the published one.
     if (lake.autoFor !== D.id) {
       lake.autoFor = D.id;
       var cand = Q.preds.filter(function (q) { return !q.edge; });
@@ -626,7 +626,7 @@
   }
   function clearPick(id) { var all = getPicks(); delete all[id]; try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} drawProfile(); }
   function makePick(source, k) {
-    // k: index into spill test points (null = the dataset's pour point)
+    // k: index into spill test points (null = the published pour point)
     var sp = D.spill, key = spillKey();
     var station = k == null ? D.pp.i : sp.i[k];
     return {
@@ -666,7 +666,7 @@
     box.innerHTML = '<b>Candidate pour points</b> <span class="k">top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area</span>' +
       (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
                   : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
-      '<div class="row2"><button class="pick" data-act="dataset">Dataset pour point is right</button>' +
+      '<div class="row2"><button class="pick" data-act="dataset">Published pour point is right</button>' +
       (pick ? '<span>✓ Your pick: <b>km ' + pick.s_km.toFixed(1) + '</b> <span class="k">(' + pick.source + ')</span></span> <button data-act="clear">Clear</button>'
             : '<span class="k">No pick yet. Or click the chart, then “Pick plugged point”.</span>') +
       '<span style="flex:1"></span><button data-act="download" title="Save every pick made in this browser as a JSON file">Download picks (' + Object.keys(getPicks()).length + ')</button></div>';
@@ -950,7 +950,7 @@
       var act = b.dataset.act, k = b.dataset.k != null ? +b.dataset.k : null;
       if (act === 'lake') setPlug(k, null);
       else if (act === 'pick') savePick(makePick('outlet #' + b.dataset.rank, k));
-      else if (act === 'dataset') savePick(makePick('dataset pour point', null));
+      else if (act === 'dataset') savePick(makePick('published pour point', null));
       else if (act === 'clear') clearPick(D.id);
       else if (act === 'download') downloadPicks();
     });
