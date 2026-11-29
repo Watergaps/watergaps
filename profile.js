@@ -79,6 +79,9 @@
   #wgp-outlets button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:1px 6px; font-size:10.5px; cursor:pointer; }
   #wgp-outlets button:hover { background:#f2f2f2; }
   #wgp-outlets button.pick { border-color:#2e8b57; color:#1e6b40; font-weight:600; }
+  #wgp-outlets button.pick.on { background:#2e8b57; color:#fff; }
+  #wgp-outlets .chip { display:inline-flex; align-items:center; gap:4px; border:1px solid #b9dcc4; background:#eaf6ec; border-radius:12px; padding:1px 4px 1px 8px; }
+  #wgp-outlets .chip button { border:0; background:none; padding:0 4px; cursor:pointer; color:#1e6b40; }
   #wgp-outlets .row2 { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:2px; }
   #wgp-outlets .k { color:#666; }
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
@@ -200,10 +203,10 @@
     if (k === 'pp') return [
       // wide halo ring: findable when zoomed out
       new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: '#fff', width: 5 }) }) }),
-      new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: INK, width: 2 }) }) }),
+      new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: f.wgpPicked ? PICK : INK, width: f.wgpPicked ? 3.5 : 2 }) }) }),
       // the chart's "Published pour point" symbol
       new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: '#fff' }), stroke: new ol.style.Stroke({ color: INK, width: 2.5 }) }),
-                           text: markText('Published pour point', -24) })];
+                           text: markText(f.wgpPicked ? 'Published pour point (your pick)' : 'Published pour point', -24, f.wgpPicked ? '#1e6b40' : null) })];
     if (k === 'cand') {
       var big = f.wgpPredicted, picked = f.wgpPicked;
       var st = [new ol.style.Style({
@@ -223,16 +226,22 @@
     if (!markSrc || !D) return;
     markSrc.clear();
     var pt = function (lo, la) { return new ol.geom.Point(ol.proj.fromLonLat([lo, la])); };
-    var pk = myPick(), onCand = false;
+    var pks = myPicks(), onCand = pks.map(function () { return false; });
     (tops || []).slice().reverse().forEach(function (o) {   // #1 drawn last, on top
       var st = D.spill.i[o.k], f = ourFeature('cand', pt(D.lon[st], D.lat[st]));
       f.wgpRank = o.rank; f.wgpPredicted = o.predicted;
       // a pick on a candidate turns that diamond green (same 0.6 km test as the panel)
-      if (pk && Math.abs(pk.s_km - o.s) < 0.6) { f.wgpPicked = true; onCand = true; }
+      pks.forEach(function (pk, n) {
+        if (pk.source !== 'published pour point' && Math.abs(pk.s_km - o.s) < 0.6) { f.wgpPicked = true; onCand[n] = true; }
+      });
       markSrc.addFeature(f);
     });
-    markSrc.addFeature(ourFeature('pp', pt(D.pp.lon, D.pp.lat)));
-    if (pk && !onCand) markSrc.addFeature(ourFeature('pick', pt(pk.lon, pk.lat)));
+    var ppF = ourFeature('pp', pt(D.pp.lon, D.pp.lat));
+    ppF.wgpPicked = pks.some(function (pk) { return pk.source === 'published pour point'; });
+    markSrc.addFeature(ppF);
+    pks.forEach(function (pk, n) {
+      if (!onCand[n] && pk.source !== 'published pour point') markSrc.addFeature(ourFeature('pick', pt(pk.lon, pk.lat)));
+    });
   }
 
   // ------------------------------------------------------------ state
@@ -590,13 +599,20 @@
       document.getElementById('wgp-flags').textContent = '· ' + nOut + ' basin outlet' + (nOut === 1 ? '' : 's');
     }
     // the expert's pick, if any
-    var pk = myPick();
-    if (pk && pk.s_km >= view[0] && pk.s_km <= view[1]) {
-      var kx = X(pk.s_km), ky = Y(bedAt(pk.s_km));
-      el('path', { d: 'M' + kx + ',' + (ky - 22) + 'l6,-10h-12z', fill: '#2e8b57' }, svg);
-      el('line', { x1: kx, x2: kx, y1: ky - 22, y2: ky - 4, stroke: '#2e8b57', 'stroke-width': 2 }, svg);
-      el('text', { x: kx + 8, y: ky - 26, style: 'fill:#1e6b40;font-weight:600' }, svg).textContent = 'your pick';
-    }
+    // the expert's picks; flags close together get stepped taller so labels don't overlap
+    var flags = myPicks().map(function (pk, n) {
+      return { n: n, s: pk.source === 'published pour point' ? D.pp.s_km : pk.s_km };
+    }).filter(function (f) { return f.s >= view[0] && f.s <= view[1]; })
+      .sort(function (a, b) { return a.s - b.s; });
+    var nPk = myPicks().length, lastX = -1e9, lift = 0;
+    flags.forEach(function (f) {
+      var kx = X(f.s), ky = Y(bedAt(f.s));
+      lift = kx - lastX < 60 ? lift + 16 : 0; lastX = kx;
+      var top = ky - 22 - lift;
+      el('path', { d: 'M' + kx + ',' + top + 'l6,-10h-12z', fill: '#2e8b57' }, svg);
+      el('line', { x1: kx, x2: kx, y1: top, y2: ky - 4, stroke: '#2e8b57', 'stroke-width': 2 }, svg);
+      el('text', { x: kx + 8, y: top - 4, style: 'fill:#1e6b40;font-weight:600' }, svg).textContent = nPk > 1 ? 'pick ' + (f.n + 1) : 'your pick';
+    });
     renderOutlets(Q);
     drawSpillTrack(Q, cap);
     drawLakeTrack(Q);
@@ -637,27 +653,51 @@
   }
 
   // ---- expert picks: which point is the real pour point (saved in this browser)
-  function getPicks() { try { return JSON.parse(localStorage.getItem('wgp-picks') || '{}'); } catch (e) { return {}; } }
-  function savePick(pick) {
-    var all = getPicks(); all[pick.td] = pick;
-    try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {}
+  // Picks are saved per TD as a list (several candidates can be right).
+  // Older saves held one pick per TD: read those as a one-item list.
+  function getPicks() {
+    var all; try { all = JSON.parse(localStorage.getItem('wgp-picks') || '{}'); } catch (e) { all = {}; }
+    Object.keys(all).forEach(function (id) { if (!Array.isArray(all[id])) all[id] = [all[id]]; });
+    return all;
+  }
+  function putPicks(all) { try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} }
+  function countPicks() { var all = getPicks(); return Object.keys(all).reduce(function (n, id) { return n + all[id].length; }, 0); }
+  // Same spot: within one spill test point (0.6 km), or both "the published pour point".
+  function samePick(a, b) {
+    if (a.source === 'published pour point' || b.source === 'published pour point') return a.source === b.source;
+    return Math.abs(a.s_km - b.s_km) < 0.6;
+  }
+  // Add the pick, or remove it if this TD already has a pick at that spot.
+  function togglePick(pick) {
+    var all = getPicks(), mine = all[pick.td] || [], here = myPicks();
+    var hit = here.findIndex(function (p) { return samePick(p, pick); });
+    if (hit >= 0) mine.splice(hit, 1); else mine.push(pick);
+    if (mine.length) all[pick.td] = mine; else delete all[pick.td];
+    putPicks(all);
     drawProfile();
   }
-  // This TD's pick, placed on the current river line by its lon/lat: km
-  // positions shift when the line is recomputed, the location does not.
-  function myPick() {
-    var pk = getPicks()[D.id];
-    if (!pk || pk.lon == null) return pk;
-    var best = 0, bd = Infinity, c = Math.cos(pk.lat * Math.PI / 180);
-    for (var i = 0; i < D.lon.length; i++) {
-      var dx = (D.lon[i] - pk.lon) * c, dy = D.lat[i] - pk.lat, d = dx * dx + dy * dy;
-      if (d < bd) { bd = d; best = i; }
-    }
-    var out = {}; for (var k in pk) out[k] = pk[k];
-    out.s_km = D.s_km[best];
-    return out;
+  function removePick(n) {
+    var all = getPicks(), mine = all[D.id] || [];
+    mine.splice(n, 1);
+    if (mine.length) all[D.id] = mine; else delete all[D.id];
+    putPicks(all); drawProfile();
   }
-  function clearPick(id) { var all = getPicks(); delete all[id]; try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} drawProfile(); }
+  // This TD's picks, each placed on the current river line by its lon/lat: km
+  // positions shift when the line is recomputed, the location does not.
+  // Same order as saved (so an index here is an index into the saved list).
+  function myPicks() {
+    return (getPicks()[D.id] || []).map(function (pk) {
+      var out = {}; for (var key in pk) out[key] = pk[key];
+      if (pk.lon == null) return out;
+      var best = 0, bd = Infinity, c = Math.cos(pk.lat * Math.PI / 180);
+      for (var i = 0; i < D.lon.length; i++) {
+        var dx = (D.lon[i] - pk.lon) * c, dy = D.lat[i] - pk.lat, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+      }
+      out.s_km = D.s_km[best];
+      return out;
+    });
+  }
   function makePick(source, k) {
     // k: index into spill test points (null = the published pour point)
     var sp = D.spill, key = spillKey();
@@ -673,8 +713,10 @@
     };
   }
   function downloadPicks() {
-    var all = getPicks(), list = Object.keys(all).map(function (k) { return all[k]; });
-    var blob = new Blob([JSON.stringify({ format: 1, picks: list }, null, 2)], { type: 'application/json' });
+    var all = getPicks(), list = [];
+    Object.keys(all).forEach(function (id) { list = list.concat(all[id]); });
+    // format 2: a TD can appear more than once (one entry per pick)
+    var blob = new Blob([JSON.stringify({ format: 2, picks: list }, null, 2)], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'watergap-pour-point-picks.json';
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
   }
@@ -687,22 +729,28 @@
       var v = sd[o.k]; return { k: o.k, s: o.s, spill: v, area: o.area, vol: (v || 0) * (o.area || 0), predicted: Q.preds.indexOf(o) >= 0 };
     });
     all.sort(function (a, b) { return b.vol - a.vol; });
-    var top = all.slice(0, 3), pick = myPick(), nAll = all.length;
+    var top = all.slice(0, 3), picks = myPicks(), nAll = all.length;
     setMarks(top.map(function (o, r) { return { k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; }));
-    var near = function (s) { return pick && Math.abs(pick.s_km - s) < 0.6; };
+    var near = function (s) { return picks.some(function (p) { return p.source !== 'published pour point' && Math.abs(p.s_km - s) < 0.6; }); };
+    var ppPicked = picks.some(function (p) { return p.source === 'published pour point'; });
     var rows = top.map(function (o, r) {
       return '<tr class="' + (near(o.s) ? 'picked' : '') + '"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
         '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
         '<td>' + (o.predicted ? '◆ predicted' : '') + '</td>' +
-        '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '">Pick</button></td></tr>';
+        '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
+        (near(o.s) ? 'Picked: click to remove' : 'Add to your picks (you can pick several)') + '">' + (near(o.s) ? '✓ Picked' : 'Pick') + '</button></td></tr>';
     }).join('');
     box.innerHTML = '<b>Candidate pour points</b> <span class="k">top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area</span>' +
       (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
                   : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
-      '<div class="row2"><button class="pick" data-act="dataset">Published pour point is right</button>' +
-      (pick ? '<span>✓ Your pick: <b>km ' + pick.s_km.toFixed(1) + '</b> <span class="k">(' + pick.source + ')</span></span> <button data-act="clear">Clear</button>'
-            : '<span class="k">No pick yet. Or click the chart, then “Pick plugged point”.</span>') +
-      '<span style="flex:1"></span><button data-act="download" title="Save every pick made in this browser as a JSON file">Download picks (' + Object.keys(getPicks()).length + ')</button></div>';
+      '<div class="row2"><button class="pick' + (ppPicked ? ' on' : '') + '" data-act="dataset">' + (ppPicked ? '✓ ' : '') + 'Published pour point is right</button></div>' +
+      '<div class="row2">' + (picks.length
+        ? '<span>Your picks:</span> ' + picks.map(function (p, n) {
+            var s = p.source === 'published pour point' ? D.pp.s_km : p.s_km;
+            return '<span class="chip"><b>km ' + s.toFixed(1) + '</b> <span class="k">' + p.source + '</span> <button data-act="unpick" data-n="' + n + '" title="Remove this pick">✕</button></span>';
+          }).join(' ') + (picks.length > 1 ? ' <button data-act="clear">Clear all</button>' : '')
+        : '<span class="k">No picks yet. Pick one or more candidates, or click the chart, then “Pick plugged point”.</span>') +
+      '<span style="flex:1"></span><button data-act="download" title="Save every pick made in this browser as a JSON file">Download picks (' + countPicks() + ')</button></div>';
   }
 
   function drawLakeTrack(Q) {
@@ -991,14 +1039,15 @@
       var b = ev.target.closest('button'); if (!b || !D) return;
       var act = b.dataset.act, k = b.dataset.k != null ? +b.dataset.k : null;
       if (act === 'lake') setPlug(k, null);
-      else if (act === 'pick') savePick(makePick('outlet #' + b.dataset.rank, k));
-      else if (act === 'dataset') savePick(makePick('published pour point', null));
-      else if (act === 'clear') clearPick(D.id);
+      else if (act === 'pick') togglePick(makePick('outlet #' + b.dataset.rank, k));
+      else if (act === 'dataset') togglePick(makePick('published pour point', null));
+      else if (act === 'unpick') removePick(+b.dataset.n);
+      else if (act === 'clear') { var all = getPicks(); delete all[D.id]; putPicks(all); drawProfile(); }
       else if (act === 'download') downloadPicks();
     });
     q('wgp-lake-pick').addEventListener('click', function () {
       if (!D || lake.k == null) { q('wgp-lake-info').textContent = 'Click the chart first to plug the river at the point you want to pick.'; return; }
-      savePick(makePick('plugged point', lake.k));
+      togglePick(makePick('plugged point', lake.k));
     });
     q('wgp-lake-hide').addEventListener('click', function () { clearLake(); if (D) drawProfile(); q('wgp-lake-info').textContent = 'Click the chart to plug the river there and see the lake that backs up behind it.'; });
   })();
