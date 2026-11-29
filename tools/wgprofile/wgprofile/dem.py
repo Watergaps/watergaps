@@ -215,8 +215,11 @@ class Mosaic:
         for arr, tr in self.parts:
             col = (lon - tr.c) / tr.a - 0.5
             row = (lat - tr.f) / tr.e - 0.5
-            inside = todo & (col >= -0.5) & (row >= -0.5) & \
-                (col <= arr.shape[1] - 0.5) & (row <= arr.shape[0] - 0.5)
+            # Up to one pixel past the edge (clamped to the edge pixel): windows
+            # rounded to whole pixels can leave a sliver between neighbouring
+            # tiles, which would otherwise read as no data along every seam.
+            inside = todo & (col >= -1.5) & (row >= -1.5) & \
+                (col <= arr.shape[1] + 0.5) & (row <= arr.shape[0] + 0.5)
             if not inside.any():
                 continue
             out[inside] = map_coordinates(arr, [row[inside], col[inside]], order=1, mode="nearest")

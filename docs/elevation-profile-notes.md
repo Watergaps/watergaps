@@ -33,14 +33,15 @@ The pipeline works end to end on a MacBook for the 13 TDs around San Francisco. 
 1. **Start from the TD reach line.** It is the whole stream the TD sits on, sometimes thousands of km long.
 2. **Orient it.** Checkpoint numbering (`SGMT_INDEX`) increases downstream, which gives the flow direction.
 3. **Clip it** to 60 km upstream and 40 km downstream of the pour point.
-4. **Snap it to the channel** (`refine.py`). HydroSHEDS lines are ~450 m staircases that cut across meanders, so the line is moved onto the valley floor in the DEM:
-   - search within 1.2 km of the original line;
-   - pick the least-cost path along the lowest ground, with a penalty for straying from the original line;
-   - work on a 10 m grid with 3DEP, 30 m with Copernicus.
-5. **Re-place the points.** The pour point and checkpoints are projected onto the snapped line.
+4. **Trace it along the valley floor** (`refine.py`). HydroSHEDS lines are ~450 m staircases that cut across meanders, so the line is redrawn on the DEM:
+   - search a band within 1.5 km of the original line, on a 10 m grid with 3DEP and 30 m with Copernicus;
+   - each step costs its length, multiplied up by the ground's height above the local valley floor (lowest ground within 450 m) and by distance from the original line beyond 300 m;
+   - the cheapest route from the top of the line to the bottom (Dijkstra) is the river. A shortest path cannot loop, a short bump such as trees or a bridge costs little, and a detour over a ridge or into the next valley costs a lot.
+   - It replaced a row-by-row snap across the original line, which looped where the line turned sharply and could jump into a lower valley next door.
+5. **Re-place the points.** The pour point and checkpoints are projected onto the traced line.
 
 ### Profile (per TD)
-- **Stations** every 200 m along the snapped line.
+- **Stations** every 200 m along the traced line.
 - **River bed:** the lowest ground within 30 m (3DEP) or 60 m (Copernicus) of the line. A running minimum downstream then removes bridge decks and other spikes.
 - **Cross-sections** ±4 km, perpendicular to a smoothed valley axis, every 1 km plus one at the pour point.
 - **Flood test** every 1 km (`spill.py`): plug the valley with a disc (0.5–3 km radius) and find the lowest water level at which the river upstream connects to the river downstream around the plug, on a 60 m grid within 30 km. Spill depth = that level minus the river bed. The lake area just below the spill level is saved too, and the grid is written as a 16-bit terrain PNG so the page can draw the lake.

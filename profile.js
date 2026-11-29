@@ -223,7 +223,7 @@
     if (!markSrc || !D) return;
     markSrc.clear();
     var pt = function (lo, la) { return new ol.geom.Point(ol.proj.fromLonLat([lo, la])); };
-    var pk = getPicks()[D.id], onCand = false;
+    var pk = myPick(), onCand = false;
     (tops || []).slice().reverse().forEach(function (o) {   // #1 drawn last, on top
       var st = D.spill.i[o.k], f = ourFeature('cand', pt(D.lon[st], D.lat[st]));
       f.wgpRank = o.rank; f.wgpPredicted = o.predicted;
@@ -278,7 +278,7 @@
       document.getElementById('wgp-title').textContent = name + ' — elevation profile';
       document.getElementById('wgp-sub').textContent = 'TD ' + d.id + nameNote + ' · ' + view[1].toFixed(0) + ' km shown, flowing left → right' +
         (d.clipped.up || d.clipped.down ? ' (of a ' + d.clipped.reach_km + ' km reach)' : '');
-      document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + d.dem + '. River line: the TD reach snapped to the valley floor in that elevation data. ' +
+      document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + d.dem + '. River line: the TD reach traced along the valley floor in that elevation data. ' +
         'Black dots: watergaps.com checkpoints (' + (d.pp.dem || 'SRTM') + ' elevations). ' +
         'Drag on any of the three charts to zoom, double-click to reset.';
       drawMapRiver(); requestAnimationFrame(function () { drawAll(); fitMap(); });
@@ -590,7 +590,7 @@
       document.getElementById('wgp-flags').textContent = '· ' + nOut + ' basin outlet' + (nOut === 1 ? '' : 's');
     }
     // the expert's pick, if any
-    var pk = getPicks()[D.id];
+    var pk = myPick();
     if (pk && pk.s_km >= view[0] && pk.s_km <= view[1]) {
       var kx = X(pk.s_km), ky = Y(bedAt(pk.s_km));
       el('path', { d: 'M' + kx + ',' + (ky - 22) + 'l6,-10h-12z', fill: '#2e8b57' }, svg);
@@ -643,6 +643,20 @@
     try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {}
     drawProfile();
   }
+  // This TD's pick, placed on the current river line by its lon/lat: km
+  // positions shift when the line is recomputed, the location does not.
+  function myPick() {
+    var pk = getPicks()[D.id];
+    if (!pk || pk.lon == null) return pk;
+    var best = 0, bd = Infinity, c = Math.cos(pk.lat * Math.PI / 180);
+    for (var i = 0; i < D.lon.length; i++) {
+      var dx = (D.lon[i] - pk.lon) * c, dy = D.lat[i] - pk.lat, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = i; }
+    }
+    var out = {}; for (var k in pk) out[k] = pk[k];
+    out.s_km = D.s_km[best];
+    return out;
+  }
   function clearPick(id) { var all = getPicks(); delete all[id]; try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} drawProfile(); }
   function makePick(source, k) {
     // k: index into spill test points (null = the published pour point)
@@ -673,7 +687,7 @@
       var v = sd[o.k]; return { k: o.k, s: o.s, spill: v, area: o.area, vol: (v || 0) * (o.area || 0), predicted: Q.preds.indexOf(o) >= 0 };
     });
     all.sort(function (a, b) { return b.vol - a.vol; });
-    var top = all.slice(0, 3), pick = getPicks()[D.id], nAll = all.length;
+    var top = all.slice(0, 3), pick = myPick(), nAll = all.length;
     setMarks(top.map(function (o, r) { return { k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; }));
     var near = function (s) { return pick && Math.abs(pick.s_km - s) < 0.6; };
     var rows = top.map(function (o, r) {

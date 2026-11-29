@@ -26,10 +26,10 @@ from shapely.ops import transform as shp_transform
 
 from . import __version__
 from .dem import Mosaic
-from .refine import RefineParams, refine_line
+from .refine import RouteParams, route_line
 from .spill import SpillParams, build_grid, spill_series, terrain_png
 
-PROFILE_FORMAT = 6
+PROFILE_FORMAT = 7
 
 
 @dataclass(frozen=True)
@@ -56,12 +56,12 @@ def tiles_buffer_m() -> float:
     return max(corridor_m(), SpillParams().win_m + 2500)
 
 
-def params_for(dem_key: str) -> tuple[Params, RefineParams]:
+def params_for(dem_key: str) -> tuple[Params, RouteParams]:
     """Finer channel search on the 10 m bare-earth DEM."""
     if dem_key == "3dep":
         from dataclasses import replace
-        return replace(P, channel_radius_m=30), RefineParams(step_m=10, out_smoothing_m=25)
-    return P, RefineParams()
+        return replace(P, channel_radius_m=30), RouteParams(res_m=10, out_smoothing_m=25)
+    return P, RouteParams()
 
 
 def inputs_hash(line_rec: dict) -> str:
@@ -103,9 +103,9 @@ def compute(line_rec: dict, store) -> dict:
         lon, lat = to_ll.transform(X, Y)
         return mosaic.sample(np.asarray(lon), np.asarray(lat))
 
-    # Snap the generalized HydroSHEDS line onto the channel in the DEM, then
-    # place the pour point and checkpoints on the snapped line.
-    snapped = LineString(refine_line(np.asarray(river.coords), sample, rp))
+    # Trace the generalized HydroSHEDS line along the valley floor in the DEM,
+    # then place the pour point and checkpoints on the traced line.
+    snapped = LineString(route_line(np.asarray(river.coords), sample, rp))
     s, xy = _resample(np.asarray(snapped.coords), p.station_m)
     n = len(s)
     from shapely.geometry import Point
@@ -184,7 +184,7 @@ def compute(line_rec: dict, store) -> dict:
         "bed_raw": _ints(bed_raw),
         "pp": {**pp_rec, "i": i_pp},
         "clipped": line_rec["clipped"],
-        "line": "TD reach (HydroSHEDS) snapped to the DEM channel within 1.2 km",
+        "line": "TD reach (HydroSHEDS) traced along the valley floor in the DEM, within 1.5 km",
         "checkpoints": checkpoints,
         "spill": spill,
         "_terrain_png": png,
