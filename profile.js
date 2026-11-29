@@ -787,11 +787,18 @@
   // Fill from just upstream of the plug through every cell below `level` (4-connected),
   // never entering the plug disc. Returns the mask and whether it reached downstream.
   function floodLake(G, k, level) {
-    var sp = D.spill, r = +spillKey(), res = sp.grid.res_m, st = Math.round((r + 300) / D.station_m);
-    var kStation = sp.i[k], ku = kStation - st, kd = kStation + st;
-    if (ku < 0) ku = 0; if (kd >= D.s_km.length) kd = D.s_km.length - 1;
+    var sp = D.spill, r = +spillKey(), res = sp.grid.res_m, kStation = sp.i[k];
     var w = G.w, h = G.h, z = G.z, mask = new Uint8Array(w * h), stack = new Int32Array(w * h), top = 0;
     var r0 = G.rc[kStation][0], c0 = G.rc[kStation][1], rr = (r / res) * (r / res);
+    // Seeds: the nearest river stations at least r + 300 m from the plug centre in a
+    // straight line (as the pipeline does; in a tight meander the river 800 m
+    // upstream can still be inside the plug).
+    var need = Math.pow((r + 300) / res - 0.5, 2);   // half a cell of slack for rounding
+    var far = function (i) { var a = G.rc[i][0] - r0, b = G.rc[i][1] - c0; return a * a + b * b >= need; };
+    var ku = kStation - 1, kd = kStation + 1;
+    while (ku > 0 && !far(ku)) ku--;
+    while (kd < D.s_km.length - 1 && !far(kd)) kd++;
+    if (ku < 0) ku = 0; if (kd >= D.s_km.length) kd = D.s_km.length - 1;
     var inPlug = function (row, col) { var a = row - r0, b = col - c0; return a * a + b * b <= rr; };
     var su = G.rc[ku], sdn = G.rc[kd];
     for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
@@ -857,17 +864,18 @@
         // A new plug: zoom the map to the plug and its lake (above the drawer).
         if (lake.fitPending) {
           lake.fitPending = false;
-          var bx = res.box, pe = poly.getExtent();
-          var ll = ol.proj.transform([g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m], G.code, 'EPSG:3857');
-          var ur = ol.proj.transform([g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m], G.code, 'EPSG:3857');
-          var e2 = ol.extent.extend(ol.extent.boundingExtent([ll, ur]), pe);
+          var bx = res.box, pe = poly.getExtent(), e2 = pe.slice();
+          if (res.cells > 0) {        // an empty lake has no extent: just the plug
+            var ll = ol.proj.transform([g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m], G.code, 'EPSG:3857');
+            var ur = ol.proj.transform([g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m], G.code, 'EPSG:3857');
+            e2 = ol.extent.extend(ol.extent.boundingExtent([ll, ur]), pe);
+          }
           map.getView().fit(e2, { padding: [90, 320, root.clientHeight + 30, 60], duration: 400, maxZoom: 14 });
         }
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ;
         document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level).replace(' ', ' ');
         info.textContent = 'Plug at km ' + D.s_km[kStation].toFixed(1) + ' (' + (+spillKey() / 1000) + ' km disc) · spill level ' +
-          (lake.spillAbove == null ? 'not reached within 30 km' : '+' + fmt(lake.spillAbove)) + ' · lake ' + area.toFixed(area < 10 ? 1 : 0) + ' km², up to ' +
-          fmt(depth) + ' deep · ' + (res.reached ? 'water gets around the plug' : 'water stays behind the plug') + (res.edge ? ' (reaches the edge of the terrain grid)' : '');
+          (lake.spillAbove == null ? 'not reached within 30 km' : '+' + fmt(lake.spillAbove)) + ' · lake ' + area.toFixed(area < 10 ? 1 : 0) + ' km²' + (res.cells ? ', up to ' + fmt(depth) + ' deep' : '') + ' · ' + (res.reached ? 'water gets around the plug' : 'water stays behind the plug') + (res.edge ? ' (reaches the edge of the terrain grid)' : '');
       }).catch(function (e) { info.textContent = 'Could not load terrain (' + e.message + ').'; });
     });
   }

@@ -29,7 +29,7 @@ from .dem import Mosaic
 from .refine import RouteParams, route_line
 from .spill import SpillParams, build_grid, spill_series, terrain_png
 
-PROFILE_FORMAT = 7
+PROFILE_FORMAT = 8
 
 
 @dataclass(frozen=True)

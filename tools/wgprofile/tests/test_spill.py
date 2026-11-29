@@ -46,3 +46,27 @@ def test_slot_canyon_water_must_top_the_walls():
     res = spill_series(Z, row, col, bed, STATION, SP)
     d, _ = depth_at(res, s, 6)
     assert 4500 < d < NO_ESCAPE
+
+
+def test_seeds_sit_outside_the_plug_in_a_tight_meander():
+    from wgprofile.spill import seed_stations
+    # Stations every 200 m around a hairpin of radius 300 m: 800 m upstream along
+    # the river is still within 500 m of the plug centre.
+    t = np.arange(0, np.pi, 200 / 300)
+    xy = np.concatenate([np.column_stack([-np.arange(3000, 0, -200), np.zeros(15)]),
+                         np.column_stack([300 * np.sin(t), 300 - 300 * np.cos(t)]),
+                         np.column_stack([-np.arange(0, 3000, 200), np.full(15, 600.0)])])
+    row, col = np.round(xy[:, 1] / SP.res_m).astype(int), np.round(xy[:, 0] / SP.res_m).astype(int)
+    k = 15 + len(t) // 2                       # plug at the tip of the bend
+    ku, kd = seed_stations(row, col, k, 500, SP)
+    need = (500 + SP.seed_gap_m) / SP.res_m - 0.5
+    for s in (ku, kd):
+        assert np.hypot(row[s] - row[k], col[s] - col[k]) >= need
+    assert k - ku > 4 and kd - k > 4            # further along the river than on a straight reach
+
+
+def test_seeds_on_a_straight_reach_are_plug_plus_gap_away():
+    from wgprofile.spill import seed_stations
+    row = np.zeros(40, int); col = np.round(np.arange(40) * STATION / SP.res_m).astype(int)
+    ku, kd = seed_stations(row, col, 20, 500, SP)
+    assert (20 - ku, kd - 20) == (4, 4)

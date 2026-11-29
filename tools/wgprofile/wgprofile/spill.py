@@ -64,13 +64,24 @@ def build_grid(xy: np.ndarray, to_ll, store_mosaic_factory, sp: SpillParams):
     return Z, geo, row, col
 
 
+def seed_stations(row, col, k, r_m, sp: SpillParams):
+    """The river stations just upstream and downstream of a plug at station k:
+    the nearest ones at least ``r_m + seed_gap_m`` from the plug centre in a
+    straight line. (A fixed distance along the river is not enough: in a tight
+    meander the river 800 m upstream can still be inside the plug.)
+    None where the river doesn't get that far from the plug."""
+    need = ((r_m + sp.seed_gap_m) / sp.res_m - 0.5) ** 2   # half a cell of slack for rounding
+    d2 = (np.asarray(row) - row[k]) ** 2 + (np.asarray(col) - col[k]) ** 2
+    up = np.flatnonzero(d2[:k] >= need)
+    down = np.flatnonzero(d2[k + 1:] >= need)
+    return (int(up[-1]) if len(up) else None), (int(k + 1 + down[0]) if len(down) else None)
+
+
 def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
     """(spill level, lake area in km2 just below it). Level NaN = not testable here,
     inf = no way around within the window (area None)."""
-    n = len(row)
-    st = int(round((r_m + sp.seed_gap_m) / station_m))
-    ku, kd = k - st, k + st
-    if ku < 0 or kd >= n:
+    ku, kd = seed_stations(row, col, k, r_m, sp)
+    if ku is None or kd is None:
         return np.nan, None
     w = int(sp.win_m / sp.res_m)
     r0, c0 = row[k], col[k]
