@@ -61,6 +61,12 @@
   #wgp .tools input[type=range] { width:140px; accent-color:#f47230; }
   #wgp .tools b { min-width:58px; display:inline-block; }
   #wgp .tools .sp { flex:1; }
+  #wgp .tools.v2 { flex-wrap:wrap; row-gap:3px; }
+  #wgp .tools.v2 input[type=range] { width:80px; }
+  #wgp .tools.v2 b { min-width:36px; }
+  #wgp .tools select { font-size:11px; }
+  #wgp .tools label { white-space:nowrap; }
+  #wgp .hide { display:none !important; }
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
   #wgp .tools button:hover { background:#f2f2f2; }
   #wgp .legend i { display:inline-block; width:14px; height:9px; margin-right:4px; vertical-align:-1px; border-radius:2px; }
@@ -84,6 +90,8 @@
   root.innerHTML = `
     <header>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
+      <span class="seg" id="wgp-algo" title="v1: our first algorithm (cross-lines). v2: the published circular-buffer method, with tuning controls">
+        <button data-v="v1">v1 Cross-lines</button><button data-v="v2">v2 Circular buffers</button></span>
       <span class="seg" id="wgp-method" title="How the height of the land on each side is measured">
         <button data-v="pct" class="on">90th percentile</button><button data-v="crest">Ridge crest</button></span>
       <span class="seg" id="wgp-sides"><button data-v="1" class="on">Each side</button><button data-v="0">Lower side only</button></span>
@@ -93,16 +101,41 @@
     <div class="body">
       <div class="main">
         <div class="legend" id="wgp-legend"></div>
-        <div class="tools">
+        <div class="tools" id="wgp-tools-v1">
           <label for="wgp-thr">Orange where the lower side rises faster than</label>
           <input type="range" id="wgp-thr" min="0" max="20" step="0.5" value="1">
           <b id="wgp-thr-val">1 m/km</b><span id="wgp-runs" style="color:#666"></span>
           <span class="sp"></span>
-          <button id="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
+          <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
+        </div>
+        <div class="tools v2 hide" id="wgp-tools-v2">
+          <label title="Radius of the circle around each point (the published method uses 10 km, plus 5 km half-segments)">Circle
+            <select id="wgp-rad"><option value="2500">2.5 km</option><option value="5000">5 km</option><option value="10000" selected>10 km</option></select></label>
+          <span class="seg" id="wgp-half" title="Whole circle = published method. Lower half = the lower of the left and right half-circles, so one high valley wall can't trigger it">
+            <button data-v="all" class="on">Whole circle</button><button data-v="lower">Lower half</button></span>
+          <label title="Mean ground height in the circle minus the river (published threshold 100 m)"><input type="checkbox" id="wgp-use-ae" checked> AE &gt;
+            <input type="range" id="wgp-th-ae" min="0" max="400" step="10" value="100"></label><b id="wgp-th-ae-v">100 m</b>
+          <label title="Most common ground height in the circle minus the river (published threshold 50 m)"><input type="checkbox" id="wgp-use-me" checked> ME &gt;
+            <input type="range" id="wgp-th-me" min="0" max="300" step="10" value="50"></label><b id="wgp-th-me-v">50 m</b>
+          <label title="Mean slope in the circle (published threshold 12%)"><input type="checkbox" id="wgp-use-asp" checked> ASP &gt;
+            <input type="range" id="wgp-th-asp" min="0" max="40" step="1" value="12"></label><b id="wgp-th-asp-v">12%</b>
+          <label title="A point is flagged if the raw value or its moving average crosses a threshold">Moving avg
+            <select id="wgp-ma"><option value="0">off</option><option value="5">±5 km</option><option value="10" selected>±10 km</option><option value="20">±20 km</option></select></label>
+          <span id="wgp-flags" style="color:#666"></span>
+          <span class="sp"></span>
+          <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
         </div>
         <svg id="wgp-prof" style="flex:1"></svg>
-        <div class="cap">Valley width (wall to wall, where the ground is 30 m above the river)</div>
-        <svg id="wgp-vw" style="height:44px;flex:none"></svg>
+        <div id="wgp-strip-v1" style="display:contents">
+          <div class="cap">Valley width (wall to wall, where the ground is 30 m above the river)</div>
+          <svg id="wgp-vw" style="height:44px;flex:none"></svg>
+        </div>
+        <div id="wgp-strip-v2" class="hide" style="display:contents">
+          <div class="cap">Height above the river in the circle: mean (AE, solid) and most common (ME, dashed); orange lines = thresholds; hollow dots = published values</div>
+          <svg id="wgp-ae" style="height:58px;flex:none"></svg>
+          <div class="cap">Mean slope in the circle (ASP, %)</div>
+          <svg id="wgp-asp" style="height:40px;flex:none"></svg>
+        </div>
         <div class="tip" id="wgp-tip"></div>
       </div>
       <div class="side">
@@ -124,6 +157,7 @@
         var k = f.wgpKind;  // kept off the feature's properties, which the popup lists
         if (k === 'river') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(37,125,224,.9)', width: 5 }) });
         if (k === 'xs') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#191919', width: 1.5, lineDash: [4, 3] }) });
+        if (k === 'circle') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#c4501a', width: 2 }), fill: new ol.style.Fill({ color: 'rgba(244,114,48,0.08)' }) });
         return new ol.style.Style({ image: new ol.style.Circle({ radius: 6, fill: new ol.style.Fill({ color: '#257de0' }), stroke: new ol.style.Stroke({ color: '#fff', width: 2 }) }) });
       }
     });
@@ -132,6 +166,11 @@
 
   // ------------------------------------------------------------ state
   var D = null, method = 'pct', sides = true, ft = false, view = null, thr = 1;
+  // v2 (circular buffers) parameters. Defaults = the published method.
+  var qAlgo = new URLSearchParams(location.search).get('algo');
+  var algo = (qAlgo === 'v1' || qAlgo === 'v2') ? qAlgo : (localStorage.getItem('wgp-algo') || 'v1');
+  var V2 = { rad: '10000', half: 'all', use: { ae: true, me: true, asp: true }, th: { ae: 100, me: 50, asp: 12 }, maKm: 10 };
+  var trackCross = [];
   var NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
   function V(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
@@ -212,7 +251,7 @@
     var view = map.getView(), c = map.getPixelFromCoordinate(view.getCenter());
     view.animate({ center: map.getCoordinateFromPixel([c[0], c[1] + dy]), duration: 300 });
   }
-  function clearSvgs() { ['wgp-prof', 'wgp-vw', 'wgp-xs'].forEach(function (k) { document.getElementById(k).innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
+  function clearSvgs() { ['wgp-prof', 'wgp-vw', 'wgp-xs', 'wgp-ae', 'wgp-asp'].forEach(function (k) { document.getElementById(k).innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
 
   // Our map features carry the TD reach's attributes, so a click on them opens
   // the same info box as a click on the red TD reach line.
@@ -237,7 +276,7 @@
 
   function drawMapRiver() {
     if (!mapSrc) return;
-    mapSrc.clear(); hoverDot = hoverXs = null;
+    mapSrc.clear(); hoverDot = hoverXs = hoverCircle = null;
     var coords = D.lon.map(function (lo, i) { return ol.proj.fromLonLat([lo, D.lat[i]]); });
     mapSrc.addFeature(ourFeature('river', new ol.geom.LineString(coords)));
   }
@@ -258,9 +297,28 @@
   }
 
   // ------------------------------------------------------------ drawing
-  function drawAll() { drawProfile(); drawXs(D.pp.i); legend(); }
+  function drawAll() { applyAlgo(); drawProfile(); drawXs(D.pp.i); legend(); }
+
+  function applyAlgo() {
+    var v2 = algo === 'v2' && D && D.cpb;
+    document.getElementById('wgp-tools-v1').classList.toggle('hide', !!v2);
+    document.getElementById('wgp-tools-v2').classList.toggle('hide', !v2);
+    document.getElementById('wgp-strip-v1').classList.toggle('hide', !!v2);
+    document.getElementById('wgp-strip-v2').classList.toggle('hide', !v2);
+    document.getElementById('wgp-method').classList.toggle('hide', !!v2);
+    document.querySelectorAll('#wgp-algo button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === (v2 ? 'v2' : 'v1')); });
+  }
 
   function legend() {
+    if (algo === 'v2' && D.cpb) {
+      var it2 = [['--river', 'River bed'], ['--land', V2.half === 'lower' ? 'Mean ground in the lower half-circle' : 'Mean ground in the circle']];
+      if (sides) it2.push(['--left', 'Left half-circle mean', 1], ['--right', 'Right half-circle mean', 1]);
+      it2.push(['--rise', 'Flagged by the filter (TD candidate)']);
+      document.getElementById('wgp-legend').innerHTML = it2.map(function (it) {
+        return '<span><i class="' + (it[2] ? 'ln' : '') + '" style="background:' + V(it[0]) + '"></i>' + it[1] + '</span>';
+      }).join('') + '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Pour point</span>';
+      return;
+    }
     var items = [['--river', 'River bed'], ['--land', 'Land on the lower side']];
     if (sides) items.push(['--left', 'Left side (looking downstream)', 1], ['--right', 'Right side', 1]);
     items.push(['--rise', 'Lower side rising downstream: apparently uphill']);
@@ -271,6 +329,7 @@
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
   function drawProfile() {
+    if (algo === 'v2' && D.cpb) return drawProfileV2();
     var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
     W = svg.clientWidth; H = svg.clientHeight; if (W < 50 || H < 50) return;
     var S = D.s_km, BED = D.bed, MD = D.methods[method], L = MD.left, R = MD.right, E = MD.envelope, G = D._g[method];
@@ -316,7 +375,7 @@
     flush(i1);
     document.getElementById('wgp-runs').textContent = '· ' + nRuns + ' stretch' + (nRuns === 1 ? '' : 'es') + ' in view';
     var full = view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6;
-    document.getElementById('wgp-zoomout').style.display = full ? 'none' : '';
+    setZoomOut(full);
     area(BED, V('--river'));
     if (sides) {
       [[L, '--left', 'left'], [R, '--right', 'right']].forEach(function (s) {
@@ -345,7 +404,6 @@
     hoverLayer(svg, base);
   }
 
-  var vwCross = null;
   function drawWidth() {
     var vs = document.getElementById('wgp-vw'); vs.innerHTML = '';
     var h = vs.clientHeight, m = { t: 4, b: 4 }, base = h - m.b, VW = D.valley_width_m, hi = 0;
@@ -362,7 +420,7 @@
     el('path', { d: d + 'L' + X(D.s_km[i1]) + ',' + base + 'L' + X(D.s_km[i0]) + ',' + base + 'Z', fill: V('--land') }, pv);
     el('path', { d: d, fill: 'none', stroke: V('--t2'), 'stroke-width': 1.2 }, pv);
     if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, vs);
-    vwCross = el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, vs);
+    trackCross = [el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, vs)];
   }
 
   function hoverLayer(svg, base) {
@@ -376,10 +434,10 @@
     hit.addEventListener('mousemove', function (ev) {
       var r = svg.getBoundingClientRect(), px = ev.clientX - r.left, i = nearestIdx(sAt(px)), xx = X(S[i]);
       [cross].forEach(function (c) { c.setAttribute('x1', xx); c.setAttribute('x2', xx); c.setAttribute('visibility', 'visible'); });
-      if (vwCross) { vwCross.setAttribute('x1', xx); vwCross.setAttribute('x2', xx); vwCross.setAttribute('visibility', 'visible'); }
+      trackCross.forEach(function (c) { c.setAttribute('x1', xx); c.setAttribute('x2', xx); c.setAttribute('visibility', 'visible'); });
       dot.setAttribute('cx', xx); dot.setAttribute('cy', Y(BED[i])); dot.setAttribute('visibility', 'visible');
       var E = MD.envelope[i];
-      tip.innerHTML = '<b>km ' + S[i].toFixed(1) + '</b>' + (Math.abs(S[i] - D.pp.s_km) < 0.15 ? ' · pour point' : '') + '<br>' +
+      tip.innerHTML = (algo === 'v2' && D.cpb) ? tipV2(i) : '<b>km ' + S[i].toFixed(1) + '</b>' + (Math.abs(S[i] - D.pp.s_km) < 0.15 ? ' · pour point' : '') + '<br>' +
         '<span class="k">River bed</span> ' + fmt(BED[i]) + '<br>' +
         '<span class="k">Left / right</span> ' + fmt(MD.left[i]) + ' / ' + fmt(MD.right[i]) + '<br>' +
         '<span class="k">Lower side above river</span> ' + fmt(E - BED[i]) + '<br>' +
@@ -390,8 +448,9 @@
       tip.style.left = tx + 'px'; tip.style.top = (M.t + 24) + 'px';
       if (drag != null) { var a = Math.min(drag, px), b = Math.max(drag, px); sel.setAttribute('x', a); sel.setAttribute('width', b - a); sel.setAttribute('visibility', 'visible'); }
       var row = drawXs(i); mapHover(i, row);
+      if (algo === 'v2' && D.cpb) mapCircle(cpbNearest(S[i]));
     });
-    hit.addEventListener('mouseleave', function () { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; if (vwCross) vwCross.setAttribute('visibility', 'hidden'); });
+    hit.addEventListener('mouseleave', function () { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; trackCross.forEach(function (c) { c.setAttribute('visibility', 'hidden'); }); });
     hit.addEventListener('mousedown', function (ev) { drag = ev.clientX - svg.getBoundingClientRect().left; ev.preventDefault(); });
     hit.addEventListener('mouseup', function (ev) {
       var px = ev.clientX - svg.getBoundingClientRect().left;
@@ -399,6 +458,179 @@
       drag = null;
     });
     hit.addEventListener('dblclick', zoomOut);
+  }
+
+
+  // ------------------------------------------------------------ v2: circular point buffers
+  // The published method: around a point on the river, summarise the ground in a
+  // circle. AE = mean height above the river, ME = most common height above the
+  // river, ASP = mean slope (%). A point is a candidate when any enabled metric,
+  // or its moving average, exceeds its threshold. "Lower half" uses the lower of
+  // the left and right half-circles, so one high valley wall can't trigger it.
+  function setZoomOut(full) {
+    document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.style.display = full ? 'none' : ''; });
+  }
+  function cpbSeries() {
+    var c = D.cpb, R0 = c.by_radius[V2.rad], n = c.i.length;
+    function pick(k) {
+      var a = R0[k].all, l = R0[k].l, r = R0[k].r, out = new Array(n);
+      for (var j = 0; j < n; j++) {
+        out[j] = V2.half === 'lower' ? (l[j] == null ? r[j] : r[j] == null ? l[j] : Math.min(l[j], r[j])) : a[j];
+      }
+      return out;
+    }
+    var S = c.i.map(function (i) { return D.s_km[i]; });
+    var ser = { S: S, ae: pick('ae'), me: pick('me'), asp: pick('asp'),
+                aeL: R0.ae.l, aeR: R0.ae.r };
+    var w = Math.round(V2.maKm * 1000 / c.step_m);
+    function ma(a) {
+      if (!w) return a.slice();
+      return a.map(function (_, j) { var s = 0, k = 0; for (var q = j - w; q <= j + w; q++) if (q >= 0 && q < n && a[q] != null) { s += a[q]; k++; } return k ? s / k : null; });
+    }
+    ser.maAe = ma(ser.ae); ser.maMe = ma(ser.me); ser.maAsp = ma(ser.asp);
+    ser.flag = S.map(function (_, j) {
+      function hit(k, mk) { var t = V2.th[k]; return V2.use[k] && ((ser[k][j] != null && ser[k][j] > t) || (ser[mk][j] != null && ser[mk][j] > t)); }
+      return hit('ae', 'maAe') || hit('me', 'maMe') || hit('asp', 'maAsp');
+    });
+    return ser;
+  }
+  function cpbNearest(s) {
+    var S = D.cpb.i, best = 0;
+    for (var j = 1; j < S.length; j++) if (Math.abs(D.s_km[S[j]] - s) < Math.abs(D.s_km[S[best]] - s)) best = j;
+    return best;
+  }
+
+  function drawProfileV2() {
+    var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
+    W = svg.clientWidth; H = svg.clientHeight; if (W < 50 || H < 50) return;
+    var S = D.s_km, BED = D.bed, C = cpbSeries(), half = D.cpb.step_m / 2000;
+    i0 = Math.max(0, nearestIdx(view[0]) - 1); i1 = Math.min(S.length - 1, nearestIdx(view[1]) + 1);
+    var bedAt = function (s) { return BED[nearestIdx(s)]; };
+    var lo = Infinity, hi = -Infinity;
+    for (var i = i0; i <= i1; i++) if (BED[i] != null) { lo = Math.min(lo, BED[i]); hi = Math.max(hi, BED[i]); }
+    C.S.forEach(function (s, j) {
+      if (s < view[0] - 1 || s > view[1] + 1) return;
+      var b = bedAt(s);
+      [C.ae[j]].concat(sides ? [C.aeL[j], C.aeR[j]] : []).forEach(function (v) { if (v != null) hi = Math.max(hi, b + v); });
+    });
+    var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
+    X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };
+    Y = function (v) { return M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b); };
+    var base = H - M.b;
+    var g = el('g', { class: 'grid' }, svg);
+    niceTicks(conv(lo), conv(hi), 5).forEach(function (t) {
+      var yy = Y(ft ? t / 3.28084 : t);
+      el('line', { x1: M.l, x2: W - M.r, y1: yy, y2: yy }, g);
+      el('text', { x: M.l - 6, y: yy + 4, 'text-anchor': 'end' }, svg).textContent = t.toLocaleString();
+    });
+    el('text', { x: M.l - 6, y: M.t - 2, 'text-anchor': 'end' }, svg).textContent = ft ? 'ft' : 'm';
+    niceTicks(view[0], view[1], 8).forEach(function (t) { el('text', { x: X(t), y: H - 5, 'text-anchor': 'middle' }, svg).textContent = t + ' km'; });
+    var defs = el('defs', {}, svg), cp = el('clipPath', { id: 'wgp-clip' }, defs);
+    el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
+    var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
+    function cline(arr) { var d = ''; C.S.forEach(function (s, j) { if (arr[j] != null) d += (d ? 'L' : 'M') + X(s).toFixed(1) + ',' + Y(bedAt(s) + arr[j]).toFixed(1); }); return d; }
+    // mean ground in the circle, filled down to the axis
+    var land = cline(C.ae);
+    el('path', { d: land + 'L' + X(C.S[C.S.length - 1]).toFixed(1) + ',' + base + 'L' + X(C.S[0]).toFixed(1) + ',' + base + 'Z', fill: V('--land') }, plot);
+    // flagged points: a band from the river bed up to the mean ground, 1 step wide
+    var nRuns = 0, km = 0, prev = false;
+    C.S.forEach(function (s, j) {
+      if (C.flag[j]) {
+        if (!prev) nRuns++;
+        km += D.cpb.step_m / 1000;
+        var b = bedAt(s), top = C.ae[j] == null ? b : b + Math.max(0, C.ae[j]);
+        el('rect', { x: X(s - half), width: Math.max(1, X(s + half) - X(s - half)), y: Y(top), height: Math.max(0, Y(Math.max(b, lo)) - Y(top)), fill: V('--rise'), 'fill-opacity': 0.75 }, plot);
+      }
+      prev = C.flag[j];
+    });
+    document.getElementById('wgp-flags').textContent = '· ' + nRuns + ' flagged stretch' + (nRuns === 1 ? '' : 'es') + ', ' + Math.round(km) + ' km';
+    var full = view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6;
+    setZoomOut(full);
+    var bedD = ''; for (i = i0; i <= i1; i++) if (BED[i] != null) bedD += (bedD ? 'L' : 'M') + X(S[i]).toFixed(1) + ',' + Y(BED[i]).toFixed(1);
+    el('path', { d: bedD + 'L' + X(S[i1]).toFixed(1) + ',' + base + 'L' + X(S[i0]).toFixed(1) + ',' + base + 'Z', fill: V('--river') }, plot);
+    if (sides) {
+      [[C.aeL, '--left'], [C.aeR, '--right']].forEach(function (q) {
+        el('path', { d: cline(q[0]), fill: 'none', stroke: V(q[1]), 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, plot);
+      });
+    }
+    D.checkpoints.forEach(function (c) {
+      if (c.s_km < view[0] || c.s_km > view[1] || c.rel === 'PP') return;
+      el('circle', { cx: X(c.s_km), cy: Y(bedAt(c.s_km)), r: 2.5, fill: '#191919' }, svg);
+    });
+    var p = D.pp;
+    if (p.s_km >= view[0] && p.s_km <= view[1]) {
+      var px = X(p.s_km);
+      el('line', { x1: px, x2: px, y1: M.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
+      el('circle', { cx: px, cy: Y(BED[p.i]), r: 5.5, fill: '#fff', stroke: '#191919', 'stroke-width': 2 }, svg);
+      var right = px < W - 120;
+      el('text', { x: px + (right ? 6 : -6), y: M.t + 10, 'text-anchor': right ? 'start' : 'end', style: 'fill:#191919;font-weight:600' }, svg).textContent = 'Pour point';
+    }
+    drawTracks(C);
+    hoverLayer(svg, base);
+  }
+
+  // Metric tracks under the profile: AE/ME (m) and ASP (%), thresholds, published values.
+  function drawTracks(C) {
+    trackCross = [];
+    var pub = D.checkpoints.filter(function (c) { return c.paper; });
+    function track(id, series, dashes, thrs, unitFmt, pubKey) {
+      var svg = document.getElementById(id); svg.innerHTML = '';
+      var h = svg.clientHeight, m = { t: 5, b: 5 }, base = h - m.b;
+      var lo = 0, hi = 0;
+      series.forEach(function (a) { C.S.forEach(function (s, j) { if (s >= view[0] - 1 && s <= view[1] + 1 && a[j] != null) { lo = Math.min(lo, a[j]); hi = Math.max(hi, a[j]); } }); });
+      thrs.forEach(function (t) { hi = Math.max(hi, t * 1.15); });
+      pub.forEach(function (c) { (pubKey || []).forEach(function (k) { if (c.paper[k] != null) { hi = Math.max(hi, c.paper[k]); lo = Math.min(lo, c.paper[k]); } }); });
+      lo = Math.max(lo, -0.5 * hi);
+      var fy = function (v) { return m.t + (1 - (v - lo) / ((hi - lo) || 1)) * (base - m.t); };
+      var cpv = el('clipPath', { id: id + '-clip' }, el('defs', {}, svg));
+      el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: h }, cpv);
+      var g = el('g', { 'clip-path': 'url(#' + id + '-clip)' }, svg);
+      el('line', { x1: M.l, x2: W - M.r, y1: fy(0), y2: fy(0), stroke: V('--grid') }, svg);
+      el('text', { x: M.l - 6, y: m.t + 9, 'text-anchor': 'end' }, svg).textContent = unitFmt(hi);
+      el('text', { x: M.l - 6, y: fy(0) + 4, 'text-anchor': 'end' }, svg).textContent = '0';
+      thrs.forEach(function (t) { el('line', { x1: M.l, x2: W - M.r, y1: fy(t), y2: fy(t), stroke: V('--rise'), 'stroke-dasharray': '4 3' }, g); });
+      series.forEach(function (a, q) {
+        var d = ''; C.S.forEach(function (s, j) { if (a[j] != null) d += (d ? 'L' : 'M') + X(s).toFixed(1) + ',' + fy(a[j]).toFixed(1); });
+        el('path', { d: d, fill: 'none', stroke: '#191919', 'stroke-width': 1.3, 'stroke-dasharray': dashes[q] || '' }, g);
+      });
+      pub.forEach(function (c) {
+        (pubKey || []).forEach(function (k, q) {
+          if (c.paper[k] == null) return;
+          el('circle', { cx: X(c.s_km), cy: fy(c.paper[k]), r: 3.2, fill: '#fff', stroke: q ? '#888' : '#191919', 'stroke-width': 1.5 }, g);
+        });
+      });
+      if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
+      trackCross.push(el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg));
+    }
+    var mUnit = function (v) { return Math.round(conv(v)) + (ft ? ' ft' : ' m'); };
+    track('wgp-ae', [C.ae, C.me], ['', '4 3'],
+          [V2.use.ae ? V2.th.ae : null, V2.use.me ? V2.th.me : null].filter(function (t) { return t != null; }), mUnit,
+          V2.half === 'all' && V2.rad === '10000' ? ['ae', 'me'] : []);
+    track('wgp-asp', [C.asp], [''], V2.use.asp ? [V2.th.asp] : [], function (v) { return Math.round(v) + '%'; },
+          V2.half === 'all' && V2.rad === '10000' ? ['asp'] : []);
+  }
+
+  function tipV2(i) {
+    var C = cpbSeries(), j = cpbNearest(D.s_km[i]), R0 = D.cpb.by_radius[V2.rad], s = C.S[j];
+    var near = D.checkpoints.filter(function (c) { return c.paper && Math.abs(c.s_km - s) < 0.6; })[0];
+    var lr = function (k, u) { return (R0[k].l[j] == null ? '–' : R0[k].l[j] + u) + ' / ' + (R0[k].r[j] == null ? '–' : R0[k].r[j] + u); };
+    return '<b>km ' + s.toFixed(1) + '</b> · circle ' + (V2.rad / 1000) + ' km' + (C.flag[j] ? ' · <span style="color:#c4501a">flagged</span>' : '') + '<br>' +
+      '<span class="k">River bed</span> ' + fmt(D.bed[D.cpb.i[j]]) + '<br>' +
+      '<span class="k">AE</span> ' + fmt(C.ae[j]) + (V2.maKm ? ' <span class="k">(avg ' + fmt(C.maAe[j]) + ')</span>' : '') + '<br>' +
+      '<span class="k">ME</span> ' + fmt(C.me[j]) + '<br>' +
+      '<span class="k">ASP</span> ' + (C.asp[j] == null ? '–' : C.asp[j] + '%') + '<br>' +
+      '<span class="k">Left / right half AE</span> ' + lr('ae', ' m') + '<br>' +
+      '<span class="k">Left / right half ASP</span> ' + lr('asp', '%') +
+      (near ? '<br><span class="k">Published (10 km circle)</span> AE ' + near.paper.ae + ' m · ME ' + near.paper.me + ' m · ASP ' + near.paper.asp + '%' : '');
+  }
+
+  var hoverCircle = null;
+  function mapCircle(j) {
+    if (!mapSrc) return;
+    var i = D.cpb.i[j];
+    var poly = ol.geom.Polygon.circular([D.lon[i], D.lat[i]], +V2.rad, 72).transform('EPSG:4326', 'EPSG:3857');
+    if (!hoverCircle || !mapSrc.hasFeature(hoverCircle)) { hoverCircle = ourFeature('circle'); mapSrc.addFeature(hoverCircle); }
+    hoverCircle.setGeometry(poly);
   }
 
   // [lo, hi] of ground height above the local river bed over every cross-section
@@ -470,9 +702,20 @@
   seg('wgp-method', function (v) { method = v; });
   seg('wgp-sides', function (v) { sides = v === '1'; });
   seg('wgp-units', function (v) { ft = v === 'ft'; });
+  seg('wgp-algo', function (v) { algo = v; try { localStorage.setItem('wgp-algo', v); } catch (e) {} if (hoverCircle && mapSrc) { mapSrc.removeFeature(hoverCircle); hoverCircle = null; } });
+  seg('wgp-half', function (v) { V2.half = v; });
+  document.getElementById('wgp-rad').addEventListener('change', function (e) { V2.rad = e.target.value; if (D) drawAll(); });
+  document.getElementById('wgp-ma').addEventListener('change', function (e) { V2.maKm = +e.target.value; if (D) drawProfile(); });
+  [['ae', ' m'], ['me', ' m'], ['asp', '%']].forEach(function (q) {
+    var k = q[0];
+    document.getElementById('wgp-th-' + k).addEventListener('input', function (e) {
+      V2.th[k] = +e.target.value; document.getElementById('wgp-th-' + k + '-v').textContent = V2.th[k] + q[1]; if (D) drawProfile();
+    });
+    document.getElementById('wgp-use-' + k).addEventListener('change', function (e) { V2.use[k] = e.target.checked; if (D) drawProfile(); });
+  });
   document.getElementById('wgp-close').onclick = close;
   function zoomOut() { if (!D) return; view = [D.s_km[0], D.s_km[D.s_km.length - 1]]; drawProfile(); fitMap(); }
-  document.getElementById('wgp-zoomout').onclick = zoomOut;
+  document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.onclick = zoomOut; });
   document.getElementById('wgp-thr').addEventListener('input', function (e) {
     thr = +e.target.value;
     document.getElementById('wgp-thr-val').textContent = thr + ' m/km';

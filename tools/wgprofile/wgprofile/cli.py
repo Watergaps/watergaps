@@ -54,12 +54,12 @@ def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
     """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus)."""
     from .dem import stores
     from .lines import bounds_with_buffer, build_lines, write_line
-    from .profile import P
+    from .profile import corridor_m
     st = stores(data, log=log)
     recs = build_lines(data, bbox, log=log)
     for r in recs:
         if r["status"] == "ok":
-            b = bounds_with_buffer(r["coords"], P.half_width_m + 1500)
+            b = bounds_with_buffer(r["coords"], corridor_m())
             if dem_mode == "cop30":
                 r["dem"] = "cop30"
             elif st["3dep"].covers(b):
@@ -78,13 +78,13 @@ def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
 def needed_tiles(stores_, recs):
     """{dem key: [tile names]} for the selected TDs."""
     from .lines import bounds_with_buffer
-    from .profile import P
+    from .profile import corridor_m
     need = {}
     for r in recs:
         if r["status"] != "ok":
             continue
         store = stores_[r["dem"]]
-        b = bounds_with_buffer(r["coords"], P.half_width_m + 1500)
+        b = bounds_with_buffer(r["coords"], corridor_m())
         need.setdefault(r["dem"], set()).update(
             n for n in store.tiles_for_bounds(*b) if n in store.existing())
     return {k: sorted(v) for k, v in need.items()}

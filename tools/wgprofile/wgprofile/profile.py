@@ -29,8 +29,9 @@ from shapely.ops import transform as shp_transform
 from . import __version__
 from .dem import Mosaic
 from .refine import RefineParams, refine_line
+from .cpb import CPBParams, cpb_metrics
 
-PROFILE_FORMAT = 2
+PROFILE_FORMAT = 3
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,37 @@ class Params:
 P = Params()
 
 
+def corridor_m() -> float:
+    """How far from the river line the DEM must reach (cross-lines and buffers)."""
+    return max(P.half_width_m, max(CPBParams().radii_m)) + 1500
+
+
+_PAPER = None
+
+
+def paper_stats(data_dir) -> dict:
+    """Per-point buffer stats from the dataset's published CSV, keyed by
+    DATABASE_INDEX_NO (empty if the CSV isn't in data/zenodo/)."""
+    global _PAPER
+    if _PAPER is None:
+        import csv
+        from pathlib import Path
+        _PAPER = {}
+        f = Path(data_dir) / "zenodo" / "td_stats.csv"
+        if f.exists():
+            with open(f, newline="", encoding="utf-8", errors="replace") as fh:
+                for row in csv.DictReader(fh):
+                    def num(k):
+                        try:
+                            return round(float(row[k]), 1)
+                        except (TypeError, ValueError):
+                            return None
+                    _PAPER[row["DATABASE_INDEX_NO"]] = {
+                        "ae": num("AE-ELEV_DEM"), "me": num("ME-ELEV_DEM"), "asp": num("AVG_SLOPE_PCT"),
+                        "elev": num("ELEVATION"), "avg": num("AVG_ELEV_M")}
+    return _PAPER
+
+
 def params_for(dem_key: str) -> tuple[Params, RefineParams]:
     """Finer channel search on the 10 m bare-earth DEM."""
     if dem_key == "3dep":
@@ -68,6 +100,7 @@ def inputs_hash(line_rec: dict) -> str:
                         sort_keys=True).encode())
     h.update(json.dumps(asdict(p), sort_keys=True).encode())
     h.update(json.dumps(asdict(rp), sort_keys=True).encode())
+    h.update(json.dumps(asdict(CPBParams()), sort_keys=True).encode())
     h.update(f"{__version__}/{PROFILE_FORMAT}".encode())
     return h.hexdigest()[:16]
 
@@ -111,7 +144,7 @@ def compute(line_rec: dict, store) -> dict:
 
     # One DEM mosaic for the whole corridor
     from .lines import bounds_with_buffer
-    mosaic = Mosaic(store, *bounds_with_buffer(line_rec["coords"], p.half_width_m + 1500))
+    mosaic = Mosaic(store, *bounds_with_buffer(line_rec["coords"], corridor_m()))
 
     def sample(X, Y):
         lon, lat = to_ll.transform(X, Y)
@@ -183,6 +216,14 @@ def compute(line_rec: dict, store) -> dict:
     bed_f = np.nan_to_num(bed, nan=np.nanmin(bed))
     vw = smooth(_wall_distance(zl, bed_f, offs, p)) + smooth(_wall_distance(zr, bed_f, offs, p))
 
+    # Circular point buffers (the published method), every km, several radii.
+    bed_for_cpb = np.where(np.isfinite(bed), bed, np.nanmin(bed))
+    cpb = cpb_metrics(xy, s, bed_for_cpb, np.column_stack([lx, ly]), to_ll, mosaic)
+    paper = paper_stats(store.dir.parent)
+    for c in checkpoints:
+        if c.get("dbi") in paper:
+            c["paper"] = paper[c["dbi"]]
+
     lon, lat = to_ll.transform(xy[:, 0], xy[:, 1])
     every = max(1, int(round(p.xsec_every_m / p.station_m)))
     dec = max(1, int(round(p.xsec_step_m / p.transect_step_m)))
@@ -217,6 +258,7 @@ def compute(line_rec: dict, store) -> dict:
         "clipped": line_rec["clipped"],
         "line": "TD reach (HydroSHEDS) snapped to the DEM channel within 1.2 km",
         "checkpoints": checkpoints,
+        "cpb": cpb,
         "xsec": {
             "offsets_m": _ints(offs[dec - 1::dec]),
             "rows": [{"i": i, "l": _ints(zl[i, dec - 1::dec]), "r": _ints(zr[i, dec - 1::dec]),

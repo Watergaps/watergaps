@@ -84,6 +84,7 @@ def build_lines(data: Path, bbox: tuple[float, float, float, float] | None,
                 "elev": None if _clean(c.ELEVATION) is None else round(float(c.ELEVATION), 1),
                 "dem": _clean(c.DEM),
                 "lon": round(c.geometry.x, 6), "lat": round(c.geometry.y, 6),
+                "dbi": _clean(c.DATABASE_INDEX_NO),
                 "s": line.project(cxy),
                 "off": cxy.distance(line),
             })
