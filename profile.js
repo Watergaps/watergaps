@@ -91,7 +91,7 @@
     <header>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <span class="seg" id="wgp-algo" title="v1: our first algorithm (cross-lines). v2: the published circular-buffer method, with tuning controls">
-        <button data-v="v1">v1 Cross-lines</button><button data-v="v2">v2 Circular buffers</button></span>
+        <button data-v="v1">v1 Cross-lines</button><button data-v="v2">v2 Circular buffers</button><button data-v="v3">v3 Flood</button></span>
       <span class="seg" id="wgp-method" title="How the height of the land on each side is measured">
         <button data-v="pct" class="on">90th percentile</button><button data-v="crest">Ridge crest</button></span>
       <span class="seg" id="wgp-sides"><button data-v="1" class="on">Each side</button><button data-v="0">Lower side only</button></span>
@@ -108,9 +108,47 @@
           <span class="sp"></span>
           <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
         </div>
+        <div class="tools v2 hide" id="wgp-tools-v3">
+          <span class="seg" id="wgp-detect" title="Basin outlet: where a wide, shallow lake would back up behind the plug (a basin draining through a gap). High spill: anywhere water would have to rise a lot to get around the plug (also true of canyons)">
+            <button data-v="basin" class="on">Basin outlet</button><button data-v="spill">High spill</button></span>
+          <label title="Radius of the disc that plugs the valley at each test point">Plug radius
+            <input type="range" id="wgp-plug" min="0" max="4" step="1" value="0"></label><b id="wgp-plug-v">0.5 km</b>
+          <span id="wgp-basin-ctl" style="display:contents">
+          <label title="Water must rise at least this much behind the plug before it gets around">Spill &ge;
+            <input type="range" id="wgp-b-smin" min="0" max="100" step="5" value="20"></label><b id="wgp-b-smin-v">20 m</b>
+          <label title="Lake area per metre of spill: wide shallow lakes (basins) score high, narrow deep ones (canyons) low">Lake &ge;
+            <input type="range" id="wgp-b-ratio" min="0" max="0.5" step="0.01" value="0.1"></label><b id="wgp-b-ratio-v">0.10 km²/m</b>
+          <label title="Ignore small lakes">and &ge;
+            <input type="range" id="wgp-b-amin" min="0" max="20" step="0.5" value="3"></label><b id="wgp-b-amin-v">3 km²</b>
+          <span class="seg" id="wgp-b-pick" title="Which outlet is the predicted pour point"><button data-v="first" class="on">First outlet</button><button data-v="largest">Largest lake</button></span>
+          </span>
+          <span id="wgp-spill-ctl" style="display:none">
+          <label title="A stretch is 'high spill' where water would have to rise at least this much to get around the plug">Spill &gt;
+            <input type="range" id="wgp-th-sd" min="0" max="300" step="10" value="50"></label><b id="wgp-th-sd-v">50 m</b>
+          <label title="Ignore high-spill stretches shorter than this">for at least
+            <select id="wgp-minrun"><option value="1">1 km</option><option value="3" selected>3 km</option><option value="5">5 km</option></select></label>
+          <span class="seg" id="wgp-rule" title="Where in each high-spill stretch to put the predicted pour point">
+            <button data-v="start">Start</button><button data-v="end" class="on">End</button><button data-v="max">Deepest</button></span>
+          </span>
+          <label title="How close a predicted pour point must be to the dataset's pour point to count as detected">Match within
+            <select id="wgp-tol3"><option value="5">5 km</option><option value="10" selected>10 km</option></select></label>
+          <span id="wgp-flags3" style="color:#666"></span>
+          <span id="wgp-ppstatus3" style="font-weight:600"></span>
+          <span class="sp"></span>
+          <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
+        </div>
+        <div class="tools v2 hide" id="wgp-lake-row" style="border-top:1px dashed #eee;padding-top:2px">
+          <span id="wgp-lake-info" style="color:#333">Click the chart to plug the river there and see the lake that backs up behind it.</span>
+          <label title="Water level above the river at the plug. Starts at the spill level (where the lake overflows around the plug)">Water level
+            <input type="range" id="wgp-level" min="0" max="600" step="5" value="0" style="width:160px"></label><b id="wgp-level-v"></b>
+          <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
+          <button id="wgp-lake-hide">Hide lake</button>
+        </div>
         <div class="tools v2 hide" id="wgp-tools-v2">
-          <label title="Radius of the circle around each point (the published method uses 10 km, plus 5 km half-segments)">Circle
-            <select id="wgp-rad"><option value="2500">2.5 km</option><option value="5000">5 km</option><option value="10000" selected>10 km</option></select></label>
+          <span class="seg" id="wgp-preset" title="Set every control below at once">
+            <button data-v="published" title="The published method: 10 km circle, AE > 100 m or ME > 50 m or slope > 12%, moving average ±10 km">Published</button><button data-v="ppfinder" title="Tuned on the 13 California pilot TDs to locate pour points: 1.5 km circle, AE > 50 m only, no moving average">Pour-point finder</button></span>
+          <label title="Radius of the circle around each point (the published method uses 10 km, plus 5 km half-segments)">Circle radius
+            <input type="range" id="wgp-rad" min="500" max="10000" step="500" value="10000"></label><b id="wgp-rad-v">10 km</b>
           <span class="seg" id="wgp-half" title="Whole circle = published method. Lower half = the lower of the left and right half-circles, so one high valley wall can't trigger it">
             <button data-v="all" class="on">Whole circle</button><button data-v="lower">Lower half</button></span>
           <label title="Mean ground height in the circle minus the river (published threshold 100 m)"><input type="checkbox" id="wgp-use-ae" checked> AE &gt;
@@ -122,6 +160,9 @@
           <label title="A point is flagged if the raw value or its moving average crosses a threshold">Moving avg
             <select id="wgp-ma"><option value="0">off</option><option value="5">±5 km</option><option value="10" selected>±10 km</option><option value="20">±20 km</option></select></label>
           <span id="wgp-flags" style="color:#666"></span>
+          <label title="How close a predicted pour point must be to the dataset's pour point to count as detected">Match within
+            <select id="wgp-tol"><option value="2">2 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select></label>
+          <span id="wgp-ppstatus" style="font-weight:600"></span>
           <span class="sp"></span>
           <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
         </div>
@@ -129,6 +170,12 @@
         <div id="wgp-strip-v1" style="display:contents">
           <div class="cap">Valley width (wall to wall, where the ground is 30 m above the river)</div>
           <svg id="wgp-vw" style="height:44px;flex:none"></svg>
+        </div>
+        <div id="wgp-strip-v3" class="hide" style="display:contents">
+          <div class="cap">Spill depth: how high water would rise behind a plug at that point before it found a way around (top of the scale = more than shown; ∞ = not within 30 km)</div>
+          <svg id="wgp-sd" style="height:54px;flex:none"></svg>
+          <div class="cap">Lake area just below the spill level (km²); orange = qualifies as a basin outlet</div>
+          <svg id="wgp-la" style="height:44px;flex:none"></svg>
         </div>
         <div id="wgp-strip-v2" class="hide" style="display:contents">
           <div class="cap">Height above the river in the circle: mean (AE, solid) and most common (ME, dashed); orange lines = thresholds; hollow dots = published values</div>
@@ -157,6 +204,7 @@
         var k = f.wgpKind;  // kept off the feature's properties, which the popup lists
         if (k === 'river') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(37,125,224,.9)', width: 5 }) });
         if (k === 'xs') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#191919', width: 1.5, lineDash: [4, 3] }) });
+        if (k === 'plug') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#257de0', width: 2.5 }), fill: new ol.style.Fill({ color: 'rgba(25,25,25,0.15)' }) });
         if (k === 'circle') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#c4501a', width: 2 }), fill: new ol.style.Fill({ color: 'rgba(244,114,48,0.08)' }) });
         return new ol.style.Style({ image: new ol.style.Circle({ radius: 6, fill: new ol.style.Fill({ color: '#257de0' }), stroke: new ol.style.Stroke({ color: '#fff', width: 2 }) }) });
       }
@@ -168,9 +216,12 @@
   var D = null, method = 'pct', sides = true, ft = false, view = null, thr = 1;
   // v2 (circular buffers) parameters. Defaults = the published method.
   var qAlgo = new URLSearchParams(location.search).get('algo');
-  var algo = (qAlgo === 'v1' || qAlgo === 'v2') ? qAlgo : (localStorage.getItem('wgp-algo') || 'v1');
-  var V2 = { rad: '10000', half: 'all', use: { ae: true, me: true, asp: true }, th: { ae: 100, me: 50, asp: 12 }, maKm: 10 };
+  var algo = (qAlgo === 'v1' || qAlgo === 'v2' || qAlgo === 'v3') ? qAlgo : (localStorage.getItem('wgp-algo') || 'v1');
+  var V2 = { rad: 10000, half: 'all', use: { ae: true, me: true, asp: true }, th: { ae: 100, me: 50, asp: 12 }, maKm: 10, tolKm: 5 };
   var trackCross = [];
+  var V3 = { r: 0, th: 50, minRun: 3, rule: 'end', tolKm: 10,
+             detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3, bPick: 'first' };   // r = index into spill.radii_m
+  var lake = { k: null, level: null, layer: null, grid: null, loading: null };
   var NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
   function V(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
@@ -207,6 +258,7 @@
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (d) {
       if (my !== seq) return;
+      clearLake(); lake.grid = null; lake.autoFor = null;
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       D._g = { pct: grade(d.methods.pct.envelope), crest: grade(d.methods.crest.envelope) };
       var m = d.meta || {}, osm = entry.osm_name;
@@ -229,6 +281,7 @@
   function close() {
     seq++; currentId = null;
     root.classList.remove('open'); if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null; D = null;
+    clearLake();
     var pop = document.getElementById('popup'); if (pop) pop.style.maxHeight = '';
   }
 
@@ -251,7 +304,7 @@
     var view = map.getView(), c = map.getPixelFromCoordinate(view.getCenter());
     view.animate({ center: map.getCoordinateFromPixel([c[0], c[1] + dy]), duration: 300 });
   }
-  function clearSvgs() { ['wgp-prof', 'wgp-vw', 'wgp-xs', 'wgp-ae', 'wgp-asp'].forEach(function (k) { document.getElementById(k).innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
+  function clearSvgs() { ['wgp-prof', 'wgp-vw', 'wgp-xs', 'wgp-ae', 'wgp-asp', 'wgp-sd', 'wgp-la'].forEach(function (k) { document.getElementById(k).innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
 
   // Our map features carry the TD reach's attributes, so a click on them opens
   // the same info box as a click on the red TD reach line.
@@ -276,7 +329,7 @@
 
   function drawMapRiver() {
     if (!mapSrc) return;
-    mapSrc.clear(); hoverDot = hoverXs = hoverCircle = null;
+    mapSrc.clear(); hoverDot = hoverXs = hoverCircle = null; lake.plugF = null;
     var coords = D.lon.map(function (lo, i) { return ol.proj.fromLonLat([lo, D.lat[i]]); });
     mapSrc.addFeature(ourFeature('river', new ol.geom.LineString(coords)));
   }
@@ -299,24 +352,47 @@
   // ------------------------------------------------------------ drawing
   function drawAll() { applyAlgo(); drawProfile(); drawXs(D.pp.i); legend(); }
 
+  // Which algorithm the drawer shows: falls back to v1 for profiles without the data.
+  function mode() {
+    if (!D) return 'v1';
+    if (algo === 'v3' && D.spill) return 'v3';
+    if (algo === 'v2' && D.cpb) return 'v2';
+    return 'v1';
+  }
   function applyAlgo() {
-    var v2 = algo === 'v2' && D && D.cpb;
-    document.getElementById('wgp-tools-v1').classList.toggle('hide', !!v2);
-    document.getElementById('wgp-tools-v2').classList.toggle('hide', !v2);
-    document.getElementById('wgp-strip-v1').classList.toggle('hide', !!v2);
-    document.getElementById('wgp-strip-v2').classList.toggle('hide', !v2);
-    document.getElementById('wgp-method').classList.toggle('hide', !!v2);
-    document.querySelectorAll('#wgp-algo button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === (v2 ? 'v2' : 'v1')); });
+    var m = mode(), q = function (id) { return document.getElementById(id); };
+    q('wgp-tools-v1').classList.toggle('hide', m !== 'v1');
+    q('wgp-strip-v1').classList.toggle('hide', m !== 'v1');
+    q('wgp-tools-v2').classList.toggle('hide', m !== 'v2');
+    q('wgp-strip-v2').classList.toggle('hide', m !== 'v2');
+    q('wgp-tools-v3').classList.toggle('hide', m !== 'v3');
+    q('wgp-lake-row').classList.toggle('hide', m !== 'v3');
+    q('wgp-strip-v3').classList.toggle('hide', m !== 'v3');
+    q('wgp-method').classList.toggle('hide', m !== 'v1');
+    document.querySelectorAll('#wgp-algo button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === m); });
+    if (m !== 'v3') clearLake();
   }
 
   function legend() {
+    if (mode() === 'v3') {
+      document.getElementById('wgp-legend').innerHTML =
+        '<span><i style="background:' + V('--river') + '"></i>River bed</span>' +
+        '<span><i style="background:' + V('--land') + '"></i>Spill level (river + spill depth)</span>' +
+        '<span><i style="background:' + V('--rise') + '"></i>' + (V3.detect === 'basin' ? 'Basin outlet (wide, shallow lake behind the plug)' : 'High-spill stretch') + '</span>' +
+        '<span><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#191919"/></svg> Predicted pour point</span>' +
+        (V3.detect === 'basin' ? '<span><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#fff" stroke="#191919" stroke-width="1.5"/></svg> Other outlets</span>' : '') +
+        '<span><i style="background:rgba(37,125,224,.55)"></i>Lake behind the plug (map)</span>' +
+        '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Pour point (dataset)</span>';
+      return;
+    }
     if (algo === 'v2' && D.cpb) {
       var it2 = [['--river', 'River bed'], ['--land', V2.half === 'lower' ? 'Mean ground in the lower half-circle' : 'Mean ground in the circle']];
       if (sides) it2.push(['--left', 'Left half-circle mean', 1], ['--right', 'Right half-circle mean', 1]);
       it2.push(['--rise', 'Flagged by the filter (TD candidate)']);
+      var extra = '<span><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#191919"/></svg> Predicted pour point (start of a flagged stretch)</span>';
       document.getElementById('wgp-legend').innerHTML = it2.map(function (it) {
         return '<span><i class="' + (it[2] ? 'ln' : '') + '" style="background:' + V(it[0]) + '"></i>' + it[1] + '</span>';
-      }).join('') + '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Pour point</span>';
+      }).join('') + extra + '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Pour point (dataset)</span>';
       return;
     }
     var items = [['--river', 'River bed'], ['--land', 'Land on the lower side']];
@@ -329,7 +405,8 @@
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
   function drawProfile() {
-    if (algo === 'v2' && D.cpb) return drawProfileV2();
+    if (mode() === 'v3') return drawProfileV3();
+    if (mode() === 'v2') return drawProfileV2();
     var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
     W = svg.clientWidth; H = svg.clientHeight; if (W < 50 || H < 50) return;
     var S = D.s_km, BED = D.bed, MD = D.methods[method], L = MD.left, R = MD.right, E = MD.envelope, G = D._g[method];
@@ -437,7 +514,7 @@
       trackCross.forEach(function (c) { c.setAttribute('x1', xx); c.setAttribute('x2', xx); c.setAttribute('visibility', 'visible'); });
       dot.setAttribute('cx', xx); dot.setAttribute('cy', Y(BED[i])); dot.setAttribute('visibility', 'visible');
       var E = MD.envelope[i];
-      tip.innerHTML = (algo === 'v2' && D.cpb) ? tipV2(i) : '<b>km ' + S[i].toFixed(1) + '</b>' + (Math.abs(S[i] - D.pp.s_km) < 0.15 ? ' · pour point' : '') + '<br>' +
+      tip.innerHTML = mode() === 'v3' ? tipV3(i) : mode() === 'v2' ? tipV2(i) : '<b>km ' + S[i].toFixed(1) + '</b>' + (Math.abs(S[i] - D.pp.s_km) < 0.15 ? ' · pour point' : '') + '<br>' +
         '<span class="k">River bed</span> ' + fmt(BED[i]) + '<br>' +
         '<span class="k">Left / right</span> ' + fmt(MD.left[i]) + ' / ' + fmt(MD.right[i]) + '<br>' +
         '<span class="k">Lower side above river</span> ' + fmt(E - BED[i]) + '<br>' +
@@ -448,13 +525,14 @@
       tip.style.left = tx + 'px'; tip.style.top = (M.t + 24) + 'px';
       if (drag != null) { var a = Math.min(drag, px), b = Math.max(drag, px); sel.setAttribute('x', a); sel.setAttribute('width', b - a); sel.setAttribute('visibility', 'visible'); }
       var row = drawXs(i); mapHover(i, row);
-      if (algo === 'v2' && D.cpb) mapCircle(cpbNearest(S[i]));
+      if (mode() === 'v2') mapCircle(cpbNearest(S[i]));
     });
     hit.addEventListener('mouseleave', function () { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; trackCross.forEach(function (c) { c.setAttribute('visibility', 'hidden'); }); });
     hit.addEventListener('mousedown', function (ev) { drag = ev.clientX - svg.getBoundingClientRect().left; ev.preventDefault(); });
     hit.addEventListener('mouseup', function (ev) {
       var px = ev.clientX - svg.getBoundingClientRect().left;
       if (drag != null && Math.abs(px - drag) > 8) { view = [sAt(Math.min(drag, px)), sAt(Math.max(drag, px))]; drawProfile(); fitMap(); }
+      else if (drag != null && mode() === 'v3') setPlug(spillNearest(sAt(px)), null);
       drag = null;
     });
     hit.addEventListener('dblclick', zoomOut);
@@ -471,9 +549,9 @@
     document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.style.display = full ? 'none' : ''; });
   }
   function cpbSeries() {
-    var c = D.cpb, R0 = c.by_radius[V2.rad], n = c.i.length;
+    var c = D.cpb, R0 = c.by_radius[radKey()], n = c.i.length;
     function pick(k) {
-      var a = R0[k].all, l = R0[k].l, r = R0[k].r, out = new Array(n);
+      var a = R0[k].all, l = R0[k].l || a, r = R0[k].r || a, out = new Array(n);
       for (var j = 0; j < n; j++) {
         out[j] = V2.half === 'lower' ? (l[j] == null ? r[j] : r[j] == null ? l[j] : Math.min(l[j], r[j])) : a[j];
       }
@@ -493,6 +571,61 @@
       return hit('ae', 'maAe') || hit('me', 'maMe') || hit('asp', 'maAsp');
     });
     return ser;
+  }
+  function ppStatus(preds, ppS, elId, tolKm) {
+    var st = document.getElementById(elId || 'wgp-ppstatus'), tol = tolKm || V2.tolKm;
+    var real = preds.filter(function (q) { return !q.edge; });
+    var best = null;
+    real.forEach(function (q) { if (!best || Math.abs(q.s - ppS) < Math.abs(best.s - ppS)) best = q; });
+    var d = function (q) { var v = q.s - ppS; return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' km'; };
+    var covering = preds.filter(function (q) { return q.edge && ppS >= q.s && ppS <= q.end; })[0];
+    if (best && Math.abs(best.s - ppS) <= tol) {
+      st.textContent = '✓ Pour point detected: predicted at km ' + best.s.toFixed(1) + ' (' + d(best) + ' from the dataset)';
+    } else if (covering) {
+      st.textContent = '✗ Not detected: the pour point is inside a stretch flagged from the window start (no start found)';
+    } else if (best) {
+      st.textContent = '✗ Missed: nearest prediction km ' + best.s.toFixed(1) + ' (' + d(best) + ')';
+    } else {
+      st.textContent = '✗ Missed: no flagged stretch starts in this window';
+    }
+    st.textContent += ' · ' + real.length + ' predicted';
+  }
+  // The precomputed radius closest to the slider (older profiles have fewer radii).
+  function radKey() {
+    var best = null;
+    D.cpb.radii_m.forEach(function (r) { if (best == null || Math.abs(r - V2.rad) < Math.abs(best - V2.rad)) best = r; });
+    return String(best);
+  }
+  // Presets set every v2 control. The pour-point finder was tuned on the 13
+  // California pilot TDs (leave-one-out: 8 of 13 within 5 km, ~2 guesses each).
+  var PRESETS = {
+    published: { rad: 10000, half: 'all', use: { ae: true, me: true, asp: true }, th: { ae: 100, me: 50, asp: 12 }, maKm: 10 },
+    ppfinder:  { rad: 1500,  half: 'all', use: { ae: true, me: false, asp: false }, th: { ae: 50, me: 50, asp: 12 }, maKm: 0 },
+  };
+  function applyPreset(name) {
+    var pr = PRESETS[name]; if (!pr) return;
+    V2.rad = pr.rad; V2.half = pr.half; V2.maKm = pr.maKm;
+    V2.use = { ae: pr.use.ae, me: pr.use.me, asp: pr.use.asp }; V2.th = { ae: pr.th.ae, me: pr.th.me, asp: pr.th.asp };
+    var q = function (id) { return document.getElementById(id); };
+    q('wgp-rad').value = V2.rad; q('wgp-rad-v').textContent = (V2.rad / 1000) + ' km';
+    q('wgp-ma').value = String(V2.maKm);
+    document.querySelectorAll('#wgp-half button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === V2.half); });
+    [['ae', ' m'], ['me', ' m'], ['asp', '%']].forEach(function (u) {
+      q('wgp-use-' + u[0]).checked = V2.use[u[0]];
+      q('wgp-th-' + u[0]).value = V2.th[u[0]]; q('wgp-th-' + u[0] + '-v').textContent = V2.th[u[0]] + u[1];
+    });
+    markPreset();
+  }
+  // Highlight the preset that matches the current settings (none if edited by hand).
+  function markPreset() {
+    var match = null;
+    Object.keys(PRESETS).forEach(function (k) {
+      var pr = PRESETS[k];
+      var same = pr.rad === V2.rad && pr.half === V2.half && pr.maKm === V2.maKm &&
+        ['ae', 'me', 'asp'].every(function (m) { return pr.use[m] === V2.use[m] && (!pr.use[m] || pr.th[m] === V2.th[m]); });
+      if (same) match = k;
+    });
+    document.querySelectorAll('#wgp-preset button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === match); });
   }
   function cpbNearest(s) {
     var S = D.cpb.i, best = 0;
@@ -533,7 +666,11 @@
     var land = cline(C.ae);
     el('path', { d: land + 'L' + X(C.S[C.S.length - 1]).toFixed(1) + ',' + base + 'L' + X(C.S[0]).toFixed(1) + ',' + base + 'Z', fill: V('--land') }, plot);
     // flagged points: a band from the river bed up to the mean ground, 1 step wide
-    var nRuns = 0, km = 0, prev = false;
+    var nRuns = 0, km = 0, prev = false, runs = [];
+    C.flag.forEach(function (f, j) {
+      if (f && (j === 0 || !C.flag[j - 1])) runs.push({ a: j, b: j });
+      if (f) runs[runs.length - 1].b = j;
+    });
     C.S.forEach(function (s, j) {
       if (C.flag[j]) {
         if (!prev) nRuns++;
@@ -557,14 +694,27 @@
       if (c.s_km < view[0] || c.s_km > view[1] || c.rel === 'PP') return;
       el('circle', { cx: X(c.s_km), cy: Y(bedAt(c.s_km)), r: 2.5, fill: '#191919' }, svg);
     });
+    // Predicted pour points: where each flagged stretch begins (going downstream).
+    // A stretch that starts at the first point may really start further upstream,
+    // outside the window, so its start is not a usable prediction.
+    var preds = runs.map(function (r) { return { s: C.S[r.a], end: C.S[r.b], edge: r.a === 0 }; });
+    // A stretch flagged from the first point is not a prediction (its start lies
+    // upstream of the window), so only real starts get a diamond.
+    preds.forEach(function (q) {
+      if (q.edge || q.s < view[0] || q.s > view[1]) return;
+      var qx = X(q.s), qy = Y(bedAt(q.s));
+      el('path', { d: 'M' + qx + ',' + (qy - 9) + 'l7,9l-7,9l-7,-9z', fill: '#191919', stroke: '#fff', 'stroke-width': 1.5 }, svg);
+    });
     var p = D.pp;
     if (p.s_km >= view[0] && p.s_km <= view[1]) {
       var px = X(p.s_km);
       el('line', { x1: px, x2: px, y1: M.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
       el('circle', { cx: px, cy: Y(BED[p.i]), r: 5.5, fill: '#fff', stroke: '#191919', 'stroke-width': 2 }, svg);
-      var right = px < W - 120;
-      el('text', { x: px + (right ? 6 : -6), y: M.t + 10, 'text-anchor': right ? 'start' : 'end', style: 'fill:#191919;font-weight:600' }, svg).textContent = 'Pour point';
+      var right = px < W - 160;
+      el('text', { x: px + (right ? 6 : -6), y: M.t + 10, 'text-anchor': right ? 'start' : 'end', style: 'fill:#191919;font-weight:600' }, svg).textContent = 'Pour point (dataset)';
     }
+    ppStatus(preds, p.s_km);
+    markPreset();
     drawTracks(C);
     hoverLayer(svg, base);
   }
@@ -605,16 +755,16 @@
     var mUnit = function (v) { return Math.round(conv(v)) + (ft ? ' ft' : ' m'); };
     track('wgp-ae', [C.ae, C.me], ['', '4 3'],
           [V2.use.ae ? V2.th.ae : null, V2.use.me ? V2.th.me : null].filter(function (t) { return t != null; }), mUnit,
-          V2.half === 'all' && V2.rad === '10000' ? ['ae', 'me'] : []);
+          V2.half === 'all' && radKey() === '10000' ? ['ae', 'me'] : []);
     track('wgp-asp', [C.asp], [''], V2.use.asp ? [V2.th.asp] : [], function (v) { return Math.round(v) + '%'; },
-          V2.half === 'all' && V2.rad === '10000' ? ['asp'] : []);
+          V2.half === 'all' && radKey() === '10000' ? ['asp'] : []);
   }
 
   function tipV2(i) {
-    var C = cpbSeries(), j = cpbNearest(D.s_km[i]), R0 = D.cpb.by_radius[V2.rad], s = C.S[j];
+    var C = cpbSeries(), j = cpbNearest(D.s_km[i]), R0 = D.cpb.by_radius[radKey()], s = C.S[j];
     var near = D.checkpoints.filter(function (c) { return c.paper && Math.abs(c.s_km - s) < 0.6; })[0];
-    var lr = function (k, u) { return (R0[k].l[j] == null ? '–' : R0[k].l[j] + u) + ' / ' + (R0[k].r[j] == null ? '–' : R0[k].r[j] + u); };
-    return '<b>km ' + s.toFixed(1) + '</b> · circle ' + (V2.rad / 1000) + ' km' + (C.flag[j] ? ' · <span style="color:#c4501a">flagged</span>' : '') + '<br>' +
+    var lr = function (k, u) { if (!R0[k].l) return '–'; return (R0[k].l[j] == null ? '–' : R0[k].l[j] + u) + ' / ' + (R0[k].r[j] == null ? '–' : R0[k].r[j] + u); };
+    return '<b>km ' + s.toFixed(1) + '</b> · circle ' + (+radKey() / 1000) + ' km' + (C.flag[j] ? ' · <span style="color:#c4501a">flagged</span>' : '') + '<br>' +
       '<span class="k">River bed</span> ' + fmt(D.bed[D.cpb.i[j]]) + '<br>' +
       '<span class="k">AE</span> ' + fmt(C.ae[j]) + (V2.maKm ? ' <span class="k">(avg ' + fmt(C.maAe[j]) + ')</span>' : '') + '<br>' +
       '<span class="k">ME</span> ' + fmt(C.me[j]) + '<br>' +
@@ -628,9 +778,362 @@
   function mapCircle(j) {
     if (!mapSrc) return;
     var i = D.cpb.i[j];
-    var poly = ol.geom.Polygon.circular([D.lon[i], D.lat[i]], +V2.rad, 72).transform('EPSG:4326', 'EPSG:3857');
+    var poly = ol.geom.Polygon.circular([D.lon[i], D.lat[i]], +radKey(), 72).transform('EPSG:4326', 'EPSG:3857');
     if (!hoverCircle || !mapSrc.hasFeature(hoverCircle)) { hoverCircle = ourFeature('circle'); mapSrc.addFeature(hoverCircle); }
     hoverCircle.setGeometry(poly);
+  }
+
+
+  // ------------------------------------------------------------ v3: flood test (spill depth)
+  // At each test point the valley is plugged with a disc; spill depth is how high
+  // water upstream must rise before it gets around the plug. High-spill stretches
+  // are where the river runs through high ground; the predicted pour point is the
+  // start, end or deepest point of each stretch. Clicking the chart plugs the river
+  // there and the map shows the lake that backs up behind the plug.
+  function spillKey() { return String(D.spill.radii_m[Math.min(V3.r, D.spill.radii_m.length - 1)]); }
+  function spillSeries() {
+    var sp = D.spill, sd = sp.depth[spillKey()], NO = sp.no_escape, n = sd.length;
+    var S = sp.i.map(function (i) { return D.s_km[i]; });
+    var la = (sp.lake_km2 || {})[spillKey()] || sd.map(function () { return null; });
+    if (V3.detect === 'basin') {
+      // Basin outlet: water rises enough to pond, and the pond is wide and shallow.
+      var ok = sd.map(function (v, j) {
+        var a = la[j];
+        return v != null && v !== NO && a != null && v >= V3.bSmin && a >= V3.bAmin && a / Math.max(v, 1) >= V3.bRatio;
+      });
+      var bruns = [];
+      ok.forEach(function (f, j) {
+        if (f && (j === 0 || !ok[j - 1])) bruns.push({ a: j, b: j });
+        if (f) bruns[bruns.length - 1].b = j;
+      });
+      var outs = bruns.map(function (r) {
+        var best = r.a; for (var j = r.a; j <= r.b; j++) if ((la[j] || 0) > (la[best] || 0)) best = j;
+        return { s: S[best], end: S[best], k: best, edge: false, area: la[best] };
+      });
+      var chosen = null;
+      if (outs.length) chosen = V3.bPick === 'largest' ? outs.reduce(function (m, o) { return o.area > m.area ? o : m; }) : outs[0];
+      return { S: S, sd: sd, la: la, NO: NO, runs: bruns, preds: chosen ? [chosen] : [], others: outs.filter(function (o) { return o !== chosen; }), hi: ok };
+    }
+    var hi = sd.map(function (v) { return v != null && v >= V3.th; });
+    var runs = [];
+    hi.forEach(function (f, j) {
+      if (f && (j === 0 || !hi[j - 1])) runs.push({ a: j, b: j });
+      if (f) runs[runs.length - 1].b = j;
+    });
+    var minN = Math.max(1, Math.round(V3.minRun * 1000 / sp.step_m));
+    runs = runs.filter(function (r) { return r.b - r.a + 1 >= minN; });
+    var half = sp.step_m / 2000;
+    var preds = runs.map(function (r) {
+      if (V3.rule === 'start') return { s: S[r.a] - half, end: S[r.b], k: r.a, edge: r.a === 0 };
+      if (V3.rule === 'end') return { s: S[r.b] + half, end: S[r.b] + half, k: r.b, edge: r.b === n - 1 };
+      var best = r.a; for (var j = r.a; j <= r.b; j++) if ((sd[j] || 0) > (sd[best] || 0)) best = j;
+      return { s: S[best], end: S[best], k: best, edge: false };
+    });
+    // For a run cut by the window edge the predicted point is unknown; keep its
+    // span so the status line can say the pour point is inside it.
+    preds.forEach(function (q, idx) { if (q.edge) { q.s = S[runs[idx].a]; q.end = S[runs[idx].b]; } });
+    return { S: S, sd: sd, la: la, NO: NO, runs: runs, preds: preds, others: [], hi: hi };
+  }
+  function spillNearest(s) {
+    var I = D.spill.i, best = 0;
+    for (var j = 1; j < I.length; j++) if (Math.abs(D.s_km[I[j]] - s) < Math.abs(D.s_km[I[best]] - s)) best = j;
+    return best;
+  }
+
+  function drawProfileV3() {
+    var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
+    W = svg.clientWidth; H = svg.clientHeight; if (W < 50 || H < 50) return;
+    var S = D.s_km, BED = D.bed, Q = spillSeries(), stepHalf = D.spill.step_m / 2000;
+    i0 = Math.max(0, nearestIdx(view[0]) - 1); i1 = Math.min(S.length - 1, nearestIdx(view[1]) + 1);
+    var bedAt = function (s) { return BED[nearestIdx(s)]; };
+    var finite = Q.sd.filter(function (v, j) { return v != null && v !== Q.NO && Q.S[j] >= view[0] - 1 && Q.S[j] <= view[1] + 1; });
+    var cap = Math.max(V3.th * 2, 100, Math.min(1000, finite.length ? Math.max.apply(null, finite) : 100));
+    var shown = function (v) { return v == null ? null : (v === Q.NO ? cap : Math.min(v, cap)); };
+    var lo = Infinity, hi = -Infinity;
+    for (var i = i0; i <= i1; i++) if (BED[i] != null) { lo = Math.min(lo, BED[i]); hi = Math.max(hi, BED[i]); }
+    Q.S.forEach(function (s, j) { var v = shown(Q.sd[j]); if (v != null && s >= view[0] - 1 && s <= view[1] + 1) hi = Math.max(hi, bedAt(s) + v); });
+    var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
+    X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };
+    Y = function (v) { return M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b); };
+    var base = H - M.b;
+    var g = el('g', { class: 'grid' }, svg);
+    niceTicks(conv(lo), conv(hi), 5).forEach(function (t) {
+      var yy = Y(ft ? t / 3.28084 : t);
+      el('line', { x1: M.l, x2: W - M.r, y1: yy, y2: yy }, g);
+      el('text', { x: M.l - 6, y: yy + 4, 'text-anchor': 'end' }, svg).textContent = t.toLocaleString();
+    });
+    el('text', { x: M.l - 6, y: M.t - 2, 'text-anchor': 'end' }, svg).textContent = ft ? 'ft' : 'm';
+    niceTicks(view[0], view[1], 8).forEach(function (t) { el('text', { x: X(t), y: H - 5, 'text-anchor': 'middle' }, svg).textContent = t + ' km'; });
+    var defs = el('defs', {}, svg), cp = el('clipPath', { id: 'wgp-clip' }, defs);
+    el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
+    var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
+    // spill level, as a step per test point
+    var d = '';
+    Q.S.forEach(function (s, j) {
+      var v = shown(Q.sd[j]); if (v == null) return;
+      var y = Y(bedAt(s) + v).toFixed(1);
+      d += (d ? 'L' : 'M') + X(s - stepHalf).toFixed(1) + ',' + y + 'L' + X(s + stepHalf).toFixed(1) + ',' + y;
+    });
+    if (d) el('path', { d: d + 'L' + X(Q.S[Q.S.length - 1] + stepHalf).toFixed(1) + ',' + base + 'L' + X(Q.S[0] - stepHalf).toFixed(1) + ',' + base + 'Z', fill: V('--land') }, plot);
+    var km = 0;
+    Q.runs.forEach(function (r) {
+      for (var j = r.a; j <= r.b; j++) {
+        var s = Q.S[j], b = bedAt(s), top = b + (shown(Q.sd[j]) || 0);
+        km += D.spill.step_m / 1000;
+        el('rect', { x: X(s - stepHalf), width: Math.max(1, X(s + stepHalf) - X(s - stepHalf)), y: Y(top), height: Math.max(0, Y(Math.max(b, lo)) - Y(top)), fill: V('--rise'), 'fill-opacity': 0.75 }, plot);
+      }
+    });
+    // no-escape points: a dashed cap marker
+    Q.S.forEach(function (s, j) { if (Q.sd[j] === Q.NO) el('line', { x1: X(s - stepHalf), x2: X(s + stepHalf), y1: Y(bedAt(s) + cap), y2: Y(bedAt(s) + cap), stroke: '#191919', 'stroke-dasharray': '3 2' }, plot); });
+    var bedD = ''; for (i = i0; i <= i1; i++) if (BED[i] != null) bedD += (bedD ? 'L' : 'M') + X(S[i]).toFixed(1) + ',' + Y(BED[i]).toFixed(1);
+    el('path', { d: bedD + 'L' + X(S[i1]).toFixed(1) + ',' + base + 'L' + X(S[i0]).toFixed(1) + ',' + base + 'Z', fill: V('--river') }, plot);
+    document.getElementById('wgp-flags3').textContent = '· ' + Q.runs.length + ' high-spill stretch' + (Q.runs.length === 1 ? '' : 'es') + ', ' + Math.round(km) + ' km';
+    setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
+    // plug marker
+    if (lake.k != null) {
+      var ps = Q.S[lake.k];
+      if (ps >= view[0] && ps <= view[1]) {
+        el('line', { x1: X(ps), x2: X(ps), y1: M.t, y2: base, stroke: V('--river'), 'stroke-width': 2 }, svg);
+        el('text', { x: X(ps) + 4, y: base - 6, style: 'fill:' + V('--river') + ';font-weight:600' }, svg).textContent = 'plug';
+      }
+    }
+    (Q.others || []).forEach(function (q) {
+      if (q.s < view[0] || q.s > view[1]) return;
+      var qx = X(q.s), qy = Y(bedAt(q.s));
+      el('path', { d: 'M' + qx + ',' + (qy - 8) + 'l6,8l-6,8l-6,-8z', fill: '#fff', stroke: '#191919', 'stroke-width': 1.5 }, svg);
+    });
+    Q.preds.forEach(function (q) {
+      if (q.edge || q.s < view[0] || q.s > view[1]) return;
+      var qx = X(q.s), qy = Y(bedAt(q.s));
+      el('path', { d: 'M' + qx + ',' + (qy - 9) + 'l7,9l-7,9l-7,-9z', fill: '#191919', stroke: '#fff', 'stroke-width': 1.5 }, svg);
+    });
+    D.checkpoints.forEach(function (c) {
+      if (c.s_km < view[0] || c.s_km > view[1] || c.rel === 'PP') return;
+      el('circle', { cx: X(c.s_km), cy: Y(bedAt(c.s_km)), r: 2.5, fill: '#191919' }, svg);
+    });
+    var p = D.pp;
+    if (p.s_km >= view[0] && p.s_km <= view[1]) {
+      var px = X(p.s_km);
+      el('line', { x1: px, x2: px, y1: M.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
+      el('circle', { cx: px, cy: Y(BED[p.i]), r: 5.5, fill: '#fff', stroke: '#191919', 'stroke-width': 2 }, svg);
+      var right = px < W - 160;
+      el('text', { x: px + (right ? 6 : -6), y: M.t + 10, 'text-anchor': right ? 'start' : 'end', style: 'fill:#191919;font-weight:600' }, svg).textContent = 'Pour point (dataset)';
+    }
+    ppStatus(Q.preds, p.s_km, 'wgp-ppstatus3', V3.tolKm);
+    if (V3.detect === 'basin') {
+      var nOut = Q.preds.length + (Q.others || []).length;
+      document.getElementById('wgp-flags3').textContent = '· ' + nOut + ' basin outlet' + (nOut === 1 ? '' : 's');
+    }
+    drawSpillTrack(Q, cap);
+    drawLakeTrack(Q);
+    hoverLayer(svg, base);
+    // First time v3 shows this TD: plug at the predicted pour point closest to the dataset's.
+    if (lake.autoFor !== D.id) {
+      lake.autoFor = D.id;
+      var cand = Q.preds.filter(function (q) { return !q.edge; });
+      if (V3.detect !== 'basin') cand.sort(function (a, b) { return Math.abs(a.s - p.s_km) - Math.abs(b.s - p.s_km); });
+      // The automatic plug doesn't move the map (the river view already shows it);
+      // plugs the user clicks zoom to their lake.
+      if (cand.length) setPlug(cand[0].k, null, true);
+    }
+  }
+
+  function drawSpillTrack(Q, cap) {
+    trackCross = [];
+    var svg = document.getElementById('wgp-sd'); svg.innerHTML = '';
+    var h = svg.clientHeight, m = { t: 6, b: 4 }, base = h - m.b, half = D.spill.step_m / 2000;
+    var fy = function (v) { return m.t + (1 - Math.min(v, cap) / cap) * (base - m.t); };
+    el('line', { x1: M.l, x2: W - M.r, y1: base, y2: base, stroke: V('--grid') }, svg);
+    el('text', { x: M.l - 6, y: m.t + 8, 'text-anchor': 'end' }, svg).textContent = Math.round(conv(cap)) + (ft ? ' ft' : ' m');
+    el('text', { x: M.l - 6, y: base, 'text-anchor': 'end' }, svg).textContent = '0';
+    var cpv = el('clipPath', { id: 'wgp-sd-clip' }, el('defs', {}, svg));
+    el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: h }, cpv);
+    var gg = el('g', { 'clip-path': 'url(#wgp-sd-clip)' }, svg);
+    Q.S.forEach(function (s, j) {
+      var v = Q.sd[j]; if (v == null) return;
+      var top = fy(v === Q.NO ? cap : v);
+      el('rect', { x: X(s - half) + 0.5, width: Math.max(1, X(s + half) - X(s - half) - 1), y: top, height: Math.max(0, base - top),
+                   fill: Q.hi[j] ? V('--rise') : V('--land'), 'fill-opacity': v === Q.NO ? 0.45 : 1 }, gg);
+    });
+    var thr = V3.detect === 'basin' ? V3.bSmin : V3.th;
+    el('line', { x1: M.l, x2: W - M.r, y1: fy(thr), y2: fy(thr), stroke: V('--rise'), 'stroke-dasharray': '4 3' }, svg);
+    if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
+    trackCross.push(el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg));
+  }
+
+  function drawLakeTrack(Q) {
+    var svg = document.getElementById('wgp-la'); svg.innerHTML = '';
+    var h = svg.clientHeight, m = { t: 6, b: 4 }, base = h - m.b, half = D.spill.step_m / 2000;
+    var vals = Q.la.filter(function (v, j) { return v != null && Q.S[j] >= view[0] - 1 && Q.S[j] <= view[1] + 1; });
+    var cap = Math.max(5, Math.min(50, vals.length ? Math.max.apply(null, vals) : 5));
+    var fy = function (v) { return m.t + (1 - Math.min(v, cap) / cap) * (base - m.t); };
+    el('line', { x1: M.l, x2: W - M.r, y1: base, y2: base, stroke: V('--grid') }, svg);
+    el('text', { x: M.l - 6, y: m.t + 8, 'text-anchor': 'end' }, svg).textContent = Math.round(cap) + ' km²';
+    el('text', { x: M.l - 6, y: base, 'text-anchor': 'end' }, svg).textContent = '0';
+    var cpv = el('clipPath', { id: 'wgp-la-clip' }, el('defs', {}, svg));
+    el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: h }, cpv);
+    var gg = el('g', { 'clip-path': 'url(#wgp-la-clip)' }, svg);
+    var basinOk = V3.detect === 'basin' ? Q.hi : Q.S.map(function (s, j) {
+      var v = Q.sd[j], a = Q.la[j];
+      return v != null && v !== Q.NO && a != null && v >= V3.bSmin && a >= V3.bAmin && a / Math.max(v, 1) >= V3.bRatio;
+    });
+    Q.S.forEach(function (s, j) {
+      var a = Q.la[j]; if (a == null) return;
+      var top = fy(a);
+      el('rect', { x: X(s - half) + 0.5, width: Math.max(1, X(s + half) - X(s - half) - 1), y: top, height: Math.max(0, base - top),
+                   fill: basinOk[j] ? V('--rise') : V('--land') }, gg);
+    });
+    if (V3.detect === 'basin') el('line', { x1: M.l, x2: W - M.r, y1: fy(V3.bAmin), y2: fy(V3.bAmin), stroke: V('--rise'), 'stroke-dasharray': '4 3' }, svg);
+    if (D.pp.s_km >= view[0] && D.pp.s_km <= view[1]) el('line', { x1: X(D.pp.s_km), x2: X(D.pp.s_km), y1: m.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
+    trackCross.push(el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg));
+  }
+
+  function tipV3(i) {
+    var j = spillNearest(D.s_km[i]), sp = D.spill, NO = sp.no_escape;
+    var fmtSd = function (v) { return v == null ? '–' : v === NO ? '∞' : fmt(v); };
+    var all = sp.radii_m.map(function (r) { return (r / 1000) + ' km: ' + fmtSd(sp.depth[String(r)][j]); }).join(' · ');
+    return '<b>km ' + D.s_km[sp.i[j]].toFixed(1) + '</b><br>' +
+      '<span class="k">River bed</span> ' + fmt(D.bed[sp.i[j]]) + '<br>' +
+      '<span class="k">Spill depth (' + (+spillKey() / 1000) + ' km plug)</span> ' + fmtSd(sp.depth[spillKey()][j]) + '<br>' +
+      (function () {
+        var a = (sp.lake_km2 || {})[spillKey()], v = sp.depth[spillKey()][j];
+        if (!a || a[j] == null) return '';
+        return '<span class="k">Lake below spill</span> ' + a[j] + ' km²' + (v && v !== NO ? ' · ' + (a[j] / Math.max(v, 1)).toFixed(2) + ' km²/m' : '') + '<br>';
+      })() +
+      '<span class="k">Other plug sizes</span> ' + all + '<br>' +
+      '<span class="k">Click to plug the river here</span>';
+  }
+
+  // ---- lake overlay
+  function utmCode(epsg) {
+    var code = 'EPSG:' + epsg;
+    if (!proj4.defs(code)) {
+      var zone = epsg % 100, south = epsg >= 32700;
+      proj4.defs(code, '+proj=utm +zone=' + zone + (south ? ' +south' : '') + ' +datum=WGS84 +units=m +no_defs');
+      ol.proj.proj4.register(proj4);
+    }
+    return code;
+  }
+  function loadGrid() {
+    if (lake.grid && lake.grid.id === D.id) return Promise.resolve(lake.grid);
+    if (lake.loading && lake.loading.id === D.id) return lake.loading.p;
+    var g = D.spill.grid, id = D.id;
+    var p = fetch(BASE + g.file + '?h=' + (manifest[id] ? manifest[id].h : '')).then(function (r) {
+      if (!r.ok) throw new Error('terrain HTTP ' + r.status); return r.blob();
+    }).then(function (b) {
+      return createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    }).then(function (bmp) {
+      var c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+      var cx = c.getContext('2d'); cx.drawImage(bmp, 0, 0);
+      var px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height;
+      var z = new Int32Array(n);
+      for (var q = 0; q < n; q++) z[q] = (px[4 * q] << 8 | px[4 * q + 1]) - g.z_offset;
+      var code = utmCode(g.epsg);
+      var rc = D.lon.map(function (lo, i) {
+        var xy = proj4('EPSG:4326', code, [lo, D.lat[i]]);
+        return [Math.round((g.y1 - xy[1]) / g.res_m), Math.round((xy[0] - g.x0) / g.res_m)];
+      });
+      lake.grid = { id: id, z: z, w: bmp.width, h: bmp.height, rc: rc, code: code };
+      return lake.grid;
+    });
+    lake.loading = { id: id, p: p };
+    return p;
+  }
+  // Fill from just upstream of the plug through every cell below `level` (4-connected),
+  // never entering the plug disc. Returns the mask and whether it reached downstream.
+  function floodLake(G, k, level) {
+    var sp = D.spill, r = +spillKey(), res = sp.grid.res_m, st = Math.round((r + 300) / D.station_m);
+    var kStation = sp.i[k], ku = kStation - st, kd = kStation + st;
+    if (ku < 0) ku = 0; if (kd >= D.s_km.length) kd = D.s_km.length - 1;
+    var w = G.w, h = G.h, z = G.z, mask = new Uint8Array(w * h), stack = new Int32Array(w * h), top = 0;
+    var r0 = G.rc[kStation][0], c0 = G.rc[kStation][1], rr = (r / res) * (r / res);
+    var inPlug = function (row, col) { var a = row - r0, b = col - c0; return a * a + b * b <= rr; };
+    var su = G.rc[ku], sdn = G.rc[kd];
+    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+      var rr2 = su[0] + dr, cc2 = su[1] + dc;
+      if (rr2 >= 0 && rr2 < h && cc2 >= 0 && cc2 < w && !inPlug(rr2, cc2)) { var q0 = rr2 * w + cc2; if (!mask[q0]) { mask[q0] = 1; stack[top++] = q0; } }
+    }
+    var cells = 0, minZ = Infinity, edge = false, rmin = h, rmax = -1, cmin = w, cmax = -1;
+    while (top > 0) {
+      var q = stack[--top], row = (q / w) | 0, col = q - row * w;
+      cells++; if (z[q] < minZ) minZ = z[q];
+      if (row < rmin) rmin = row; if (row > rmax) rmax = row; if (col < cmin) cmin = col; if (col > cmax) cmax = col;
+      if (row === 0 || col === 0 || row === h - 1 || col === w - 1) edge = true;
+      var nb = [q - w, q + w, col > 0 ? q - 1 : -1, col < w - 1 ? q + 1 : -1];
+      for (var t = 0; t < 4; t++) {
+        var n2 = nb[t]; if (n2 < 0 || n2 >= w * h || mask[n2]) continue;
+        var nr = (n2 / w) | 0, nc = n2 - nr * w;
+        if (z[n2] < level && !inPlug(nr, nc)) { mask[n2] = 1; stack[top++] = n2; }
+      }
+    }
+    var reached = false;
+    for (dr = -1; dr <= 1 && !reached; dr++) for (dc = -1; dc <= 1; dc++) {
+      var rr3 = sdn[0] + dr, cc3 = sdn[1] + dc;
+      if (rr3 >= 0 && rr3 < h && cc3 >= 0 && cc3 < w && mask[rr3 * w + cc3]) { reached = true; break; }
+    }
+    return { mask: mask, cells: cells, minZ: minZ, reached: reached, edge: edge, box: [rmin, rmax, cmin, cmax] };
+  }
+  function setPlug(k, levelAbove, noFit) {
+    if (!D || !D.spill || k == null) return;
+    lake.fitPending = !noFit && lake.k !== k; lake.k = k;
+    var sd = D.spill.depth[spillKey()][k];
+    var spillAbove = (sd == null || sd === D.spill.no_escape) ? null : sd;
+    lake.spillAbove = spillAbove;
+    // Default: just below the spill level = the fullest lake that still stays behind the plug.
+    lake.level = levelAbove != null ? levelAbove : (spillAbove != null ? Math.max(0, spillAbove - 2) : 300);
+    var sl = document.getElementById('wgp-level');
+    sl.max = Math.max(600, (spillAbove || 0) + 200); sl.value = lake.level;
+    drawProfile();
+    renderLake();
+  }
+  var lakeRaf = 0;
+  function renderLake() {
+    cancelAnimationFrame(lakeRaf);
+    lakeRaf = requestAnimationFrame(function () {
+      if (!D || lake.k == null || mode() !== 'v3') return;
+      var info = document.getElementById('wgp-lake-info');
+      info.textContent = 'Loading terrain…';
+      loadGrid().then(function (G) {
+        if (!D || G.id !== D.id || lake.k == null) return;
+        var kStation = D.spill.i[lake.k], bed = D.bed[kStation], level = bed + lake.level;
+        var res = floodLake(G, lake.k, level), m = res.mask;
+        var c = document.createElement('canvas'); c.width = G.w; c.height = G.h;
+        var cx = c.getContext('2d'), img = cx.createImageData(G.w, G.h), a = img.data;
+        for (var q = 0; q < m.length; q++) if (m[q]) { a[4 * q] = 37; a[4 * q + 1] = 125; a[4 * q + 2] = 224; a[4 * q + 3] = 150; }
+        cx.putImageData(img, 0, 0);
+        var g = D.spill.grid, ext = [g.x0, g.y1 - G.h * g.res_m, g.x0 + G.w * g.res_m, g.y1];
+        var src = new ol.source.ImageStatic({ url: c.toDataURL(), imageExtent: ext, projection: G.code });
+        if (!lake.layer) { lake.layer = new ol.layer.Image({ source: src, zIndex: 99980 }); map.addLayer(lake.layer); }
+        else lake.layer.setSource(src);
+        // plug disc on the map
+        var poly = ol.geom.Polygon.circular([D.lon[kStation], D.lat[kStation]], +spillKey(), 72).transform('EPSG:4326', 'EPSG:3857');
+        if (!lake.plugF || !mapSrc.hasFeature(lake.plugF)) { lake.plugF = ourFeature('plug'); mapSrc.addFeature(lake.plugF); }
+        lake.plugF.setGeometry(poly);
+        // A new plug: zoom the map to the plug and its lake (above the drawer).
+        if (lake.fitPending) {
+          lake.fitPending = false;
+          var bx = res.box, pe = poly.getExtent();
+          var ll = ol.proj.transform([g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m], G.code, 'EPSG:3857');
+          var ur = ol.proj.transform([g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m], G.code, 'EPSG:3857');
+          var e2 = ol.extent.extend(ol.extent.boundingExtent([ll, ur]), pe);
+          map.getView().fit(e2, { padding: [90, 320, root.clientHeight + 30, 60], duration: 400, maxZoom: 14 });
+        }
+        var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ;
+        document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level).replace(' ', ' ');
+        info.textContent = 'Plug at km ' + D.s_km[kStation].toFixed(1) + ' (' + (+spillKey() / 1000) + ' km disc) · spill level ' +
+          (lake.spillAbove == null ? 'not reached within 30 km' : '+' + fmt(lake.spillAbove)) + ' · lake ' + area.toFixed(area < 10 ? 1 : 0) + ' km², up to ' +
+          fmt(depth) + ' deep · ' + (res.reached ? 'water gets around the plug' : 'water stays behind the plug') + (res.edge ? ' (reaches the edge of the terrain grid)' : '');
+      }).catch(function (e) { info.textContent = 'Could not load terrain (' + e.message + ').'; });
+    });
+  }
+  function clearLake() {
+    if (lake.layer && typeof map !== 'undefined') { map.removeLayer(lake.layer); }
+    lake.layer = null;
+    if (lake.plugF && mapSrc && mapSrc.hasFeature(lake.plugF)) mapSrc.removeFeature(lake.plugF);
+    lake.plugF = null; lake.k = null;
+    var info = document.getElementById('wgp-lake-info');
+    if (info) info.textContent = 'Click the chart to plug the river there and see the lake that backs up behind it.';
+    var lv = document.getElementById('wgp-level-v'); if (lv) lv.textContent = '';
   }
 
   // [lo, hi] of ground height above the local river bed over every cross-section
@@ -704,8 +1207,53 @@
   seg('wgp-units', function (v) { ft = v === 'ft'; });
   seg('wgp-algo', function (v) { algo = v; try { localStorage.setItem('wgp-algo', v); } catch (e) {} if (hoverCircle && mapSrc) { mapSrc.removeFeature(hoverCircle); hoverCircle = null; } });
   seg('wgp-half', function (v) { V2.half = v; });
-  document.getElementById('wgp-rad').addEventListener('change', function (e) { V2.rad = e.target.value; if (D) drawAll(); });
+  document.getElementById('wgp-rad').addEventListener('input', function (e) {
+    V2.rad = +e.target.value; document.getElementById('wgp-rad-v').textContent = (V2.rad / 1000) + ' km';
+    if (D) { drawProfile(); if (hoverCircle && D.cpb) mapCircle(cpbNearest(D.s_km[D.pp.i])); }
+  });
   document.getElementById('wgp-ma').addEventListener('change', function (e) { V2.maKm = +e.target.value; if (D) drawProfile(); });
+  document.getElementById('wgp-preset').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    applyPreset(b.dataset.v); if (D) { drawProfile(); legend(); }
+  });
+  (function () {
+    var q = function (id) { return document.getElementById(id); };
+    q('wgp-plug').addEventListener('input', function (e) {
+      V3.r = +e.target.value;
+      var r = D && D.spill ? D.spill.radii_m[Math.min(V3.r, D.spill.radii_m.length - 1)] : [500, 1000, 1500, 2000, 3000][V3.r];
+      q('wgp-plug-v').textContent = (r / 1000) + ' km';
+      if (D && mode() === 'v3') { drawProfile(); if (lake.k != null) setPlug(lake.k, null); }
+    });
+    var bRedraw = function () { if (D && mode() === 'v3') { drawProfile(); legend(); } };
+    q('wgp-detect').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button'); if (!b) return;
+      document.querySelectorAll('#wgp-detect button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      V3.detect = b.dataset.v;
+      q('wgp-basin-ctl').style.display = V3.detect === 'basin' ? 'contents' : 'none';
+      q('wgp-spill-ctl').style.display = V3.detect === 'basin' ? 'none' : 'contents';
+      bRedraw();
+    });
+    q('wgp-b-pick').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button'); if (!b) return;
+      document.querySelectorAll('#wgp-b-pick button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      V3.bPick = b.dataset.v; bRedraw();
+    });
+    q('wgp-b-smin').addEventListener('input', function (e) { V3.bSmin = +e.target.value; q('wgp-b-smin-v').textContent = V3.bSmin + ' m'; bRedraw(); });
+    q('wgp-b-ratio').addEventListener('input', function (e) { V3.bRatio = +e.target.value; q('wgp-b-ratio-v').textContent = V3.bRatio.toFixed(2) + ' km²/m'; bRedraw(); });
+    q('wgp-b-amin').addEventListener('input', function (e) { V3.bAmin = +e.target.value; q('wgp-b-amin-v').textContent = V3.bAmin + ' km²'; bRedraw(); });
+    q('wgp-th-sd').addEventListener('input', function (e) { V3.th = +e.target.value; q('wgp-th-sd-v').textContent = V3.th + ' m'; if (D) drawProfile(); });
+    q('wgp-minrun').addEventListener('change', function (e) { V3.minRun = +e.target.value; if (D) drawProfile(); });
+    q('wgp-tol3').addEventListener('change', function (e) { V3.tolKm = +e.target.value; if (D) drawProfile(); });
+    q('wgp-rule').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button'); if (!b) return;
+      document.querySelectorAll('#wgp-rule button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      V3.rule = b.dataset.v; if (D) drawProfile();
+    });
+    q('wgp-level').addEventListener('input', function (e) { lake.level = +e.target.value; renderLake(); });
+    q('wgp-lake-spill').addEventListener('click', function () { if (lake.k != null) setPlug(lake.k, null); });
+    q('wgp-lake-hide').addEventListener('click', function () { clearLake(); if (D) drawProfile(); q('wgp-lake-info').textContent = 'Click the chart to plug the river there and see the lake that backs up behind it.'; });
+  })();
+  document.getElementById('wgp-tol').addEventListener('change', function (e) { V2.tolKm = +e.target.value; if (D) drawProfile(); });
   [['ae', ' m'], ['me', ' m'], ['asp', '%']].forEach(function (q) {
     var k = q[0];
     document.getElementById('wgp-th-' + k).addEventListener('input', function (e) {

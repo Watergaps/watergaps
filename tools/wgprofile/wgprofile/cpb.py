@@ -1,5 +1,6 @@
-"""Circular point buffer (CPB) metrics, after the published method behind the dataset
-(Progress in Physical Geography, 2026, doi:10.1177/03091333261480927).
+"""Circular point buffer (CPB) metrics, after Lee (2026), "Worldwide water gaps: Using
+relative elevation modelling to identify transverse drainages", Progress in Physical
+Geography, doi:10.1177/03091333261480927.
 
 The published method samples a river every 10 km and summarises the terrain in
 a circle (20 km across) around each point:
@@ -30,7 +31,7 @@ import numpy as np
 @dataclass(frozen=True)
 class CPBParams:
     step_m: float = 1000           # one buffer centre per km of river
-    radii_m: tuple = (2500, 5000, 10000)
+    radii_m: tuple = tuple(range(500, 10001, 500))   # a ladder for the radius slider: 0.5-10 km
     grid_m: float = 90             # sampling grid inside the circle
     slope_h_m: float = 110         # central-difference half-step; calibrated so ASP matches
                                    # the published values (~90 m DEM) to within ~1% slope
@@ -67,7 +68,10 @@ def cpb_metrics(xy: np.ndarray, s_m: np.ndarray, bed: np.ndarray, left: np.ndarr
     dx, dy, d = DX[inside], DY[inside], D[inside]
     h = cp.slope_h_m
 
-    out = {r: {k: {"all": [], "l": [], "r": []} for k in ("ae", "me", "asp")} for r in cp.radii_m}
+    # Per radius: AE and ASP for the whole circle and each half; ME (a mode, not
+    # additive) for the whole circle only. Size grows linearly with the number of radii.
+    out = {r: {"ae": {"all": [], "l": [], "r": []}, "asp": {"all": [], "l": [], "r": []}, "me": {"all": []}}
+           for r in cp.radii_m}
     for i in idx:
         x0, y0 = xy[i]
         # Local affine UTM -> lon/lat around the centre (exact to < 1 m over 10 km).
@@ -91,12 +95,10 @@ def cpb_metrics(xy: np.ndarray, s_m: np.ndarray, bed: np.ndarray, left: np.ndarr
             for half, hm in (("all", m), ("l", m & (side > 0)), ("r", m & (side < 0))):
                 zz, ss = z[hm], slope[hm]
                 with np.errstate(all="ignore"):
-                    ae = np.nanmean(zz) - base
-                    me = _mode(zz, cp.mode_bin_m) - base
-                    asp = np.nanmean(ss)
-                out[r]["ae"][half].append(_r(ae))
-                out[r]["me"][half].append(_r(me))
-                out[r]["asp"][half].append(_r(asp, 1))
+                    out[r]["ae"][half].append(_r(np.nanmean(zz) - base))
+                    out[r]["asp"][half].append(_r(np.nanmean(ss), 1))
+                    if half == "all":
+                        out[r]["me"]["all"].append(_r(_mode(zz, cp.mode_bin_m) - base))
     return {
         "step_m": cp.step_m, "grid_m": cp.grid_m, "slope_h_m": cp.slope_h_m,
         "i": [int(v) for v in idx],

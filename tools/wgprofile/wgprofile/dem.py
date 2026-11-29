@@ -20,7 +20,9 @@ from pathlib import Path
 import numpy as np
 import rasterio
 import requests
+from rasterio.enums import Resampling
 from rasterio.windows import from_bounds
+from affine import Affine
 from scipy.ndimage import map_coordinates
 
 from .net import UA, TIMEOUT, NotFound, download, write_atomic
@@ -176,7 +178,9 @@ def stores(data: Path, log=print) -> dict:
 class Mosaic:
     """In-memory lon/lat DEM covering one bbox, read from local tiles."""
 
-    def __init__(self, store: TileStore, lon0, lat0, lon1, lat1):
+    def __init__(self, store: TileStore, lon0, lat0, lon1, lat1, res_deg: float | None = None):
+        """``res_deg``: read at about this cell size (degrees) by averaging, to keep
+        memory small over large areas; None reads at the tiles' own resolution."""
         self.parts = []
         for name in store.tiles_for_bounds(lon0, lat0, lon1, lat1):
             p = store.path(name)
@@ -188,11 +192,19 @@ class Mosaic:
                 l, b, r, t = ds.bounds
                 w = from_bounds(max(lon0, l), max(lat0, b), min(lon1, r), min(lat1, t), ds.transform)
                 w = w.round_offsets().round_lengths()
-                arr = ds.read(1, window=w, boundless=True, fill_value=np.nan).astype(np.float32)
                 tr = ds.window_transform(w)
-                nd = ds.nodata
-            if nd is not None:
-                arr[arr == nd] = np.nan
+                factor = (res_deg / abs(ds.transform.a)) if res_deg else 1.0
+                if factor > 1.5:
+                    oh, ow = max(1, int(w.height / factor)), max(1, int(w.width / factor))
+                    m = ds.read(1, window=w, out_shape=(oh, ow), masked=True,
+                                resampling=Resampling.average)
+                    arr = m.astype(np.float32).filled(np.nan)
+                    tr = tr * Affine.scale(w.width / ow, w.height / oh)
+                else:
+                    arr = ds.read(1, window=w, boundless=True, fill_value=np.nan).astype(np.float32)
+                    nd = ds.nodata
+                    if nd is not None:
+                        arr[arr == nd] = np.nan
             self.parts.append((arr, tr))
 
     def sample(self, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:

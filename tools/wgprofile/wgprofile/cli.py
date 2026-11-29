@@ -54,7 +54,7 @@ def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
     """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus)."""
     from .dem import stores
     from .lines import bounds_with_buffer, build_lines, write_line
-    from .profile import corridor_m
+    from .profile import tiles_buffer_m as corridor_m
     st = stores(data, log=log)
     recs = build_lines(data, bbox, log=log)
     for r in recs:
@@ -78,7 +78,7 @@ def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
 def needed_tiles(stores_, recs):
     """{dem key: [tile names]} for the selected TDs."""
     from .lines import bounds_with_buffer
-    from .profile import corridor_m
+    from .profile import tiles_buffer_m as corridor_m
     need = {}
     for r in recs:
         if r["status"] != "ok":
@@ -110,6 +110,9 @@ def _calc_one(line_path: str, data: str, out: str, dem: str) -> dict:
     try:
         prof = compute(rec, stores(Path(data), log=lambda *a: None)[rec["dem"]])
         prof["inputs_hash"] = inputs_hash(rec)
+        png = prof.pop("_terrain_png", None)
+        if png is not None:
+            write_atomic(Path(out) / "terrain" / f"{rec['slug']}.png", png)
         write_atomic(Path(out) / "profiles" / f"{rec['slug']}.json",
                      json.dumps(prof, separators=(",", ":")))
         return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "hash": prof["inputs_hash"],

@@ -30,8 +30,9 @@ from . import __version__
 from .dem import Mosaic
 from .refine import RefineParams, refine_line
 from .cpb import CPBParams, cpb_metrics
+from .spill import SpillParams, build_grid, spill_series, terrain_png
 
-PROFILE_FORMAT = 3
+PROFILE_FORMAT = 5
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,11 @@ P = Params()
 def corridor_m() -> float:
     """How far from the river line the DEM must reach (cross-lines and buffers)."""
     return max(P.half_width_m, max(CPBParams().radii_m)) + 1500
+
+
+def tiles_buffer_m() -> float:
+    """How far from the river the DEM tiles must reach (incl. the spill search window)."""
+    return max(corridor_m(), SpillParams().win_m + 2500)
 
 
 _PAPER = None
@@ -101,6 +107,7 @@ def inputs_hash(line_rec: dict) -> str:
     h.update(json.dumps(asdict(p), sort_keys=True).encode())
     h.update(json.dumps(asdict(rp), sort_keys=True).encode())
     h.update(json.dumps(asdict(CPBParams()), sort_keys=True).encode())
+    h.update(json.dumps(asdict(SpillParams()), sort_keys=True).encode())
     h.update(f"{__version__}/{PROFILE_FORMAT}".encode())
     return h.hexdigest()[:16]
 
@@ -219,6 +226,13 @@ def compute(line_rec: dict, store) -> dict:
     # Circular point buffers (the published method), every km, several radii.
     bed_for_cpb = np.where(np.isfinite(bed), bed, np.nanmin(bed))
     cpb = cpb_metrics(xy, s, bed_for_cpb, np.column_stack([lx, ly]), to_ll, mosaic)
+    # Spill depth (the flood test) on a coarser grid over a wider area.
+    sp = SpillParams()
+    Zs, geo, srow, scol = build_grid(
+        xy, to_ll, lambda a, b, c, d: Mosaic(store, a, b, c, d, res_deg=sp.res_m / 111_000 / 2), sp)
+    spill = spill_series(Zs, srow, scol, bed_for_cpb, p.station_m, sp)
+    spill["grid"] = {**geo, "epsg": epsg, "z_offset": sp.z_offset, "file": f"terrain/{line_rec['slug']}.png"}
+    png = terrain_png(Zs, sp)
     paper = paper_stats(store.dir.parent)
     for c in checkpoints:
         if c.get("dbi") in paper:
@@ -259,6 +273,8 @@ def compute(line_rec: dict, store) -> dict:
         "line": "TD reach (HydroSHEDS) snapped to the DEM channel within 1.2 km",
         "checkpoints": checkpoints,
         "cpb": cpb,
+        "spill": spill,
+        "_terrain_png": png,
         "xsec": {
             "offsets_m": _ints(offs[dec - 1::dec]),
             "rows": [{"i": i, "l": _ints(zl[i, dec - 1::dec]), "r": _ints(zr[i, dec - 1::dec]),
