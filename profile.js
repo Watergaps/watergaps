@@ -940,10 +940,20 @@
     }
     return code;
   }
-  function loadGrid() {
-    if (lake.grid && lake.grid.id === D.id) return Promise.resolve(lake.grid);
-    if (lake.loading && lake.loading.id === D.id) return lake.loading.p;
-    var g = D.spill.grid, id = D.id;
+  // The terrain grid for a plug at spill index k: the large-lake grid (spill.big,
+  // pass 3) when k is one of its outlets at the current plug size, else the normal one.
+  function bigOutlet(k) {
+    var b = D.spill.big; if (!b || k == null) return null;
+    for (var j = 0; j < b.outlets.length; j++) if (b.outlets[j].k === k && String(b.outlets[j].r) === spillKey()) return b.outlets[j];
+    return null;
+  }
+  function gridFor(k) { return bigOutlet(k) ? D.spill.big.grid : D.spill.grid; }
+  function loadGrid(g) {
+    g = g || D.spill.grid;
+    var key = D.id + '|' + g.file;
+    if (lake.grid && lake.grid.key === key) return Promise.resolve(lake.grid);
+    if (lake.loading && lake.loading.key === key) return lake.loading.p;
+    var id = D.id;
     var p = fetch(BASE + g.file + '?h=' + (manifest[id] ? manifest[id].h : '')).then(function (r) {
       if (!r.ok) throw new Error('terrain HTTP ' + r.status); return r.blob();
     }).then(function (b) {
@@ -959,16 +969,16 @@
         var xy = proj4('EPSG:4326', code, [lo, D.lat[i]]);
         return [Math.round((g.y1 - xy[1]) / g.res_m), Math.round((xy[0] - g.x0) / g.res_m)];
       });
-      lake.grid = { id: id, z: z, w: bmp.width, h: bmp.height, rc: rc, code: code };
+      lake.grid = { id: id, key: key, g: g, z: z, w: bmp.width, h: bmp.height, rc: rc, code: code };
       return lake.grid;
     });
-    lake.loading = { id: id, p: p };
+    lake.loading = { key: key, p: p };
     return p;
   }
   // Fill from just upstream of the plug through every cell below `level` (4-connected),
   // never entering the plug disc. Returns the mask and whether it reached downstream.
   function floodLake(G, k, level) {
-    var sp = D.spill, r = +spillKey(), res = sp.grid.res_m, kStation = sp.i[k];
+    var sp = D.spill, r = +spillKey(), res = G.g.res_m, kStation = sp.i[k];
     var w = G.w, h = G.h, z = G.z, mask = new Uint8Array(w * h), stack = new Int32Array(w * h), top = 0;
     var r0 = G.rc[kStation][0], c0 = G.rc[kStation][1], rr = (r / res) * (r / res);
     // Seeds: the nearest river stations at least r + 300 m from the plug centre in a
@@ -1026,15 +1036,16 @@
       if (!D || lake.k == null) return;
       var info = document.getElementById('wgp-lake-info');
       info.textContent = 'Loading terrain…';
-      loadGrid().then(function (G) {
-        if (!D || G.id !== D.id || lake.k == null) return;
+      var gk = gridFor(lake.k);
+      loadGrid(gk).then(function (G) {
+        if (!D || G.id !== D.id || lake.k == null || G.g !== gridFor(lake.k)) return;
         var kStation = D.spill.i[lake.k], bed = D.bed[kStation], level = bed + lake.level;
         var res = floodLake(G, lake.k, level), m = res.mask;
         var c = document.createElement('canvas'); c.width = G.w; c.height = G.h;
         var cx = c.getContext('2d'), img = cx.createImageData(G.w, G.h), a = img.data;
         for (var q = 0; q < m.length; q++) if (m[q]) { a[4 * q] = 37; a[4 * q + 1] = 125; a[4 * q + 2] = 224; a[4 * q + 3] = 150; }
         cx.putImageData(img, 0, 0);
-        var g = D.spill.grid, ext = [g.x0, g.y1 - G.h * g.res_m, g.x0 + G.w * g.res_m, g.y1];
+        var g = G.g, ext = [g.x0, g.y1 - G.h * g.res_m, g.x0 + G.w * g.res_m, g.y1];
         var src = new ol.source.ImageStatic({ url: c.toDataURL(), imageExtent: ext, projection: G.code });
         if (!lake.layer) { lake.layer = new ol.layer.Image({ source: src, zIndex: 99980 }); map.addLayer(lake.layer); }
         else lake.layer.setSource(src);
@@ -1056,7 +1067,9 @@
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ;
         document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level).replace(' ', ' ');
         info.textContent = 'Plug at km ' + D.s_km[kStation].toFixed(1) + ' (' + (+spillKey() / 1000) + ' km disc) · spill level ' +
-          (lake.spillAbove == null ? 'not reached within 30 km' : '+' + fmt(lake.spillAbove)) + ' · lake ' + area.toFixed(area < 10 ? 1 : 0) + ' km²' + (res.cells ? ', up to ' + fmt(depth) + ' deep' : '') + ' · ' + (res.reached ? 'water gets around the plug' : 'water stays behind the plug') + (res.edge ? ' (reaches the edge of the terrain grid)' : '');
+          (lake.spillAbove == null ? 'not reached within the search window' : '+' + fmt(lake.spillAbove)) + ' · lake ' + area.toFixed(area < 10 ? 1 : 0) + ' km²' + (res.cells ? ', up to ' + fmt(depth) + ' deep' : '') + ' · ' + (res.reached ? 'water gets around the plug' : 'water stays behind the plug') + (res.edge ? ' (reaches the edge of the terrain grid)' : '') +
+          (bigOutlet(lake.k) ? ' · large-lake grid: ' + Math.round(g.res_m) + ' m cells over ±' + Math.round(bigOutlet(lake.k).win_m / 1000) + ' km, Copernicus, volume ' +
+            Math.round(bigOutlet(lake.k).vol_km3).toLocaleString() + ' km³ at the spill level' : '');
       }).catch(function (e) { info.textContent = 'Could not load terrain (' + e.message + ').'; });
     });
   }

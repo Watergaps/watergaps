@@ -42,8 +42,14 @@ def test_manifest_and_river_list(tmp_path):
     write_atomic(data / "names" / "td_2.json", json.dumps({"name": "Ranobe Creek"}))
     assert write_manifest(data, out) == 2
     man = json.loads((out / "manifest.json").read_text())["profiles"]
-    assert man == {"TD 1": {"f": "td_1", "h": "abcdef01"},
-                   "TD 2": {"f": "td_2", "h": "12345678", "osm_name": "Ranobe Creek"}}
+    assert {k: {kk: vv for kk, vv in v.items() if kk != "h"} for k, v in man.items()} == \
+        {"TD 1": {"f": "td_1"}, "TD 2": {"f": "td_2", "osm_name": "Ranobe Creek"}}
+    # the version changes when a later pass rewrites the file (same inputs hash)
+    h1 = man["TD 1"]["h"]
+    assert len(h1) == 8
+    write_atomic(out / "profiles" / "td_1.json", json.dumps({**prof, "spill": {"big": {}}}))
+    write_manifest(data, out)
+    assert json.loads((out / "manifest.json").read_text())["profiles"]["TD 1"]["h"] != h1
     rivers = {r["id"]: r for r in json.loads((out / "rivers.json").read_text())["rivers"]}
     assert set(rivers) == {"TD 1", "TD 2"}
     assert rivers["TD 1"] == {"id": "TD 1", "main": "Ranobe", "basin": "Mangoky", "cont": "AF",
