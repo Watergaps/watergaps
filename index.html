@@ -88,34 +88,17 @@
             }
             .click-mode-btn.active { background: #222; color: #fff; border-color: #222; font-weight: 600; }
 
-            /* Layer Switcher positioned below click-mode-bar */
+            /* Layer Switcher positioned below click-mode-bar without clipping toggle */
             .ol-control.ol-layerswitcher {
                 position: absolute !important;
                 top: 214px !important;
                 right: 20px !important;
                 left: auto !important;
                 z-index: 999;
-                max-height: calc(100vh - 380px);
-                overflow-y: auto;
             }
             .ol-layerswitcher .panel {
-                max-height: calc(100vh - 410px);
+                max-height: calc(100vh - 390px);
                 overflow-y: auto;
-            }
-
-            /* Loading Indicator */
-            #loading-banner {
-                position: fixed;
-                bottom: 12px;
-                left: 50%;
-                transform: translateX(-50%);
-                background: rgba(30, 30, 30, 0.9);
-                color: #fff;
-                padding: 6px 14px;
-                border-radius: 3px;
-                font-size: 12px;
-                z-index: 2000;
-                display: none;
             }
 
             /* Popup Style */
@@ -339,7 +322,6 @@
     </head>
     <body>
         <div id="map"></div>
-        <div id="loading-banner">Loading map layers...</div>
 
         <!-- Title & Zoom (Top-Left) -->
         <div id="title-box" class="top-panel">
@@ -472,31 +454,31 @@
             })
         });
 
-        // Vector layer sources & styles
-        function createFgbSource(url) {
+        // Vector layer loader using FlatGeobuf deserializer
+        function createFgbSource(fileName) {
+            var url = R2_BASE + fileName.replace(/ /g, "%20");
             return new ol.source.Vector({
-                format: new ol.format.GeoJSON(),
                 loader: function(extent, resolution, projection) {
                     var src = this;
                     fetch(url).then(function(resp) {
                         if (!resp.ok) throw new Error('HTTP ' + resp.status);
                         return resp.arrayBuffer();
-                    }).then(function(buf) {
-                        var geojson = flatgeobuf.deserialize(new Uint8Array(buf));
-                        var features = new ol.format.GeoJSON().readFeatures(geojson, {
-                            dataProjection: 'EPSG:4326',
-                            featureProjection: projection
-                        });
-                        src.addFeatures(features);
+                    }).then(async function(buf) {
+                        var iter = flatgeobuf.deserialize(new Uint8Array(buf));
+                        for await (var f of iter) {
+                            if (f.getGeometry && f.getGeometry()) {
+                                f.getGeometry().transform('EPSG:4326', projection);
+                            }
+                            src.addFeature(f);
+                        }
                     }).catch(function(err) {
-                        console.error('Failed loading FGB ' + url + ':', err);
+                        console.error('Failed loading FGB ' + fileName + ':', err);
                     });
-                },
-                strategy: ol.loadingstrategy.all
+                }
             });
         }
 
-        var tdWatershedEndorheicSource = createFgbSource(R2_BASE + 'TD_watershed_endorheic.fgb');
+        var tdWatershedEndorheicSource = createFgbSource('TD watersheds endorheic streams.fgb');
         var tdWatershedEndorheicLayer = new ol.layer.Vector({
             title: 'TD watershed endorheic',
             source: tdWatershedEndorheicSource,
@@ -506,7 +488,7 @@
             })
         });
 
-        var tdWatershedExorheicSource = createFgbSource(R2_BASE + 'TD_watershed_exorheic.fgb');
+        var tdWatershedExorheicSource = createFgbSource('TD watersheds exorheic streams.fgb');
         var tdWatershedExorheicLayer = new ol.layer.Vector({
             title: 'TD watershed exorheic',
             source: tdWatershedExorheicSource,
@@ -516,12 +498,12 @@
             })
         });
 
-        var tdReachSource = createFgbSource(R2_BASE + 'TD_reach.fgb');
+        var tdReachSource = createFgbSource('TD reach.fgb');
         var tdReachLayer = new ol.layer.Vector({
             title: 'TD reach<br><span style="margin-left:18px;display:inline-block;width:14px;border-top:2.5px solid #b2182b;vertical-align:middle;"></span> REM algorithm+visual verification<br><span style="margin-left:18px;display:inline-block;width:14px;border-top:2px dashed #d6604d;vertical-align:middle;"></span> Visual verification only',
             source: tdReachSource,
             style: function(feature) {
-                var verified = String(feature.get('REM_VERIF') || feature.get('VERIFIED') || '').toLowerCase();
+                var verified = String(feature.get('REM_VERIF') || feature.get('VERIFIED') || feature.get('ID_METHOD') || '').toLowerCase();
                 var isDashed = verified.indexOf('visual') !== -1 && verified.indexOf('rem') === -1;
                 return new ol.style.Style({
                     stroke: new ol.style.Stroke({
@@ -533,7 +515,7 @@
             }
         });
 
-        var pointsUpstreamSource = createFgbSource(R2_BASE + 'Points_upstream_of_PP.fgb');
+        var pointsUpstreamSource = createFgbSource('points upstream of pp.fgb');
         var pointsUpstreamLayer = new ol.layer.Vector({
             title: 'Points upstream of PP',
             source: pointsUpstreamSource,
@@ -546,7 +528,7 @@
             })
         });
 
-        var pointsDownstreamSource = createFgbSource(R2_BASE + 'Points_downstream_of_PP.fgb');
+        var pointsDownstreamSource = createFgbSource('points downstream of pp.fgb');
         var pointsDownstreamLayer = new ol.layer.Vector({
             title: 'Points downstream of PP',
             source: pointsDownstreamSource,
@@ -559,7 +541,7 @@
             })
         });
 
-        var pourPointsSource = createFgbSource(R2_BASE + 'Pour_points_PP_into_the_TD.fgb');
+        var pourPointsSource = createFgbSource('pour points into the td.fgb');
         var pourPointsLayer = new ol.layer.Vector({
             title: 'Pour points (PP) into the TD',
             source: pourPointsSource,
@@ -605,7 +587,6 @@
         });
         map.addControl(layerSwitcher);
 
-        // Apply URL deep link if present
         function applyDeepLinkFromUrl() {
             var params = new URLSearchParams(window.location.search);
             var lat = parseFloat(params.get('lat'));
@@ -717,7 +698,6 @@
                 .replace(/"/g, '&quot;');
         }
 
-        // Stream profile data & rendering
         function ensureProfilesLoaded() {
             if (profilesCache) return Promise.resolve(profilesCache);
             if (profilesLoadingPromise) return profilesLoadingPromise;
@@ -781,7 +761,6 @@
             if (!Array.isArray(rawPts) || rawPts.length === 0) return [];
             return rawPts.map(function(pt, idx) {
                 if (Array.isArray(pt)) {
-                    // Tuple support: [seq, elev, relElev, transverse, pp, sgmtIndex]
                     var sgmtTuple = parseNum(pt[5]);
                     return {
                         seq: idx + 1,
@@ -951,7 +930,6 @@
             var baselinePy = relToPy(Math.max(minRel, Math.min(maxRel, 0)));
             var bottomPy = pad.top + plotH;
 
-            // Draw relative elevation filled bands (transverse vs non-transverse)
             for (var i = 0; i < coords.length; i++) {
                 var c = coords[i];
                 if (c.pyRel === null) continue;
@@ -966,7 +944,6 @@
                 ctx.fillRect(bandX, c.pyRel, bandW, Math.max(1, bottomPy - c.pyRel));
             }
 
-            // Relative elevation line (subtle outline)
             ctx.beginPath();
             var startedRel = false;
             for (var r = 0; r < coords.length; r++) {
@@ -982,7 +959,6 @@
             ctx.lineWidth = 1.2;
             ctx.stroke();
 
-            // River elevation line (Left Axis)
             ctx.beginPath();
             var startedElev = false;
             for (var e = 0; e < coords.length; e++) {
@@ -998,7 +974,6 @@
             ctx.lineWidth = 2.2;
             ctx.stroke();
 
-            // Pour Point (PP) markers & vertical dashed guides
             for (var pIdx = 0; pIdx < coords.length; pIdx++) {
                 var item = coords[pIdx];
                 if (!item.pt.isPP) continue;
@@ -1022,7 +997,6 @@
                 ctx.stroke();
             }
 
-            // Axes & ticks
             ctx.strokeStyle = '#666';
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -1052,7 +1026,6 @@
                 ctx.fillText(Math.round(rTick) + ' m', pad.left + plotW + 5, yTickR);
             }
 
-            // X-axis labels (SGMT_INDEX)
             ctx.fillStyle = '#222';
             ctx.textBaseline = 'top';
             ctx.textAlign = 'left';
@@ -1110,7 +1083,6 @@
             profileTooltip.style.display = 'none';
         });
 
-        // Search functionality
         function runSearch() {
             var q = (document.getElementById('search-input').value || '').trim().toLowerCase();
             if (!q) return;
@@ -1136,7 +1108,6 @@
             if (e.key === 'Enter') runSearch();
         });
 
-        // Map single-click & hover handling
         map.on('singleclick', function(evt) {
             var feature = null;
             map.forEachFeatureAtPixel(evt.pixel, function(f, layer) {
