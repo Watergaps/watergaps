@@ -648,24 +648,28 @@
                 return false;
             }
 
-            // Overlay Vector Sources & Layers
+            // Overlay Vector Sources & Layers (endorheic = brown, exorheic = blue, identical width)
+            const WATERSHED_STREAM_WIDTH = 2;
+            const ENDORHEIC_COLOR = '#845232';
+            const EXORHEIC_COLOR = '#1f78b4';
+
             const endorheicSource = new ol.source.Vector();
             const endorheicLayer = new ol.layer.Vector({
-                title: '<span class="legend-icon legend-line" style="height: 3px; background: #2b8cbe;"></span>TD watershed endorheic',
+                title: `<span class="legend-icon legend-line" style="height: ${WATERSHED_STREAM_WIDTH}px; background: ${ENDORHEIC_COLOR};"></span>TD watershed endorheic`,
                 visible: true,
                 source: endorheicSource,
                 style: new ol.style.Style({
-                    stroke: new ol.style.Stroke({ color: '#2b8cbe', width: 2.2 })
+                    stroke: new ol.style.Stroke({ color: ENDORHEIC_COLOR, width: WATERSHED_STREAM_WIDTH })
                 })
             });
 
             const exorheicSource = new ol.source.Vector();
             const exorheicLayer = new ol.layer.Vector({
-                title: '<span class="legend-icon legend-line" style="height: 3px; background: #00a8c6;"></span>TD watershed exorheic',
+                title: `<span class="legend-icon legend-line" style="height: ${WATERSHED_STREAM_WIDTH}px; background: ${EXORHEIC_COLOR};"></span>TD watershed exorheic`,
                 visible: true,
                 source: exorheicSource,
                 style: new ol.style.Style({
-                    stroke: new ol.style.Stroke({ color: '#00a8c6', width: 2.2 })
+                    stroke: new ol.style.Stroke({ color: EXORHEIC_COLOR, width: WATERSHED_STREAM_WIDTH })
                 })
             });
 
