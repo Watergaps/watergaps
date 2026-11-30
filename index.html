@@ -299,8 +299,8 @@
                 width: 300px;
                 max-height: 320px;
                 overflow-y: auto;
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-                z-index: 1500;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+                z-index: 2200;
             }
             .ol-popup-closer {
                 text-decoration: none;
@@ -539,7 +539,7 @@
         </div>
 
         <!-- Attribute Popup -->
-        <div id="popup" class="ol-popup" style="display: none;">
+        <div id="popup" class="ol-popup">
             <a href="#" id="popup-closer" class="ol-popup-closer"></a>
             <div id="popup-content"></div>
         </div>
@@ -617,6 +617,34 @@
                 layers: [openTopoLayer, esriTopoLayer, osmLayer]
             });
 
+            // Helper: determine whether a TD reach feature is visual-verification-only
+            function isVisualVerificationOnlyReach(feature) {
+                const methodVal = String(
+                    feature.get('ID_METHOD') ??
+                    feature.get('id_method') ??
+                    feature.get('METHOD') ??
+                    feature.get('method') ??
+                    feature.get('VERIFICATION') ??
+                    feature.get('verification') ??
+                    ''
+                ).trim().toLowerCase();
+
+                if (methodVal.includes('visual') && !methodVal.includes('rem')) {
+                    return true;
+                }
+
+                // Fallback check across string attribute values if stored under another field name
+                const props = feature.getProperties();
+                for (const [key, val] of Object.entries(props)) {
+                    if (key === 'geometry' || val === null || val === undefined) continue;
+                    const s = String(val).trim().toLowerCase();
+                    if (s.includes('visual') && !s.includes('rem')) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
             // Overlay Vector Sources & Layers
             const endorheicSource = new ol.source.Vector();
             const endorheicLayer = new ol.layer.Vector({
@@ -651,13 +679,12 @@
                 visible: true,
                 source: reachSource,
                 style: function (feature) {
-                    const method = String(feature.get('METHOD') || feature.get('method') || '').toLowerCase();
-                    const isVisualOnly = method.includes('visual') && !method.includes('rem');
+                    const visualOnly = isVisualVerificationOnlyReach(feature);
                     return new ol.style.Style({
                         stroke: new ol.style.Stroke({
                             color: '#e31a1c',
-                            width: 3,
-                            lineDash: isVisualOnly ? [6, 5] : undefined
+                            width: visualOnly ? 2.6 : 3,
+                            lineDash: visualOnly ? [7, 5] : undefined
                         })
                     });
                 }
@@ -752,13 +779,20 @@
 
             const popupOverlay = new ol.Overlay({
                 element: popupContainer,
-                autoPan: { animation: { duration: 200 } }
+                autoPan: false
             });
             map.addOverlay(popupOverlay);
 
+            function hideInfoCard() {
+                popupOverlay.setPosition(undefined);
+                popupContainer.style.display = 'none';
+            }
+
+            hideInfoCard();
+
             popupCloser.onclick = function (e) {
                 e.preventDefault();
-                popupOverlay.setPosition(undefined);
+                hideInfoCard();
                 return false;
             };
 
@@ -803,7 +837,7 @@
                 profilesData = await resp.json();
             }
 
-            // Helper: extract ordered coordinates along LineString / MultiLineString in map projection
+            // Extract ordered coordinates along LineString / MultiLineString in map projection
             function extractStreamCoordinates(feature) {
                 const geom = feature ? feature.getGeometry() : null;
                 if (!geom) return [];
@@ -819,7 +853,7 @@
                 return coords;
             }
 
-            // Interpolate a point at normalized progress t in [0, 1] along stream coordinates
+            // Interpolate coordinate at normalized progress t in [0, 1] along stream coordinates
             function interpolateCoordinateAlongStream(coords, t) {
                 if (!coords || coords.length === 0) return null;
                 if (coords.length === 1 || t <= 0) return coords[0].slice(0, 2);
@@ -906,11 +940,16 @@
                 const mainRiv = String(feature.get('MAIN_RIV') || feature.get('main_riv') || '').trim();
                 const name = String(feature.get('NAME') || feature.get('RIVER_NAME') || feature.get('name') || '').trim();
 
-                if (streamId && profilesData[streamId]) return { key: streamId, raw: profilesData[streamId] };
-                if (mainRiv && profilesData[mainRiv]) return { key: mainRiv, raw: profilesData[mainRiv] };
-                if (name && profilesData[name]) return { key: name, raw: profilesData[name] };
+                if (streamId && Object.prototype.hasOwnProperty.call(profilesData, streamId)) {
+                    return { key: streamId, raw: profilesData[streamId] };
+                }
+                if (mainRiv && Object.prototype.hasOwnProperty.call(profilesData, mainRiv)) {
+                    return { key: mainRiv, raw: profilesData[mainRiv] };
+                }
+                if (name && Object.prototype.hasOwnProperty.call(profilesData, name)) {
+                    return { key: name, raw: profilesData[name] };
+                }
 
-                // Fallback search inside profilesData object values if keyed differently
                 for (const [k, v] of Object.entries(profilesData)) {
                     if (v && typeof v === 'object' && !Array.isArray(v)) {
                         const vId = String(v.STREAM_INDEX_NO || v.stream_index_no || '').trim();
@@ -932,11 +971,24 @@
             const profileHoverEl = document.getElementById('profile-hover-readout');
             const profileCloseBtn = document.getElementById('profile-close');
 
+            function clearProfileCanvas() {
+                const dpr = window.devicePixelRatio || 1;
+                const rect = profileCanvas.getBoundingClientRect();
+                const cssW = Math.max(200, rect.width || profileCanvas.clientWidth || 800);
+                const cssH = Math.max(140, rect.height || profileCanvas.clientHeight || 215);
+                profileCanvas.width = Math.round(cssW * dpr);
+                profileCanvas.height = Math.round(cssH * dpr);
+                const ctx = profileCanvas.getContext('2d');
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
+            }
+
             function closeProfileDrawer() {
                 profileDrawer.style.display = 'none';
                 activeProfileState = null;
                 profileHoverEl.textContent = '';
                 setProfileMapCursor(null);
+                clearProfileCanvas();
             }
 
             profileCloseBtn.addEventListener('click', closeProfileDrawer);
@@ -957,9 +1009,15 @@
             }
 
             function drawProfileChart(hoverIdx = null) {
-                if (!activeProfileState) return;
-                const { pts, title, subtitle, streamCoords } = activeProfileState;
-                if (!pts.length) return;
+                if (!activeProfileState) {
+                    clearProfileCanvas();
+                    return;
+                }
+                const { pts, streamCoords } = activeProfileState;
+                if (!pts.length) {
+                    clearProfileCanvas();
+                    return;
+                }
 
                 const dpr = window.devicePixelRatio || 1;
                 const rect = profileCanvas.getBoundingClientRect();
@@ -970,17 +1028,14 @@
                 profileCanvas.height = Math.round(cssH * dpr);
 
                 const ctx = profileCanvas.getContext('2d');
-                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
                 ctx.scale(dpr, dpr);
-                ctx.clearRect(0, 0, cssW, cssH);
 
-                const { padLeft, padTop, padBottom, plotW, plotH } = computeProfileLayout(cssW, cssH);
+                const { padLeft, padTop, plotW, plotH } = computeProfileLayout(cssW, cssH);
 
-                // Left axis bounds: River Elevation
                 let minElev = Infinity, maxElev = -Infinity;
-                // Right axis bounds: Relative Elevation
                 let minRel = Infinity, maxRel = -Infinity;
-                let minSgmt = Infinity, maxSgmt = -Infinity;
 
                 for (const p of pts) {
                     if (p.elev < minElev) minElev = p.elev;
@@ -989,8 +1044,6 @@
                         if (p.relElev < minRel) minRel = p.relElev;
                         if (p.relElev > maxRel) maxRel = p.relElev;
                     }
-                    if (p.sgmtIndex < minSgmt) minSgmt = p.sgmtIndex;
-                    if (p.sgmtIndex > maxSgmt) maxSgmt = p.sgmtIndex;
                 }
 
                 if (minElev === maxElev) { minElev -= 10; maxElev += 10; }
@@ -1006,17 +1059,12 @@
                 minRel -= relPad;
                 maxRel += relPad;
 
-                if (!Number.isFinite(minSgmt) || !Number.isFinite(maxSgmt)) {
-                    minSgmt = 1; maxSgmt = pts.length;
-                }
-
                 const n = pts.length;
                 const xAtIndex = (i) => padLeft + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
                 const yElev = (val) => padTop + ((maxElev - val) / (maxElev - minElev)) * plotH;
                 const yRel = (val) => padTop + ((maxRel - val) / (maxRel - minRel)) * plotH;
                 const zeroRelY = yRel(Math.max(minRel, Math.min(maxRel, 0)));
 
-                // Horizontal grid lines & left/right axis ticks
                 const yTicks = 4;
                 ctx.font = '10.5px "Segoe UI", sans-serif';
                 ctx.textBaseline = 'middle';
@@ -1043,7 +1091,7 @@
                     ctx.fillText(`${Math.round(rightVal)} m`, padLeft + plotW + 7, y);
                 }
 
-                // 1) Draw relative elevation bars (behind river elevation line)
+                // 1) Draw per-segment relative elevation bars
                 const barW = Math.max(1.2, (plotW / n) * 0.78);
                 for (let i = 0; i < n; i++) {
                     const p = pts[i];
@@ -1097,7 +1145,7 @@
                 ctx.lineTo(padLeft + plotW, padTop);
                 ctx.stroke();
 
-                // Horizontal SGMT_INDEX axis labels with generous clearance above bottom margin
+                // Horizontal SGMT_INDEX axis labels
                 ctx.textBaseline = 'top';
                 const xTickCount = Math.min(8, Math.max(2, n));
                 for (let k = 0; k < xTickCount; k++) {
@@ -1124,7 +1172,6 @@
                     ctx.stroke();
                     ctx.restore();
 
-                    // Highlight point on river elevation line
                     ctx.beginPath();
                     ctx.arc(hx, hyElev, 5.5, 0, Math.PI * 2);
                     ctx.fillStyle = '#ff9900';
@@ -1146,8 +1193,6 @@
                         ? 'Hover over profile to move position marker along stream on map'
                         : '';
                 }
-
-                ctx.restore();
             }
 
             profileCanvas.addEventListener('mousemove', function (e) {
@@ -1182,37 +1227,24 @@
 
             function openProfileForFeature(feature) {
                 const found = findProfileForFeature(feature);
+                const pts = found ? normalizeProfilePoints(found.raw) : [];
+
+                if (!found || !pts.length) {
+                    closeProfileDrawer();
+                    return;
+                }
+
                 const riverName = feature.get('NAME') || feature.get('RIVER_NAME') || feature.get('MAIN_RIV_NAME') || 'Stream Reach';
-                const streamId = feature.get('STREAM_INDEX_NO') || feature.get('stream_index_no') || found?.key || '';
+                const streamId = feature.get('STREAM_INDEX_NO') || feature.get('stream_index_no') || found.key || '';
                 const streamCoords = extractStreamCoordinates(feature);
-
-                profileDrawer.style.display = 'block';
-                profileTitleEl.textContent = riverName;
-                setProfileMapCursor(null);
-
-                if (!found) {
-                    activeProfileState = null;
-                    profileSubtitleEl.textContent = `STREAM_INDEX_NO: ${streamId || 'N/A'} — No profile data found in stream_profiles.json`;
-                    profileHoverEl.textContent = '';
-                    const ctx = profileCanvas.getContext('2d');
-                    const rect = profileCanvas.getBoundingClientRect();
-                    ctx.clearRect(0, 0, rect.width || 600, rect.height || 200);
-                    return;
-                }
-
-                const pts = normalizeProfilePoints(found.raw);
-                if (!pts.length) {
-                    activeProfileState = null;
-                    profileSubtitleEl.textContent = `STREAM_INDEX_NO: ${streamId || found.key} — Empty profile series`;
-                    profileHoverEl.textContent = '';
-                    return;
-                }
-
                 const transCount = pts.filter(p => p.isTrans).length;
                 const nonTransCount = pts.length - transCount;
 
+                profileDrawer.style.display = 'block';
+                profileTitleEl.textContent = riverName;
                 profileSubtitleEl.textContent =
-                    `STREAM_INDEX_NO: ${streamId || found.key} | Transverse: ${transCount} | Non-Transverse: ${nonTransCount}`;
+                    `STREAM_INDEX_NO: ${streamId} | Transverse: ${transCount} | Non-Transverse: ${nonTransCount}`;
+                setProfileMapCursor(null);
 
                 activeProfileState = {
                     pts,
@@ -1251,6 +1283,7 @@
                     `</div>` +
                     `<table>${rowsHtml}</table>`;
 
+                popupContainer.style.display = 'block';
                 popupOverlay.setPosition(coordinate);
 
                 const copyBtn = document.getElementById('copy-deeplink-btn');
@@ -1290,14 +1323,17 @@
 
                 if (!hitFeature) {
                     if (clickMode === 'info' || clickMode === 'both') {
-                        popupOverlay.setPosition(undefined);
+                        hideInfoCard();
                     }
                     return;
                 }
 
                 if (clickMode === 'info' || clickMode === 'both') {
                     openInfoCardForFeature(hitFeature, evt.coordinate);
+                } else {
+                    hideInfoCard();
                 }
+
                 if (clickMode === 'profile' || clickMode === 'both') {
                     openProfileForFeature(hitFeature);
                 }
@@ -1331,7 +1367,6 @@
                 const q = searchInput.value.trim();
                 if (!q) return;
 
-                // First search loaded vector features by river name or STREAM_INDEX_NO
                 const ql = q.toLowerCase();
                 const searchSources = [reachSource, exorheicSource, endorheicSource, ppSource];
                 for (const src of searchSources) {
@@ -1350,7 +1385,6 @@
                     }
                 }
 
-                // Fallback to Nominatim geocoding
                 try {
                     const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
                     const results = await resp.json();
@@ -1380,7 +1414,6 @@
                         loadProfilesJson()
                     ]);
 
-                    // Optional deep-link query support (?stream=...)
                     const params = new URLSearchParams(window.location.search);
                     const targetStream = params.get('stream');
                     if (targetStream) {
