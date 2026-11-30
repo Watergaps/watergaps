@@ -932,4 +932,575 @@
 
                 function parseTransverseFlag(val) {
                     if (val === true || val === 1) return true;
-                    if (val
+                    if (val === false || val === 0 || val === null || val === undefined) return false;
+                    const s = String(val).trim().toLowerCase();
+                    return s === '1' || s === 'true' || s === 'yes' || s === 'y' || s === 't' || s === 'transverse';
+                }
+
+                function parsePourPointFlag(val) {
+                    if (val === true || val === 1) return true;
+                    if (val === false || val === 0 || val === null || val === undefined) return false;
+                    const s = String(val).trim().toLowerCase();
+                    return s === '1' || s === 'true' || s === 'yes' || s === 'y' || s === 'pp';
+                }
+
+                function normalizeProfileRecord(rawRecord, streamIdFallback) {
+                    if (!rawRecord) return null;
+                    let rawPts = [];
+                    if (Array.isArray(rawRecord)) {
+                        rawPts = rawRecord;
+                    } else if (Array.isArray(rawRecord.points)) {
+                        rawPts = rawRecord.points;
+                    } else if (Array.isArray(rawRecord.segments)) {
+                        rawPts = rawRecord.segments;
+                    } else if (Array.isArray(rawRecord.profile)) {
+                        rawPts = rawRecord.profile;
+                    } else if (Array.isArray(rawRecord.data)) {
+                        rawPts = rawRecord.data;
+                    }
+
+                    const points = [];
+                    rawPts.forEach((pt, idx) => {
+                        let sgmtIndex = idx + 1;
+                        let elev = null;
+                        let relElev = 0;
+                        let transverse = false;
+                        let pp = false;
+
+                        if (Array.isArray(pt)) {
+                            sgmtIndex = Number.isFinite(Number(pt[0])) ? Number(pt[0]) : idx + 1;
+                            elev = Number.isFinite(Number(pt[1])) ? Number(pt[1]) : null;
+                            relElev = Number.isFinite(Number(pt[2])) ? Number(pt[2]) : 0;
+                            transverse = parseTransverseFlag(pt[3]);
+                            pp = parsePourPointFlag(pt[4]);
+                        } else if (pt && typeof pt === 'object') {
+                            const sgRaw = pt.SGMT_INDEX ?? pt.sgmt_index ?? pt.sgmtIndex ?? pt.SEGMENT_INDEX ?? pt.segment_index ?? pt.index;
+                            sgmtIndex = Number.isFinite(Number(sgRaw)) ? Number(sgRaw) : idx + 1;
+
+                            const elRaw = pt.ELEVATION ?? pt.elevation ?? pt.elev ?? pt.Z ?? pt.z;
+                            elev = (elRaw !== null && elRaw !== undefined && elRaw !== '' && Number.isFinite(Number(elRaw)))
+                                ? Number(elRaw)
+                                : null;
+
+                            const relRaw = pt['AE-ELEV_DEM'] ?? pt.AE_ELEV_DEM ?? pt.ae_elev_dem ?? pt.relElev ?? pt.rel_elev ?? pt.relative_elevation ?? 0;
+                            relElev = Number.isFinite(Number(relRaw)) ? Number(relRaw) : 0;
+
+                            const trRaw = pt.TRANSVERSE ?? pt.transverse ?? pt.is_transverse ?? pt.TD ?? pt.td;
+                            transverse = parseTransverseFlag(trRaw);
+
+                            const ppRaw = pt.PP ?? pt.pp ?? pt.POUR_POINT ?? pt.pour_point;
+                            pp = parsePourPointFlag(ppRaw);
+                        }
+
+                        if (elev !== null || Number.isFinite(relElev)) {
+                            points.push({
+                                sgmtIndex,
+                                elev,
+                                relElev,
+                                transverse,
+                                pp
+                            });
+                        }
+                    });
+
+                    points.sort((a, b) => a.sgmtIndex - b.sgmtIndex);
+
+                    return {
+                        streamIndexNo: rawRecord.STREAM_INDEX_NO || rawRecord.stream_index_no || streamIdFallback || '',
+                        riverName: rawRecord.RIVER_NAME || rawRecord.river_name || rawRecord.NAME || '',
+                        points
+                    };
+                }
+
+                function findProfileForFeature(feature, data) {
+                    if (!data) return null;
+                    const candidates = [
+                        feature.get('STREAM_INDEX_NO'),
+                        feature.get('stream_index_no'),
+                        feature.get('STREAM_ID'),
+                        feature.get('stream_id'),
+                        feature.get('MAIN_RIV'),
+                        feature.get('HYRIV_ID'),
+                        feature.get('id')
+                    ].filter(v => v !== undefined && v !== null && String(v).trim() !== '').map(String);
+
+                    let matched = null;
+                    let matchedKey = '';
+
+                    if (Array.isArray(data)) {
+                        for (const item of data) {
+                            const k = String(item.STREAM_INDEX_NO ?? item.stream_index_no ?? item.id ?? '');
+                            if (candidates.includes(k)) {
+                                matched = item;
+                                matchedKey = k;
+                                break;
+                            }
+                        }
+                    } else if (typeof data === 'object') {
+                        for (const cand of candidates) {
+                            if (Object.prototype.hasOwnProperty.call(data, cand)) {
+                                matched = data[cand];
+                                matchedKey = cand;
+                                break;
+                            }
+                        }
+                        if (!matched) {
+                            for (const [k, v] of Object.entries(data)) {
+                                const recId = v && typeof v === 'object' ? String(v.STREAM_INDEX_NO ?? v.stream_index_no ?? '') : '';
+                                if (candidates.includes(k) || (recId && candidates.includes(recId))) {
+                                    matched = v;
+                                    matchedKey = k;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (!matched) return null;
+                    const norm = normalizeProfileRecord(matched, matchedKey);
+                    if (!norm.riverName) {
+                        norm.riverName = feature.get('RIVER_NAME') || feature.get('NAME') || feature.get('MAIN_RIV_NAME') || '';
+                    }
+                    return norm;
+                }
+
+                // Profile Canvas Rendering (Per-Segment Bars Scaled to SGMT_INDEX)
+                const profileDrawer = document.getElementById('profile-drawer');
+                const profileTitle = document.getElementById('profile-title');
+                const profileSubtitle = document.getElementById('profile-subtitle');
+                const profileCanvas = document.getElementById('profile-canvas');
+                const profileTooltip = document.getElementById('profile-tooltip');
+                const closeProfileBtn = document.getElementById('close-profile-btn');
+
+                let activeProfileModel = null;
+                let lastHitGeometry = [];
+
+                closeProfileBtn.addEventListener('click', () => {
+                    profileDrawer.style.display = 'none';
+                    profileTooltip.style.display = 'none';
+                });
+
+                function drawLongitudinalProfile(model) {
+                    activeProfileModel = model;
+                    lastHitGeometry = [];
+
+                    const pts = (model && model.points) ? model.points : [];
+                    const titleText = model.riverName || model.streamIndexNo || 'Stream Profile';
+                    profileTitle.textContent = titleText;
+
+                    const transCount = pts.filter(p => p.transverse).length;
+                    const nonTransCount = pts.length - transCount;
+                    const idPart = model.streamIndexNo ? `STREAM_INDEX_NO: ${model.streamIndexNo}` : '';
+                    profileSubtitle.textContent = [idPart, `Transverse: ${transCount}`, `Non-Transverse: ${nonTransCount}`]
+                        .filter(Boolean)
+                        .join(' | ');
+
+                    const wrap = document.getElementById('profile-canvas-wrap');
+                    const cssW = Math.max(300, wrap.clientWidth);
+                    const cssH = Math.max(140, wrap.clientHeight);
+                    const dpr = window.devicePixelRatio || 1;
+                    profileCanvas.width = Math.round(cssW * dpr);
+                    profileCanvas.height = Math.round(cssH * dpr);
+
+                    const ctx = profileCanvas.getContext('2d');
+                    ctx.save();
+                    ctx.scale(dpr, dpr);
+                    ctx.clearRect(0, 0, cssW, cssH);
+
+                    if (!pts.length) {
+                        ctx.fillStyle = '#555';
+                        ctx.font = '12px Segoe UI, sans-serif';
+                        ctx.fillText('No longitudinal profile data available for this feature.', 50, cssH / 2);
+                        ctx.restore();
+                        return;
+                    }
+
+                    const padLeft = 56;
+                    const padRight = 54;
+                    const padTop = 12;
+                    const padBottom = 34;
+                    const plotW = Math.max(40, cssW - padLeft - padRight);
+                    const plotH = Math.max(40, cssH - padTop - padBottom);
+                    const plotBottom = padTop + plotH;
+
+                    // Horizontal axis range scaled by SGMT_INDEX
+                    let minSgmt = pts[0].sgmtIndex;
+                    let maxSgmt = pts[pts.length - 1].sgmtIndex;
+                    for (const p of pts) {
+                        if (p.sgmtIndex < minSgmt) minSgmt = p.sgmtIndex;
+                        if (p.sgmtIndex > maxSgmt) maxSgmt = p.sgmtIndex;
+                    }
+                    if (maxSgmt === minSgmt) maxSgmt = minSgmt + 1;
+
+                    // Left axis: River Elevation
+                    const elevVals = pts.map(p => p.elev).filter(v => v !== null && Number.isFinite(v));
+                    let minElev = elevVals.length ? Math.min(...elevVals) : 0;
+                    let maxElev = elevVals.length ? Math.max(...elevVals) : 100;
+                    if (maxElev === minElev) maxElev = minElev + 10;
+                    const elevPad = (maxElev - minElev) * 0.05;
+                    minElev -= elevPad;
+                    maxElev += elevPad;
+
+                    // Right axis: Relative Elevation (bars)
+                    const relVals = pts.map(p => p.relElev).filter(v => Number.isFinite(v));
+                    let minRel = relVals.length ? Math.min(0, ...relVals) : 0;
+                    let maxRel = relVals.length ? Math.max(...relVals) : 100;
+                    if (maxRel <= minRel) maxRel = minRel + 10;
+                    const relPad = (maxRel - minRel) * 0.06;
+                    maxRel += relPad;
+
+                    function xFromSgmt(sg) {
+                        return padLeft + ((sg - minSgmt) / (maxSgmt - minSgmt)) * plotW;
+                    }
+                    function yFromElev(el) {
+                        return padTop + (1 - (el - minElev) / (maxElev - minElev)) * plotH;
+                    }
+                    function yFromRel(rl) {
+                        return padTop + (1 - (rl - minRel) / (maxRel - minRel)) * plotH;
+                    }
+
+                    // Horizontal grid lines & Y-axis ticks
+                    ctx.strokeStyle = '#ececec';
+                    ctx.lineWidth = 1;
+                    const tickCount = 4;
+                    ctx.font = '10px Segoe UI, sans-serif';
+                    ctx.textBaseline = 'middle';
+
+                    for (let i = 0; i <= tickCount; i++) {
+                        const frac = i / tickCount;
+                        const y = padTop + frac * plotH;
+
+                        ctx.beginPath();
+                        ctx.moveTo(padLeft, y);
+                        ctx.lineTo(padLeft + plotW, y);
+                        ctx.stroke();
+
+                        const leftVal = Math.round(maxElev - frac * (maxElev - minElev));
+                        ctx.fillStyle = '#1f78b4';
+                        ctx.textAlign = 'right';
+                        ctx.fillText(leftVal + ' m', padLeft - 6, y);
+
+                        const rightVal = Math.round(maxRel - frac * (maxRel - minRel));
+                        ctx.fillStyle = '#555555';
+                        ctx.textAlign = 'left';
+                        ctx.fillText(rightVal + ' m', padLeft + plotW + 6, y);
+                    }
+
+                    // Baseline for bars (0 or minRel)
+                    const baseRel = Math.max(0, minRel);
+                    const baseY = yFromRel(baseRel);
+
+                    // Compute nominal segment step along SGMT_INDEX
+                    let medianStep = 1;
+                    if (pts.length > 1) {
+                        const steps = [];
+                        for (let i = 1; i < pts.length; i++) {
+                            const d = pts[i].sgmtIndex - pts[i - 1].sgmtIndex;
+                            if (d > 0) steps.push(d);
+                        }
+                        if (steps.length) {
+                            steps.sort((a, b) => a - b);
+                            medianStep = steps[Math.floor(steps.length / 2)];
+                        }
+                    }
+
+                    // Draw per-segment vertical bars scaled to SGMT_INDEX
+                    for (let i = 0; i < pts.length; i++) {
+                        const p = pts[i];
+                        const cx = xFromSgmt(p.sgmtIndex);
+
+                        const prevSg = i > 0 ? pts[i - 1].sgmtIndex : (p.sgmtIndex - medianStep);
+                        const nextSg = i < pts.length - 1 ? pts[i + 1].sgmtIndex : (p.sgmtIndex + medianStep);
+                        const spanLeft = xFromSgmt((prevSg + p.sgmtIndex) / 2);
+                        const spanRight = xFromSgmt((p.sgmtIndex + nextSg) / 2);
+                        let barW = Math.max(1, Math.abs(spanRight - spanLeft) * 0.92);
+                        if (p.transverse) {
+                            barW = Math.max(barW, 2.5);
+                        }
+                        const barX = cx - barW / 2;
+
+                        const topY = yFromRel(p.relElev);
+                        const rectY = Math.min(baseY, topY);
+                        const rectH = Math.max(1, Math.abs(baseY - topY));
+
+                        if (p.transverse) {
+                            ctx.fillStyle = 'rgba(229, 98, 94, 0.82)';
+                            ctx.strokeStyle = 'rgba(185, 52, 48, 0.9)';
+                        } else {
+                            ctx.fillStyle = 'rgba(165, 159, 154, 0.65)';
+                            ctx.strokeStyle = 'rgba(130, 125, 120, 0.55)';
+                        }
+                        ctx.lineWidth = barW >= 4 ? 0.6 : 0.3;
+                        ctx.fillRect(barX, rectY, barW, rectH);
+                        if (barW >= 2.2) {
+                            ctx.strokeRect(barX, rectY, barW, rectH);
+                        }
+
+                        const elevY = p.elev !== null ? yFromElev(p.elev) : topY;
+                        lastHitGeometry.push({
+                            point: p,
+                            cx,
+                            elevY,
+                            barX,
+                            rectY,
+                            barW,
+                            rectH
+                        });
+                    }
+
+                    // Pour Point (PP) vertical markers and red dots
+                    for (const item of lastHitGeometry) {
+                        if (item.point.pp) {
+                            ctx.save();
+                            ctx.strokeStyle = 'rgba(227, 26, 28, 0.45)';
+                            ctx.setLineDash([3, 3]);
+                            ctx.lineWidth = 1;
+                            ctx.beginPath();
+                            ctx.moveTo(item.cx, padTop);
+                            ctx.lineTo(item.cx, plotBottom);
+                            ctx.stroke();
+                            ctx.restore();
+
+                            ctx.beginPath();
+                            ctx.arc(item.cx, item.elevY, 4, 0, Math.PI * 2);
+                            ctx.fillStyle = '#e31a1c';
+                            ctx.fill();
+                            ctx.lineWidth = 1.2;
+                            ctx.strokeStyle = '#ffffff';
+                            ctx.stroke();
+                        }
+                    }
+
+                    // River Elevation Line (Left Axis)
+                    ctx.beginPath();
+                    let startedLine = false;
+                    for (const item of lastHitGeometry) {
+                        if (item.point.elev === null || !Number.isFinite(item.point.elev)) continue;
+                        if (!startedLine) {
+                            ctx.moveTo(item.cx, item.elevY);
+                            startedLine = true;
+                        } else {
+                            ctx.lineTo(item.cx, item.elevY);
+                        }
+                    }
+                    ctx.strokeStyle = '#1f78b4';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    // X-axis (SGMT_INDEX) labels
+                    ctx.fillStyle = '#333';
+                    ctx.font = '10px Segoe UI, sans-serif';
+                    ctx.textBaseline = 'top';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`SGMT_INDEX ${minSgmt}`, padLeft, plotBottom + 5);
+
+                    ctx.textAlign = 'right';
+                    ctx.fillText(`SGMT_INDEX ${maxSgmt}`, padLeft + plotW, plotBottom + 5);
+
+                    ctx.font = 'bold 11px Segoe UI, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('SGMT_INDEX', padLeft + plotW / 2, plotBottom + 18);
+
+                    ctx.restore();
+                }
+
+                profileCanvas.addEventListener('mousemove', function (evt) {
+                    if (!lastHitGeometry.length) return;
+                    const rect = profileCanvas.getBoundingClientRect();
+                    const mx = evt.clientX - rect.left;
+                    const my = evt.clientY - rect.top;
+
+                    let closest = null;
+                    let bestDist = Infinity;
+                    for (const item of lastHitGeometry) {
+                        const dx = Math.abs(mx - item.cx);
+                        if (dx < bestDist) {
+                            bestDist = dx;
+                            closest = item;
+                        }
+                    }
+
+                    if (closest && bestDist <= 24) {
+                        const p = closest.point;
+                        profileTooltip.style.display = 'block';
+                        profileTooltip.style.left = (evt.clientX + 12) + 'px';
+                        profileTooltip.style.top = (evt.clientY - 28) + 'px';
+                        profileTooltip.innerHTML =
+                            `<strong>SGMT_INDEX:</strong> ${p.sgmtIndex}<br>` +
+                            `<strong>Elevation:</strong> ${p.elev !== null ? p.elev.toFixed(1) + ' m' : 'N/A'}<br>` +
+                            `<strong>AE-ELEV_DEM:</strong> ${Number.isFinite(p.relElev) ? p.relElev.toFixed(1) + ' m' : 'N/A'}<br>` +
+                            `<strong>Transverse:</strong> ${p.transverse ? 'Yes' : 'No'}` +
+                            (p.pp ? '<br><strong>Pour Point (PP):</strong> Yes' : '');
+                    } else {
+                        profileTooltip.style.display = 'none';
+                    }
+                });
+
+                profileCanvas.addEventListener('mouseleave', () => {
+                    profileTooltip.style.display = 'none';
+                });
+
+                window.addEventListener('resize', () => {
+                    if (profileDrawer.style.display === 'block' && activeProfileModel) {
+                        drawLongitudinalProfile(activeProfileModel);
+                    }
+                });
+
+                // Popup & Deep Link Actions
+                let selectedFeature = null;
+                let selectedCoord = null;
+
+                function buildDeepLink(feature, coord) {
+                    const url = new URL(window.location.href);
+                    const idVal = feature && (feature.get('STREAM_INDEX_NO') || feature.get('MAIN_RIV') || feature.get('HYRIV_ID') || feature.get('NAME'));
+                    if (idVal) url.searchParams.set('stream', String(idVal));
+                    if (coord) {
+                        const lonLat = ol.proj.toLonLat(coord);
+                        url.searchParams.set('lon', lonLat[0].toFixed(4));
+                        url.searchParams.set('lat', lonLat[1].toFixed(4));
+                    }
+                    return url.toString();
+                }
+
+                document.getElementById('popup-deeplink-btn').addEventListener('click', () => {
+                    const link = buildDeepLink(selectedFeature, selectedCoord);
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(link).then(() => showToast('Deep link copied to clipboard.')).catch(() => showToast(link, 4000));
+                    } else {
+                        showToast(link, 4000);
+                    }
+                });
+
+                document.getElementById('popup-report-btn').addEventListener('click', () => {
+                    const name = selectedFeature ? (selectedFeature.get('NAME') || selectedFeature.get('STREAM_INDEX_NO') || 'Feature') : 'Feature';
+                    const id = selectedFeature ? (selectedFeature.get('STREAM_INDEX_NO') || '') : '';
+                    const subject = encodeURIComponent(`Feedback on ${name}${id ? ' (' + id + ')' : ''}`);
+                    window.open(`mailto:watergaps.feedback@example.org?subject=${subject}`, '_blank');
+                });
+
+                popupCloser.onclick = function () {
+                    popupOverlay.setPosition(undefined);
+                    popupCloser.blur();
+                    return false;
+                };
+
+                function renderInfoCard(feature, coord) {
+                    selectedFeature = feature;
+                    selectedCoord = coord;
+                    const props = feature.getProperties();
+                    const keys = Object.keys(props).filter(k => k !== 'geometry');
+                    let html = '';
+                    for (const k of keys) {
+                        const val = props[k];
+                        if (val !== null && val !== undefined && String(val) !== '') {
+                            html += `<div class="attr-row"><span class="attr-key">${k}:</span> ${val}</div>`;
+                        }
+                    }
+                    popupContent.innerHTML = html || '<div class="attr-row">No attributes available.</div>';
+                    popupOverlay.setPosition(coord);
+                }
+
+                // Map Click Handler
+                map.on('singleclick', async function (evt) {
+                    const hit = map.forEachFeatureAtPixel(evt.pixel, function (feat, lyr) {
+                        if (lyr === highlightLayer) return null;
+                        return feat;
+                    }, { hitTolerance: 6 });
+
+                    highlightSource.clear();
+                    if (!hit) {
+                        popupOverlay.setPosition(undefined);
+                        return;
+                    }
+
+                    highlightSource.addFeature(hit.clone());
+
+                    if (clickMode === 'info' || clickMode === 'both') {
+                        renderInfoCard(hit, evt.coordinate);
+                    } else {
+                        popupOverlay.setPosition(undefined);
+                    }
+
+                    if (clickMode === 'profile' || clickMode === 'both') {
+                        const pData = await ensureProfilesLoaded();
+                        const model = findProfileForFeature(hit, pData);
+                        if (model && model.points.length) {
+                            profileDrawer.style.display = 'block';
+                            drawLongitudinalProfile(model);
+                        } else if (clickMode === 'profile') {
+                            showToast('No longitudinal profile found for this feature.');
+                        }
+                    }
+                });
+
+                // Search Box Logic
+                const searchInput = document.getElementById('search-input');
+                const clearSearchBtn = document.getElementById('clear-search-btn');
+                const searchBtn = document.getElementById('search-btn');
+
+                searchInput.addEventListener('input', () => {
+                    clearSearchBtn.style.display = searchInput.value ? 'inline-block' : 'none';
+                });
+
+                clearSearchBtn.addEventListener('click', () => {
+                    searchInput.value = '';
+                    clearSearchBtn.style.display = 'none';
+                    highlightSource.clear();
+                });
+
+                function runSearch() {
+                    const q = searchInput.value.trim().toLowerCase();
+                    if (!q) return;
+
+                    const allStreamFeatures = [
+                        ...tdReachSource.getFeatures(),
+                        ...watershedExoSource.getFeatures(),
+                        ...watershedEndoSource.getFeatures()
+                    ];
+
+                    const match = allStreamFeatures.find(f => {
+                        const props = f.getProperties();
+                        return Object.keys(props).some(k => {
+                            if (k === 'geometry') return false;
+                            const v = props[k];
+                            return v !== null && v !== undefined && String(v).toLowerCase().includes(q);
+                        });
+                    });
+
+                    if (match) {
+                        highlightSource.clear();
+                        highlightSource.addFeature(match.clone());
+                        const ext = match.getGeometry().getExtent();
+                        map.getView().fit(ext, { padding: [60, 60, 120, 60], maxZoom: 10, duration: 400 });
+                        const center = ol.extent.getCenter(ext);
+                        renderInfoCard(match, center);
+                        return;
+                    }
+
+                    // Fallback to Nominatim geocoder
+                    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(searchInput.value.trim())}`)
+                        .then(r => r.json())
+                        .then(results => {
+                            if (results && results.length) {
+                                const lon = parseFloat(results[0].lon);
+                                const lat = parseFloat(results[0].lat);
+                                map.getView().animate({
+                                    center: ol.proj.fromLonLat([lon, lat]),
+                                    zoom: 8,
+                                    duration: 450
+                                });
+                            } else {
+                                showToast('No matching river or location found.');
+                            }
+                        })
+                        .catch(() => showToast('Search request failed.'));
+                }
+
+                searchBtn.addEventListener('click', runSearch);
+                searchInput.addEventListener('keydown', e => {
+                    if (e.key === 'Enter') runSearch();
+                });
+            })();
+        </script>
+    </body>
+</html>
