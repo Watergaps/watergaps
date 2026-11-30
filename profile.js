@@ -137,6 +137,7 @@
     <header>
       <span class="wgp-nav" title="Step through the river list ( [ and ] keys )"><button id="wgp-prev" title="Previous river in the list ( [ )">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list ( ] )">▶</button><button id="wgp-listbtn" title="Show the list of processed rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
+      <button id="wgp-share" title="Copy a link to this river with the current plug, lake and water level">🔗 Copy link</button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
     </header>
@@ -280,6 +281,9 @@
   var opt = { r: 0, th: 50, minRun: 3, rule: 'end', tolKm: 10,
              detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3 };
   var lake = { k: null, level: null, layer: null, grid: null, loading: null };
+  // A shared link's plug ({km, plug, lvl}) waiting for its profile to load, and the
+  // station (km) the chart cursor stays on until the mouse moves over the chart.
+  var restore = null, pinS = null;
   var NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
   function V(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
@@ -293,14 +297,22 @@
   }
   function nearestIdx(s) { var S = D.s_km, lo = 0, hi = S.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; } return (s - S[lo] < S[hi] - s) ? lo : hi; }
 
+  // Index into spill.i of the flood-test station nearest km s.
+  function nearestSpill(s) {
+    var best = 0, bd = Infinity;
+    D.spill.i.forEach(function (i, k) { var dd = Math.abs(D.s_km[i] - s); if (dd < bd) { bd = dd; best = k; } });
+    return best;
+  }
+
   function riverName(name, osm, main) { return name || osm || (main ? 'Tributary of the ' + main : 'Unnamed river'); }
 
   // ------------------------------------------------------------ open/close
   var seq = 0, currentId = null;  // latest request wins if clicks outrun the network
-  function open(id) {
+  function open(id, st) {
     var entry = manifest && manifest[id];
     if (!entry) return;
     var my = ++seq; currentId = id;
+    restore = st && st.km != null ? st : null; pinS = null;
     ensureMapLayer();
     if (typeof syncList === 'function') syncList();
     root.classList.add('open');
@@ -315,6 +327,12 @@
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       // Each river opens with the plug size its valley floor needs (see autoPlug).
       auto = autoPlug(d); opt.r = auto.idx;
+      var rs = restore; restore = null;
+      if (rs) {  // a shared link: its plug radius, and no automatic plug
+        var ri = d.spill.radii_m.indexOf(rs.plug);
+        if (ri >= 0) opt.r = ri;
+        lake.autoFor = d.id;
+      }
       document.getElementById('wgp-plug').value = opt.r; plugLabel();
       var m = d.meta || {}, osm = entry.osm_name;
       var name = riverName(m.RIVER_NAME, osm, m.MAIN_RIV_NAME);
@@ -325,7 +343,14 @@
       document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + d.dem + '. River line: the TD reach traced along the valley floor in that elevation data. ' +
         'Black dots: watergaps.com checkpoints (' + (d.pp.dem || 'SRTM') + ' elevations). ' +
         'Drag on any of the three charts to zoom, double-click to reset.';
-      drawMapRiver(); requestAnimationFrame(function () { drawAll(); fitMap(); });
+      drawMapRiver(); requestAnimationFrame(function () {
+        drawAll(); fitMap();
+        if (rs) {
+          var k = nearestSpill(rs.km);
+          pinS = D.s_km[D.spill.i[k]];
+          setPlug(k, rs.lvl);   // zooms the map to the lake once the terrain loads
+        }
+      });
     }).catch(function (e) {
       if (my !== seq) return;
       document.getElementById('wgp-sub').textContent = '';
@@ -334,7 +359,7 @@
     });
   }
   function close() {
-    seq++; currentId = null;
+    seq++; currentId = null; restore = pinS = null;
     root.classList.remove('open'); if (typeof syncList === 'function') syncList(); if (mapSrc) mapSrc.clear(); if (markSrc) markSrc.clear(); hoverDot = hoverXs = null; D = null;
     clearLake();
     var pop = document.getElementById('popup'); if (pop) pop.style.maxHeight = '';
@@ -429,6 +454,10 @@
     hov = { cross: el('line', { y1: M.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg),
             dot: el('circle', { r: 4, fill: V('--river'), stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }, svg) };
     interact(svg, M.t, base);
+    if (pinS != null) {  // after the rest of this redraw (drawAll redraws the cross-section)
+      var s0 = pinS;
+      requestAnimationFrame(function () { if (pinS === s0 && hov && D) hoverAt(X(s0)); });
+    }
   }
   function hoverAt(px) {
     var S = D.s_km, i = nearestIdx(sAt(px)), xx = X(S[i]), tip = document.getElementById('wgp-tip');
@@ -449,7 +478,7 @@
     var drag = null;
     var pxOf = function (ev) { return ev.clientX - svg.getBoundingClientRect().left; };
     hit.addEventListener('mousemove', function (ev) {
-      var px = pxOf(ev);
+      var px = pxOf(ev); pinS = null;
       if (hov) hoverAt(px);
       if (drag != null) { var a = Math.min(drag, px), b = Math.max(drag, px); sel.setAttribute('x', a); sel.setAttribute('width', b - a); sel.setAttribute('visibility', 'visible'); }
     });
@@ -1163,9 +1192,10 @@
   // ------------------------------------------------------------ deep links
   // ?td=<TD_INDEX_NO> centres the map on that TD's pour point, opens its popup,
   // and opens its profile when there is one. Works for every TD, profile or not.
-  function tdLink(id) {
+  function tdLink(id, st) {
     var q = new URLSearchParams(location.search);
     q.set('td', id);
+    ['km', 'plug', 'lvl'].forEach(function (k) { if (st && st[k] != null) q.set(k, st[k]); else q.delete(k); });
     return location.origin + location.pathname + '?' + q.toString().replace(/\+/g, '%20');
   }
 
@@ -1184,11 +1214,39 @@
     return hit;
   }
 
+  // A shared link's plug: &km=<plug station>&plug=<radius m>&lvl=<water level above the bed, m>.
+  function linkState() {
+    var q = new URLSearchParams(location.search), num = function (k) { var v = q.get(k); return v == null || v === '' || isNaN(+v) ? null : +v; };
+    return num('km') == null ? null : { km: num('km'), plug: num('plug'), lvl: num('lvl') };
+  }
+  // The open river's link, with the current plug and water level when there is one.
+  function shareLink() {
+    var st = null;
+    if (D && lake.k != null) st = { km: D.s_km[D.spill.i[lake.k]].toFixed(1), plug: +spillKey(), lvl: Math.round(lake.level) };
+    return tdLink(D.id, st);
+  }
+  document.getElementById('wgp-share').addEventListener('click', function () {
+    if (!D) return;
+    var btn = this, url = shareLink();
+    if (url !== location.href) history.replaceState(history.state, '', url);
+    var done = function () { btn.textContent = '✓ Link copied'; setTimeout(function () { btn.textContent = '🔗 Copy link'; }, 1800); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(url).then(done, function () { showShareInput(btn, url); });
+    } else showShareInput(btn, url);
+  });
+  function showShareInput(btn, url) {  // no clipboard access: show the link, selected, to copy by hand
+    var inp = document.getElementById('wgp-share-url');
+    if (!inp) { inp = document.createElement('input'); inp.id = 'wgp-share-url'; inp.readOnly = true; inp.style.cssText = 'width:320px;font-size:11px'; btn.insertAdjacentElement('afterend', inp); }
+    inp.value = url; inp.select();
+  }
+
   var tdParam = new URLSearchParams(location.search).get('td');
   if (tdParam) {
     // Profile first, then the info box once the layers are in: a shared link shows both.
     manifestReady.then(function () {
-      if (manifest[tdParam]) open(tdParam);
+      var st = linkState();
+      if (manifest[tdParam]) open(tdParam, st);
+      if (st && manifest[tdParam]) return;  // a shared lake: keep the map on the lake, no info box
       var tries = 0, timer = setInterval(function () {
       var f = findPourPoint(tdParam);
       if (f || ++tries > 120) clearInterval(timer);  // layers can take ~a minute on a slow link
@@ -1360,7 +1418,7 @@
   }
   window.addEventListener('popstate', function () {
     var id = new URLSearchParams(location.search).get('td');
-    if (id && manifest && manifest[id]) { hidePopup(); open(id); } else if (!id) close();
+    if (id && manifest && manifest[id]) { hidePopup(); open(id, linkState()); } else if (!id) close();
   });
   function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
