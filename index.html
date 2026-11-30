@@ -21,7 +21,6 @@
                 background-color: #f0f0f0;
             }
 
-            /* General Panel Style */
             .top-panel {
                 position: absolute;
                 top: 10px;
@@ -483,7 +482,6 @@
                 white-space: nowrap;
             }
 
-            /* Status toast */
             #status-toast {
                 display: none;
                 position: fixed;
@@ -498,7 +496,6 @@
                 z-index: 1400;
             }
 
-            /* Hide default OpenLayers attribution if overlapping or keep compact */
             .ol-attribution {
                 font-size: 10px !important;
                 background: rgba(255, 255, 255, 0.78) !important;
@@ -547,7 +544,7 @@
         <!-- Collapsible Layer & Legend Switcher -->
         <div id="custom-switcher-wrap">
             <button id="switcher-toggle-btn" type="button" title="Layers &amp; Legend">&raquo;&equiv;</button>
-            <div id="switcher-panel">
+            <div id="switcher-panel" class="open">
                 <div class="sw-section-title">Overlays</div>
 
                 <label class="sw-row">
@@ -869,28 +866,23 @@
                 document.getElementById('mode-profile').addEventListener('click', () => setClickMode('profile'));
                 document.getElementById('mode-both').addEventListener('click', () => setClickMode('both'));
 
-                // Load FlatGeobuf Layers from R2
+                // Load FlatGeobuf Layers from R2 (flatgeobuf-ol yields ol.Feature instances directly)
                 async function loadFgbLayer(filename, targetSource, label) {
                     const url = R2_BASE + encodeURIComponent(filename);
                     try {
                         const resp = await fetch(url);
                         if (!resp.ok) throw new Error('HTTP ' + resp.status);
                         const bytes = new Uint8Array(await resp.arrayBuffer());
-                        const format = new ol.format.GeoJSON();
-                        const features = [];
-                        for await (const item of flatgeobuf.deserialize(bytes)) {
-                            const gjFeature = {
-                                type: 'Feature',
-                                geometry: item.geometry,
-                                properties: item.properties || {}
-                            };
-                            const olFeat = format.readFeature(gjFeature, {
-                                dataProjection: 'EPSG:4326',
-                                featureProjection: map.getView().getProjection()
-                            });
-                            if (olFeat) features.push(olFeat);
+                        const mapProj = map.getView().getProjection();
+                        const batch = [];
+                        for await (const feat of flatgeobuf.deserialize(bytes)) {
+                            const geom = feat.getGeometry();
+                            if (geom) {
+                                geom.transform('EPSG:4326', mapProj);
+                            }
+                            batch.push(feat);
                         }
-                        targetSource.addFeatures(features);
+                        targetSource.addFeatures(batch);
                     } catch (err) {
                         console.warn('Failed loading ' + label + ' (' + filename + '):', err);
                     }
@@ -968,11 +960,20 @@
                         let pp = false;
 
                         if (Array.isArray(pt)) {
-                            sgmtIndex = Number.isFinite(Number(pt[0])) ? Number(pt[0]) : idx + 1;
+                            const sgTuple = pt.length >= 6 && Number.isFinite(Number(pt[5])) ? Number(pt[5]) : Number(pt[0]);
+                            sgmtIndex = Number.isFinite(sgTuple) ? sgTuple : idx + 1;
                             elev = Number.isFinite(Number(pt[1])) ? Number(pt[1]) : null;
                             relElev = Number.isFinite(Number(pt[2])) ? Number(pt[2]) : 0;
-                            transverse = parseTransverseFlag(pt[3]);
-                            pp = parsePourPointFlag(pt[4]);
+                            if (typeof pt[3] === 'string' && pt[3].toLowerCase() === 'pp') {
+                                pp = true;
+                                transverse = parseTransverseFlag(pt[4]);
+                            } else if (typeof pt[4] === 'string' && pt[4].toLowerCase() === 'pp') {
+                                transverse = parseTransverseFlag(pt[3]);
+                                pp = true;
+                            } else {
+                                transverse = parseTransverseFlag(pt[4]) || parseTransverseFlag(pt[3]);
+                                pp = parsePourPointFlag(pt[3]) && !parseTransverseFlag(pt[3]);
+                            }
                         } else if (pt && typeof pt === 'object') {
                             const sgRaw = pt.SGMT_INDEX ?? pt.sgmt_index ?? pt.sgmtIndex ?? pt.SEGMENT_INDEX ?? pt.segment_index ?? pt.index;
                             sgmtIndex = Number.isFinite(Number(sgRaw)) ? Number(sgRaw) : idx + 1;
@@ -1123,7 +1124,6 @@
                     const plotH = Math.max(40, cssH - padTop - padBottom);
                     const plotBottom = padTop + plotH;
 
-                    // Horizontal axis range scaled by SGMT_INDEX
                     let minSgmt = pts[0].sgmtIndex;
                     let maxSgmt = pts[pts.length - 1].sgmtIndex;
                     for (const p of pts) {
@@ -1132,7 +1132,6 @@
                     }
                     if (maxSgmt === minSgmt) maxSgmt = minSgmt + 1;
 
-                    // Left axis: River Elevation
                     const elevVals = pts.map(p => p.elev).filter(v => v !== null && Number.isFinite(v));
                     let minElev = elevVals.length ? Math.min(...elevVals) : 0;
                     let maxElev = elevVals.length ? Math.max(...elevVals) : 100;
@@ -1141,7 +1140,6 @@
                     minElev -= elevPad;
                     maxElev += elevPad;
 
-                    // Right axis: Relative Elevation (bars)
                     const relVals = pts.map(p => p.relElev).filter(v => Number.isFinite(v));
                     let minRel = relVals.length ? Math.min(0, ...relVals) : 0;
                     let maxRel = relVals.length ? Math.max(...relVals) : 100;
@@ -1159,7 +1157,6 @@
                         return padTop + (1 - (rl - minRel) / (maxRel - minRel)) * plotH;
                     }
 
-                    // Horizontal grid lines & Y-axis ticks
                     ctx.strokeStyle = '#ececec';
                     ctx.lineWidth = 1;
                     const tickCount = 4;
@@ -1186,11 +1183,9 @@
                         ctx.fillText(rightVal + ' m', padLeft + plotW + 6, y);
                     }
 
-                    // Baseline for bars (0 or minRel)
                     const baseRel = Math.max(0, minRel);
                     const baseY = yFromRel(baseRel);
 
-                    // Compute nominal segment step along SGMT_INDEX
                     let medianStep = 1;
                     if (pts.length > 1) {
                         const steps = [];
@@ -1204,7 +1199,6 @@
                         }
                     }
 
-                    // Draw per-segment vertical bars scaled to SGMT_INDEX
                     for (let i = 0; i < pts.length; i++) {
                         const p = pts[i];
                         const cx = xFromSgmt(p.sgmtIndex);
@@ -1248,7 +1242,6 @@
                         });
                     }
 
-                    // Pour Point (PP) vertical markers and red dots
                     for (const item of lastHitGeometry) {
                         if (item.point.pp) {
                             ctx.save();
@@ -1271,7 +1264,6 @@
                         }
                     }
 
-                    // River Elevation Line (Left Axis)
                     ctx.beginPath();
                     let startedLine = false;
                     for (const item of lastHitGeometry) {
@@ -1287,7 +1279,6 @@
                     ctx.lineWidth = 2;
                     ctx.stroke();
 
-                    // X-axis (SGMT_INDEX) labels
                     ctx.fillStyle = '#333';
                     ctx.font = '10px Segoe UI, sans-serif';
                     ctx.textBaseline = 'top';
@@ -1308,7 +1299,6 @@
                     if (!lastHitGeometry.length) return;
                     const rect = profileCanvas.getBoundingClientRect();
                     const mx = evt.clientX - rect.left;
-                    const my = evt.clientY - rect.top;
 
                     let closest = null;
                     let bestDist = Infinity;
@@ -1477,7 +1467,6 @@
                         return;
                     }
 
-                    // Fallback to Nominatim geocoder
                     fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(searchInput.value.trim())}`)
                         .then(r => r.json())
                         .then(results => {
