@@ -49,32 +49,43 @@ class BigParams:
 BP = BigParams()
 
 
-def top_outlets(spill: dict, radius_m: int, bp: BigParams = BP) -> list[int]:
-    """Indices (into spill["i"]) of the river's top basin outlets at this plug size,
-    ranked by spill x lake area: the same choice as the page's candidate table."""
+def _stretches(spill: dict, radius_m: int, bp: BigParams = BP) -> list[tuple[int, int, int]]:
+    """Runs of points that qualify as basin outlets at this plug size, as (first, last,
+    outlet) with outlet = the point with the largest lake, ranked by spill x lake area
+    at the outlet: the page's candidate table."""
     r = str(radius_m)
     sd, la, NO = spill["depth"][r], spill["lake_km2"][r], spill["no_escape"]
     ok = [d is not None and d != NO and a is not None and d >= bp.min_spill_m and a >= bp.min_lake_km2
           and a / max(d, 1) >= bp.min_ratio for d, a in zip(sd, la)]
-    outs, j = [], 0
+    runs, j = [], 0
     while j < len(ok):
         if ok[j]:
             a = j
             while j + 1 < len(ok) and ok[j + 1]:
                 j += 1
-            outs.append(max(range(a, j + 1), key=lambda q: la[q] or 0))
+            runs.append((a, j, max(range(a, j + 1), key=lambda q: la[q] or 0)))
         j += 1
-    outs.sort(key=lambda q: -(sd[q] or 0) * (la[q] or 0))
-    return outs[:bp.top_n]
+    runs.sort(key=lambda t: -(sd[t[2]] or 0) * (la[t[2]] or 0))
+    return runs
+
+
+def top_outlets(spill: dict, radius_m: int, bp: BigParams = BP) -> list[int]:
+    """Indices (into spill["i"]) of the river's top basin outlets at this plug size."""
+    return [t[2] for t in _stretches(spill, radius_m, bp)[:bp.top_n]]
 
 
 def needs_big(prof: dict, bp: BigParams = BP) -> list[int]:
-    """Top outlets (spill indices) whose lake reached the edge of the wider window."""
+    """Points whose lake reached the edge of the wider window, in the river's top
+    stretches (all of a stretch's points share one lake: growing only its best point
+    would just promote a neighbour with a stale value)."""
     s = prof["spill"]
     if s["win_m"] < SpillParams().wide_win_m:
         return []
     r = str(s.get("auto_plug_m", s["radii_m"][0]))
-    return [k for k in top_outlets(s, int(r), bp) if s["edge"][r][k]]
+    out = []
+    for a, b, _ in _stretches(s, int(r), bp)[:bp.top_n]:
+        out += [k for k in range(a, b + 1) if s["edge"][r][k]]
+    return out
 
 
 # ------------------------------------------------------------------ elevation
@@ -202,78 +213,135 @@ def _outlet(Z, sea, row, col, k_station, r_m, res, bed, hi0, bp: BigParams):
         return lab[su] == lab[sd] or bool((lk & sea).any())
 
     lo = max(float(Z[box(su)].min()), float(Z[box(sd)].min()))
-    hi = hi0 + 1
     if escapes(lo):
         return {"level": lo, "lake": None}
-    if not escapes(hi):           # no way out below the wider pass's level: search higher
+    capped = False
+    if hi0 is not None and math.isfinite(hi0):
+        # The wider pass found a way around at hi0 on its finer grid, so the true spill
+        # level is at most that: a bigger window can only find a lower way out farther
+        # away. If this coarser grid sees no way out by then (cells too big for the path
+        # around the plug), keep hi0.
+        hi = hi0
+        if not escapes(hi + bp.precision_m):
+            capped = True
+            lo = max(lo, hi - bp.precision_m)
+    else:                         # no way around within the wider window at all
         hi = float(Z.max()) + 1
         if not escapes(hi):
             hi = math.inf
-    if math.isfinite(hi):
+    if math.isfinite(hi) and not capped:
         while hi - lo > bp.precision_m:
             mid = (lo + hi) / 2
             lo, hi = (lo, mid) if escapes(mid) else (mid, hi)
-    else:
+    elif not math.isfinite(hi):
         lo = float(Z.max())
     _, lk = lake(lo)
     edge = bool(lk[0].any() or lk[-1].any() or lk[:, 0].any() or lk[:, -1].any())
     area = float(lk.sum()) * res * res / 1e6
     vol = float(np.clip(lo - Z[lk], 0, None).sum()) * res * res / 1e9
-    return {"level": hi, "held": lo, "area": area, "vol": vol, "edge": edge, "bed": bed}
+    return {"level": hi, "held": lo, "area": area, "vol": vol, "edge": edge, "bed": bed, "capped": capped}
 
 
-def big_lakes(prof: dict, slug: str, data: Path, store, log=print, bp: BigParams = BP):
-    """Grow the window for the outlets in needs_big(prof). Updates prof["spill"]
-    (outlets' depth, lake area and edge at the auto plug size, and spill["big"]) and
-    returns the PNG of the largest grid used, or None when there was nothing to do."""
-    todo = needs_big(prof, bp)
-    if not todo:
-        return None
+def _grow(prof, low, todo, r, bp):
+    """Grow the window until each outlet in ``todo`` is bounded (or the largest
+    window / the grid resolution stops it). Returns {k: result}."""
     s = prof["spill"]
-    r = int(s.get("auto_plug_m", s["radii_m"][0]))
-    low = LowRes(store, data, log)
-    res_by_k, last = {}, None
+    todo, res_by_k = list(todo), {}
     for half in bp.halves_m:
         Z, row, col, geo = _grid(prof, low, half, bp)
         sea = _sea(Z, geo["res_m"], bp)
-        last = (Z, geo, half)
         for k in list(todo):
-            i = s["i"][k]
-            bed = prof["bed"][i]
-            hi0 = bed + s["depth"][str(r)][k]
-            o = _outlet(Z, sea, row, col, i, r, geo["res_m"], bed, hi0, bp)
-            if o is None or o.get("area") is None:
+            o = _measure(prof, Z, sea, row, col, geo, k, r, bp)
+            if o is None:
                 # Not testable, or the water gets straight around the plug: on a coarse
                 # grid that means the plug is too small for the cells. A bigger window
                 # can't make a lake disappear, so keep the last window's result and stop.
-                if k in res_by_k:
-                    res_by_k[k]["res_limited"] = True
                 todo.remove(k)
                 continue
-            res_by_k[k] = {**o, "win_m": half, "res_m": geo["res_m"]}
-            if not o.get("edge"):
+            res_by_k[k] = {**o, "win_m": half}
+            if not o["edge"]:
                 todo.remove(k)
         if not todo:
             break
-    Z, geo, half = last
+    return res_by_k
+
+
+def _measure(prof, Z, sea, row, col, geo, k, r, bp):
+    s = prof["spill"]
+    i = s["i"][k]
+    bed = prof["bed"][i]
+    d = s["depth"][str(r)][k]
+    o = _outlet(Z, sea, row, col, i, r, geo["res_m"], bed, None if d == s["no_escape"] else bed + d, bp)
+    if o is None or o.get("area") is None:
+        return None
+    return {**o, "res_m": geo["res_m"]}
+
+
+def _apply(s, r, k, o):
+    """Store a bounded result where the page ranks outlets."""
+    depth = int(round(o["level"] - o["bed"])) if math.isfinite(o["level"]) else s["no_escape"]
+    if not o["edge"]:
+        s["depth"][str(r)][k] = depth
+        s["lake_km2"][str(r)][k] = round(o["area"], 2)
+        s["edge"][str(r)][k] = 0
+    return depth
+
+
+def big_lakes(prof: dict, slug: str, data: Path, store, log=print, bp: BigParams = BP, rounds: int = 3):
+    """Grow the window for the outlets in needs_big(prof). Updates prof["spill"]
+    (outlets' depth, lake area and edge at the auto plug size, and spill["big"]) and
+    returns the PNG of the grid used, or None when there was nothing to do.
+
+    New spill levels can change which outlets rank in the top three, so this repeats
+    (up to ``rounds``) for outlets that newly qualify. Finally every outlet is measured
+    again on one grid, the largest needed, so the numbers stored and the lake the page
+    draws on that grid agree."""
+    s = prof["spill"]
+    r = int(s.get("auto_plug_m", s["radii_m"][0]))
+    # Start from the finer pass's own values (kept in spill.big.fine), so running this
+    # again never caps against its own earlier output.
+    fine = (s.get("big") or {}).get("fine")
+    if fine and int(fine["r"]) == r:
+        for key in ("depth", "lake_km2", "edge"):
+            s[key][str(r)] = list(fine[key])
+    else:
+        fine = {"r": r, **{key: list(s[key][str(r)]) for key in ("depth", "lake_km2", "edge")}}
+    s.pop("big", None)
+    if not needs_big(prof, bp):
+        return None
+    low = LowRes(store, data, log)
+    found = {}
+    for _ in range(rounds):
+        todo = [k for k in needs_big(prof, bp) if k not in found]
+        if not todo:
+            break
+        got = _grow(prof, low, todo, r, bp)
+        for k in todo:
+            found[k] = got.get(k)
+            if got.get(k):
+                _apply(s, r, k, got[k])
+    results = {k: o for k, o in found.items() if o}
+    if not results:
+        return None
+    # One grid for all: the largest window any outlet needed.
+    half = max(o["win_m"] for o in results.values())
+    Z, row, col, geo = _grid(prof, low, half, bp)
+    sea = _sea(Z, geo["res_m"], bp)
     outlets = []
-    for k, o in sorted(res_by_k.items()):
-        if o.get("area") is None:
-            continue
-        status = "bounded" if not o["edge"] else "unbounded"
-        depth = int(round(o["level"] - o["bed"])) if math.isfinite(o["level"]) else s["no_escape"]
+    for k, o in sorted(results.items()):
+        o2 = _measure(prof, Z, sea, row, col, geo, k, r, bp)
+        if o2 is not None and (o2["edge"] <= o["edge"]):
+            o = {**o2, "win_m": half}
+        depth = _apply(s, r, k, o)
         outlets.append({"k": k, "r": r, "depth": depth, "lake_km2": round(o["area"], 1),
                         "vol_km3": round(o["vol"], 2), "win_m": o["win_m"], "res_m": o["res_m"],
-                        "status": status})
-        if status == "bounded":   # the page ranks outlets on these
-            s["depth"][str(r)][k] = depth
-            s["lake_km2"][str(r)][k] = round(o["area"], 2)
-            s["edge"][str(r)][k] = 0
+                        "status": "bounded" if not o["edge"] else "unbounded"})
     s["big"] = {
         "grid": {**geo, "epsg": s["grid"]["epsg"], "z_offset": SpillParams().z_offset,
                  "file": f"terrain/{slug}_big.png",
                  "dem": "Copernicus GLO-30 (surface model), resampled"},
         "outlets": outlets,
         "win_m": half,
+        "fine": fine,        # the finer pass's values at this plug size, before this pass
     }
     return terrain_png(Z)
