@@ -79,7 +79,7 @@
   #wgp .x:hover { color:#222; }
   #wgp .body { flex:1; display:flex; min-height:0; }
   #wgp .main { flex:3; display:flex; flex-direction:column; min-width:0; min-height:0; position:relative; }
-  #wgp .side { flex:1.1; display:flex; flex-direction:column; border-left:1px solid #eee; min-width:220px; min-height:0; }
+  #wgp .side { flex:1.1; display:flex; flex-direction:column; border-left:1px solid #eee; min-width:220px; min-height:0; overflow-y:auto; }
   #wgp svg { display:block; width:100%; font-size:10.5px; user-select:none; min-height:0; }
   #wgp svg text { fill:var(--t2); }
   #wgp .grid line { stroke:var(--grid); }
@@ -94,8 +94,9 @@
   #wgp .tools.wrap b { min-width:36px; }
   #wgp .tools select { font-size:11px; }
   #wgp .tools label { white-space:nowrap; }
-  #wgp #wgp-lake-info { flex:1 1 0; min-width:0; color:#333; height:38px; overflow:hidden;
-    display:flex; flex-wrap:wrap; align-content:center; gap:2px 4px; }
+  #wgp #wgp-lake-stats { padding-top:1px; }
+  #wgp #wgp-lake-info { flex:1 1 0; min-width:0; color:#333; height:18px; overflow:hidden;
+    display:flex; flex-wrap:wrap; align-content:flex-start; align-items:center; gap:2px 4px; }
   #wgp .wgp-chip { white-space:nowrap; padding:1px 7px; border-radius:9px; background:#f1f3f5; line-height:15px; }
   #wgp .wgp-chip b { min-width:0; display:inline; }
   #wgp .wgp-chip.ok { background:#e6f4ea; color:#1e6b40; }
@@ -121,6 +122,11 @@
   #wgp-review { padding:6px 10px 6px; border-bottom:1px solid #eee; font-size:11px; color:#333; background:#fbfcfd; }
   #wgp-review .rv-top, #wgp-review .rv-row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:4px; }
   #wgp-review .rv-top { margin-top:0; }
+  #wgp-review .rv-row:empty { display:none; }
+  #wgp-review button.ghost { border-color:transparent; background:none; color:#257de0; padding:2px 4px; }
+  #wgp-review .kbdhelp { color:#666; cursor:help; border-bottom:1px dotted #999; }
+  #wgp-review #wgp-rv-save { display:inline-flex; gap:4px; align-items:center; }
+  #wgp-review #wgp-rv-save button { padding:1px 6px; }
   #wgp-review .k { color:#666; }
   #wgp-review .sp { flex:1; }
   #wgp-review button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 7px; font-size:11px; cursor:pointer; }
@@ -219,10 +225,11 @@
             <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
           <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
-          <button id="wgp-closeup" title="Zoom in on this lake (Z). Press again, or move to another plug, to go back to the view of all this river's lakes">🔍 Close-up<kbd>Z</kbd></button>
+          <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates. Press again to go back to the view of all this river's lakes">🔍 Close-up<kbd>Z</kbd></button>
           <button id="wgp-lake-pick" title="Record the plugged point as this TD's pour point" style="border-color:#2e8b57;color:#1e6b40;font-weight:600;white-space:nowrap">Pick plugged point</button>
-          <span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span>
         </div>
+        <!-- The lake's stats on their own line, so they never move the controls above. -->
+        <div class="tools" id="wgp-lake-stats"><span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span></div>
         <svg id="wgp-prof" style="flex:1"></svg>
         <div id="wgp-strips" style="display:contents">
           <div class="cap">Spill depth: how high water would rise behind a plug at that point before it found a way around (top of the scale = more than shown; ∞ = not within 30 km)</div>
@@ -234,27 +241,28 @@
       </div>
       <div class="side">
         <div id="wgp-review">
-          <div class="rv-top"><b>Your review</b><span id="wgp-rv-state" class="rv-st"></span><span class="sp"></span><span id="wgp-rv-prog" class="k"></span></div>
+          <div class="rv-top"><b>Your review</b><span id="wgp-rv-state" class="rv-st"></span><span id="wgp-rv-prog" class="k"></span>
+            <span class="sp"></span><span id="wgp-rv-save"></span></div>
           <div class="rv-row">
-            <button class="rv" data-rv="published" title="The published pour point is right">✓ Published is right</button>
-            <button class="rv" data-rv="prediction" title="Record the predicted pour point as this river's pour point">◆ Use prediction</button>
-            <button class="rv" data-rv="plugged" title="Record the plugged point (click the chart to plug the river) as this river's pour point">Use plugged point</button>
+            <button class="rv" data-rv="published" title="The published pour point is right (key 1 records it and goes to the next river)"></button>
+            <button class="rv" data-rv="prediction" title="Record the predicted pour point as this river's pour point"></button>
+            <button class="rv" data-rv="plugged"></button>
           </div>
           <div class="rv-row">
-            <button id="wgp-rv-back" title="The river you reviewed before this one (key P)" disabled>◀ Previous<kbd>P</kbd></button>
-            <button id="wgp-rv-fwd" title="Forward: the river you reviewed after this one, or the next unreviewed river (key N)">Next ▶<kbd>N</kbd></button>
-            <span class="sp"></span>
+            <button id="wgp-rv-back" title="The river you reviewed before this one (key P)" disabled>◀<kbd>P</kbd></button>
+            <button id="wgp-rv-fwd" title="Forward: the river you reviewed after this one, or the next unreviewed river (key N)">▶<kbd>N</kbd></button>
             <button id="wgp-rv-done" class="rv" title="Done with this river: go to the next unreviewed one (Enter). With nothing picked yet, picks the highlighted candidate first.">Done → next<kbd>⏎</kbd></button>
+            <span class="sp"></span>
+            <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
+            <span class="kbdhelp" title="Keys: ↓ ↑ step through the candidates (published first, then outlets by rank) · Space pick · Enter done → next river · 1 published is right → next · N / P next / previous · Z close-up on/off · [ ] step through the list">⌨ keys</span>
           </div>
-          <div class="rv-row k" style="font-size:10.5px">Keys: <b>↓ ↑</b> candidates (published first, then outlets by rank) · <b>Space</b> pick · <b>Enter</b> done → next · <b>1</b> published is right → next · <b>N</b> / <b>P</b> next / previous · <b>Z</b> close-up of the lake</div>
-          <div class="rv-row"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
+          <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
-          <div class="rv-row" id="wgp-rv-save"></div>
           <input type="file" id="wgp-rv-file" accept=".json,application/json" style="display:none">
         </div>
         <div id="wgp-outlets" class="hide"></div>
         <div class="cap" id="wgp-xs-title" style="padding-top:6px">Cross-section</div>
-        <svg id="wgp-xs" style="flex:1"></svg>
+        <svg id="wgp-xs" style="flex:1 0 130px;min-height:130px"></svg>
         <div class="cap" id="wgp-foot" style="padding-bottom:6px"></div>
       </div>
     </div>`;
@@ -486,8 +494,9 @@
   }
   // One map view per river, so lakes can be compared at the same scale: on opening,
   // the map fits every candidate's lake (at its spill level) plus the river, once.
-  // Z (or the Close-up button) zooms to the current lake; Z again, or another plug,
-  // goes back to the view from before the close-up.
+  // Z (or the Close-up button) zooms to the current lake, and keeps zooming to each
+  // lake while you step through the candidates; Z again goes back to the view from
+  // before the close-up. A new river starts in the shared view.
   var mapMode = 'shared', savedView = null;
   function gridBoxExtent(G, bx) {
     var g = G.g;
@@ -873,18 +882,21 @@
     drawSpillTrack(Q, cap);
     drawLakeTrack(Q);
     hoverLayer(svg, base);
-    // First draw of this TD: a reviewed river opens on your latest pick (its candidate,
-    // or the plug where you picked); an unreviewed one on the first candidate, the
-    // published pour point. The map zooms to that lake once the terrain loads (open()
-    // skips the river view then, so the map moves once).
+    // First draw of this TD: a reviewed river opens on its highest-ranked pick (a picked
+    // outlet, best rank first; else a plugged point picked by hand; else the published
+    // pour point); an unreviewed one on the first candidate, the published pour point.
+    // The map fits all the river's lakes once (fitShared, from open()).
     if (lake.autoFor !== D.id) {
       lake.autoFor = D.id;
-      var mine = myPicks().slice().sort(function (a, b) { return a.picked_at < b.picked_at ? 1 : -1; }), last = mine[0];
-      if (!last || last.source === 'published pour point') showCand(0);
-      else {
-        var ci = cand.list.findIndex(function (c) { return c.kind === 'outlet' && Math.abs(c.s - last.s_km) < 0.6; });
-        if (ci >= 0) showCand(ci); else { cand.i = -1; setPlug(spillNearest(last.s_km), null); }
-      }
+      var mine = myPicks(), best = -1, other = null;
+      mine.forEach(function (pk) {
+        if (pk.source === 'published pour point') return;
+        var ci = cand.list.findIndex(function (c) { return c.kind === 'outlet' && Math.abs(c.s - pk.s_km) < 0.6; });
+        if (ci >= 0) { if (best < 0 || ci < best) best = ci; } else if (!other) other = pk;
+      });
+      if (best >= 0) showCand(best);
+      else if (other) { cand.i = -1; setPlug(spillNearest(other.s_km), null); }
+      else showCand(0);
     }
   }
 
@@ -996,11 +1008,14 @@
       var hl = curC && curC.kind === 'outlet' && curC.rank === r + 1;
       return '<tr class="' + (near(o.s) ? 'picked' : '') + (hl ? ' hl' : '') + '"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
         '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
-        '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict">◆ predicted <span class="wgp-i">ⓘ</span></span>' : '') + '</td>' +
+        '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict">◆ predicted <span class="wgp-i">ⓘ</span></span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
         '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
         (near(o.s) ? 'Picked: click to remove' : 'Add to your picks (you can pick several)') + '">' + (near(o.s) ? '✓ Picked' : 'Pick') + '</button></td></tr>';
     }).join('');
-    box.innerHTML = '<b>Candidate pour points</b> <span class="k">top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area</span>' +
+    var weak = all.length && all[0].weak;
+    box.innerHTML = '<b>Candidate pour points</b> <span class="k">' + (weak
+        ? 'no basin outlets with these settings; the best ' + top.length + ' points by spill × lake area (weak)'
+        : 'top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area') + '</span>' +
       (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
                   : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
       '';
@@ -1032,15 +1047,24 @@
   // the outlets in ranked order), each plugged with its lake shown; Space picks.
   var cand = { list: [], i: -1, id: null };
   function rankedOutlets(Q) {
-    var key = spillKey(), sd = D.spill.depth[key];
-    return Q.preds.concat(Q.others || []).map(function (o) {
+    var key = spillKey(), sd = D.spill.depth[key], la = (D.spill.lake_km2 || {})[key] || [], NO = D.spill.no_escape;
+    var out = Q.preds.concat(Q.others || []).map(function (o) {
       var v = sd[o.k]; return { k: o.k, s: o.s, spill: v, area: o.area, vol: (v || 0) * (o.area || 0), predicted: Q.preds.indexOf(o) >= 0 };
     }).sort(function (a, b) { return b.vol - a.vol; });
+    if (out.length || opt.detect !== 'basin') return out;
+    // No point meets the basin-outlet rule: offer the best points anyway (local peaks
+    // of spill x lake area), marked weak, so there is still something to step through.
+    var score = sd.map(function (v, j) { return v == null || v === NO || la[j] == null ? 0 : v * la[j]; });
+    var peaks = [];
+    score.forEach(function (v, j) { if (v > 0 && v >= (score[j - 1] || 0) && v > (score[j + 1] || 0)) peaks.push(j); });
+    return peaks.sort(function (a, b) { return score[b] - score[a]; }).slice(0, 5).map(function (j) {
+      return { k: j, s: D.s_km[D.spill.i[j]], spill: sd[j], area: la[j], vol: score[j], predicted: false, weak: true };
+    });
   }
   function buildCands(Q) {
     var cur = cand.id === D.id ? cand.list[cand.i] : null;
     cand.list = [{ kind: 'published', k: spillNearest(D.pp.s_km), s: D.pp.s_km }].concat(
-      rankedOutlets(Q).map(function (o, r) { return { kind: 'outlet', k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; }));
+      rankedOutlets(Q).map(function (o, r) { return { kind: 'outlet', k: o.k, s: o.s, rank: r + 1, predicted: o.predicted, weak: !!o.weak }; }));
     // keep the highlighted candidate across redraws (its rank can change with the settings)
     cand.i = cur ? cand.list.findIndex(function (c) { return c.kind === cur.kind && c.k === cur.k; }) : (cand.id === D.id ? cand.i : -1);
     cand.id = D.id;
@@ -1052,7 +1076,7 @@
   }
   function candPick(c) {
     return c.kind === 'published' ? makePick('published pour point', null)
-      : makePick('outlet #' + c.rank + (c.predicted ? ' (predicted)' : ''), c.k);
+      : makePick((c.weak ? 'weak point #' : 'outlet #') + c.rank + (c.predicted ? ' (predicted)' : ''), c.k);
   }
   function riverTitle() { return document.getElementById('wgp-title').textContent.replace(' — elevation profile', ''); }
   function unpickAt(id, at) {
@@ -1092,11 +1116,14 @@
     // Each button says where it puts the pick. The river opens plugged at the prediction,
     // so "plugged point" only differs once the chart is clicked somewhere else.
     var kmOf = function (k) { return 'km ' + D.s_km[D.spill.i[k]].toFixed(1); };
-    var samePlug = lake.k != null && lake.k === pk;
+    // "Plugged point" is for a plug placed by hand: on a candidate, that candidate's
+    // own pick (Space, or its button / Pick) records the same place.
+    var onC = lake.k != null ? cand.list[cand.i] : null, onPub = !!onC && onC.kind === 'published';
+    var samePlug = lake.k != null && (lake.k === pk || !!onC);
     var lbl = {
-      published: '✓ Published is right <span class="k">(km ' + D.pp.s_km.toFixed(1) + ')</span>',
-      prediction: '◆ Use prediction' + (pk != null ? ' <span class="k">(' + kmOf(pk) + ')</span>' : ''),
-      plugged: 'Use plugged point' + (lake.k != null && !samePlug ? ' <span class="k">(' + kmOf(lake.k) + ')</span>' : ''),
+      published: '✓ Published <span class="k">' + D.pp.s_km.toFixed(1) + '</span>',
+      prediction: '◆ Prediction' + (pk != null ? ' <span class="k">' + kmOf(pk).replace('km ', '') + '</span>' : ''),
+      plugged: 'Plugged' + (lake.k != null && !samePlug ? ' <span class="k">' + kmOf(lake.k).replace('km ', '') + '</span>' : ''),
     };
     var curC = cand.list[cand.i];
     document.querySelectorAll('#wgp-review [data-rv]').forEach(function (b) {
@@ -1106,24 +1133,28 @@
       b.classList.toggle('on', !!on[v] && !(v === 'plugged' && samePlug));
       b.disabled = (v === 'prediction' && pk == null) || (v === 'plugged' && (lake.k == null || samePlug));
       if (v === 'plugged') b.title = lake.k == null ? 'Click the chart to plug the river, then record that point'
-        : samePlug ? 'The plug is on the prediction. Click the chart to plug the river somewhere else, then record that point'
+        : samePlug ? 'The plug is on ' + (onPub ? 'the published pour point' : onC ? 'candidate #' + onC.rank + ' (Space picks it)' : 'the prediction') + '. Click the chart to plug the river somewhere else, then record that point'
         : 'Record the plugged point as this river\'s pour point';
     });
     var se = document.getElementById('wgp-rv-state'); se.textContent = REVIEW_LABEL[st]; se.className = 'rv-st ' + st;
     var note = document.getElementById('wgp-rv-note');
-    if (note.dataset.td !== D.id) { note.value = getNotes()[D.id] || ''; note.dataset.td = D.id; }
+    if (note.dataset.td !== D.id) {
+      note.value = getNotes()[D.id] || ''; note.dataset.td = D.id;
+      document.getElementById('wgp-rv-note-row').style.display = note.value ? '' : 'none';
+    }
+    document.getElementById('wgp-rv-note-btn').textContent = note.value ? '✎ note ✓' : '✎ note';
     document.getElementById('wgp-rv-picks').innerHTML = picks.length
       ? '<span>Picks:</span> ' + picks.map(function (p, n) {
           var s0 = p.source === 'published pour point' ? D.pp.s_km : p.s_km;
           return '<span class="chip"><b>km ' + s0.toFixed(1) + '</b> <span class="k">' + esc(p.source) + '</span> <button data-act="unpick" data-n="' + n + '" title="Remove this pick">✕</button></span>';
         }).join(' ') + (picks.length > 1 ? ' <button data-act="clear">Clear all</button>' : '')
-      : '<span class="k">No picks for this river. Decide above, or pick candidates in the table below.</span>';
+      : '';
     var u = unsaved(), stale = u.n && (u.n >= 10 || Date.now() - (u.since || 0) > 864e5);
     document.getElementById('wgp-rv-save').innerHTML =
-      '<button data-act="download" title="Save every pick and note made in this browser as a JSON file">Download picks (' + countPicks() + ')</button>' +
-      '<span class="unsaved' + (stale ? ' stale' : '') + '" title="Picks and notes are kept only in this browser until you download them">' +
-      (u.n ? (stale ? '⚠ ' : '') + u.n + ' change' + (u.n > 1 ? 's' : '') + ' not downloaded' : 'all downloaded') + '</span>' +
-      '<span class="sp"></span><button data-act="load" title="Load a downloaded picks file (adds its picks and notes to this browser)">Load picks file…</button>';
+      '<button data-act="download" title="Download every pick and note made in this browser as a JSON file (' + countPicks() + ' picks)">⬇ ' + countPicks() + '</button>' +
+      '<span class="unsaved' + (stale ? ' stale' : '') + '" title="Picks and notes are saved in this browser; ' +
+      (u.n ? u.n + ' change' + (u.n > 1 ? 's' : '') + ' not downloaded yet' : 'everything is downloaded') + '">' + (u.n ? (stale ? '⚠ ' : '') + u.n : '✓') + '</span>' +
+      '<button data-act="load" class="ghost" title="Load a downloaded picks file (adds its picks and notes to this browser)">⋯</button>';
     renderProgress();
   }
   // "312 of 2,464 reviewed" over the river list as filtered by search and region.
@@ -1131,8 +1162,10 @@
     loadRivers().then(function () {
       var L = listed(Object.assign({}, RL.st, { status: '' })), picks = getPicks();
       var n = L.filter(function (r) { return reviewOf(picks[r.id]) !== 'todo'; }).length;
-      document.getElementById('wgp-rv-prog').textContent = n.toLocaleString() + ' of ' + L.length.toLocaleString() + ' reviewed' +
-        (RL.st.region ? ' · ' + RL.st.region : '') + (RL.st.q.trim() ? ' · “' + RL.st.q.trim() + '”' : '');
+      var pe = document.getElementById('wgp-rv-prog');
+      pe.textContent = n.toLocaleString() + '/' + L.length.toLocaleString();
+      pe.title = n.toLocaleString() + ' of ' + L.length.toLocaleString() + ' rivers reviewed' +
+        (RL.st.region ? ' in ' + RL.st.region : '') + (RL.st.q.trim() ? ' matching “' + RL.st.q.trim() + '”' : '');
     });
   }
   // The next river in the list (as filtered and sorted) that isn't reviewed.
@@ -1151,8 +1184,9 @@
   function decide(kind) {
     if (!D) return;
     var pk = predictedK();
-    if (kind === 'plugged' && lake.k != null && lake.k === pk) {
-      toast('The plug is on the prediction. Use “Use prediction”, or click the chart to plug the river somewhere else.');
+    var onC = cand.list[cand.i];
+    if (kind === 'plugged' && lake.k != null && (lake.k === pk || onC)) {
+      if (onC) togglePick(candPick(onC)); else toast('The plug is on the prediction. Use “Use prediction”, or click the chart to plug the river somewhere else.');
       return;
     }
     var pick = kind === 'published' ? makePick('published pour point', null)
@@ -1203,6 +1237,11 @@
   (function () {
     var box = document.getElementById('wgp-review');
     document.getElementById('wgp-rv-done').addEventListener('click', doneRiver);
+    document.getElementById('wgp-rv-note-btn').addEventListener('click', function () {
+      var row = document.getElementById('wgp-rv-note-row'), open = row.style.display === 'none';
+      row.style.display = open ? '' : 'none';
+      if (open) document.getElementById('wgp-rv-note').focus();
+    });
     box.addEventListener('click', function (ev) {
       var b = ev.target.closest('button'); if (!b || !D) return;
       if (b.dataset.rv) return decide(b.dataset.rv);
@@ -1359,8 +1398,7 @@
   }
   function setPlug(k, levelAbove, noFit) {
     if (!D || !D.spill || k == null) return;
-    if (lake.k !== k) closeUp(false);
-    lake.k = k;
+    lake.k = k;   // in a close-up, the next lake gets its own close-up (renderLake)
     if (cand.id === D.id && !(cand.list[cand.i] && cand.list[cand.i].k === k))
       cand.i = cand.list.findIndex(function (c) { return c.k === k; });
     var sd = D.spill.depth[spillKey()][k];
