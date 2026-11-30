@@ -50,13 +50,16 @@ def parse_bbox(s):
 
 
 # ---------------------------------------------------------------- stages
-def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
-    """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus)."""
+def stage_lines(data: Path, out: Path, bbox, dem_mode: str, continents=None):
+    """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus).
+    ``continents``: keep only TDs whose CONTINENT is in this set."""
     from .dem import stores
     from .lines import bounds_with_buffer, build_lines, write_line
     from .profile import tiles_buffer_m as corridor_m
     st = stores(data, log=log)
     recs = build_lines(data, bbox, log=log)
+    if continents:
+        recs = [r for r in recs if (r.get("meta") or {}).get("CONTINENT") in continents]
     for r in recs:
         if r["status"] == "ok":
             b = bounds_with_buffer(r["coords"], corridor_m())
@@ -282,7 +285,7 @@ def cmd_plan(a):
     from .dem import stores
     from .fetch import fetch_layers
     fetch_layers(a.data, log=log)
-    recs = stage_lines(a.data, a.out, a.bbox, a.dem)
+    recs = stage_lines(a.data, a.out, a.bbox, a.dem, a.continent)
     st = stores(a.data, log=log)
     n_ok = sum(r["status"] == "ok" for r in recs)
     print(f"TDs selected: {len(recs)} ({n_ok} usable, {len(recs) - n_ok} skipped)")
@@ -303,12 +306,14 @@ def cmd_run(a):
     from .dem import stores
     from .fetch import fetch_layers
     keep_awake()
+    from .net import throttle
+    throttle.set_mbps(a.max_mbps)
     t0 = time.time()
     log(f"data: {a.data}   out: {a.out}")
     log("1/4 layers")
     fetch_layers(a.data, refresh=a.refresh, log=log)
     log("2/4 river lines")
-    recs = stage_lines(a.data, a.out, a.bbox, a.dem)
+    recs = stage_lines(a.data, a.out, a.bbox, a.dem, a.continent)
     log(f"  {sum(r['status'] == 'ok' for r in recs)} of {len(recs)} TDs usable (DEM: {a.dem})")
     log("3/4 DEM tiles")
     st = stores(a.data, log=log)
@@ -373,11 +378,15 @@ def main(argv=None):
     for name in ("plan", "run"):
         s = sub.add_parser(name)
         s.add_argument("--bbox", type=parse_bbox, help="W,S,E,N in degrees; default: whole world")
+        s.add_argument("--continent", type=lambda v: set(v.split(",")),
+                       help="only these CONTINENT codes, comma-separated: AF,AS,AU-WPAC,EU,NA,SA")
         s.add_argument("--dem", choices=["auto", "cop30", "3dep"], default="auto",
                        help="auto = USGS 3DEP 10 m where it covers the TD, else Copernicus 30 m")
         if name == "run":
             s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
             s.add_argument("--dl-workers", type=int, default=3)
+            s.add_argument("--max-mbps", type=float, default=0,
+                           help="cap total download speed in megabits/s (0: no cap)")
             s.add_argument("--refresh", action="store_true", help="re-download the published layers")
             s.add_argument("--force", action="store_true", help="recompute every profile")
             s.add_argument("--no-names", action="store_true", help="skip OpenStreetMap name lookups")
