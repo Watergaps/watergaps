@@ -622,7 +622,6 @@
                 layers: [openTopoLayer, esriTopoLayer, osmLayer]
             });
 
-            // Helper: determine whether a TD reach feature is visual-verification-only
             function isVisualVerificationOnlyReach(feature) {
                 const methodVal = String(
                     feature.get('ID_METHOD') ??
@@ -649,27 +648,25 @@
                 return false;
             }
 
-            // Overlay Vector Sources & Layers (explicit styles for LineString, MultiLineString, and Polygon/Point geometries)
+            // Overlay Vector Sources & Layers
             const endorheicSource = new ol.source.Vector();
-            const endorheicStyle = new ol.style.Style({
-                stroke: new ol.style.Stroke({ color: '#2b8cbe', width: 2.2 })
-            });
             const endorheicLayer = new ol.layer.Vector({
                 title: '<span class="legend-icon legend-line" style="height: 3px; background: #2b8cbe;"></span>TD watershed endorheic',
                 visible: true,
                 source: endorheicSource,
-                style: endorheicStyle
+                style: new ol.style.Style({
+                    stroke: new ol.style.Stroke({ color: '#2b8cbe', width: 2.2 })
+                })
             });
 
             const exorheicSource = new ol.source.Vector();
-            const exorheicStyle = new ol.style.Style({
-                stroke: new ol.style.Stroke({ color: '#00a8c6', width: 2.2 })
-            });
             const exorheicLayer = new ol.layer.Vector({
                 title: '<span class="legend-icon legend-line" style="height: 3px; background: #00a8c6;"></span>TD watershed exorheic',
                 visible: true,
                 source: exorheicSource,
-                style: exorheicStyle
+                style: new ol.style.Style({
+                    stroke: new ol.style.Stroke({ color: '#00a8c6', width: 2.2 })
+                })
             });
 
             const reachSource = new ol.source.Vector();
@@ -738,6 +735,22 @@
                 })
             });
 
+            // White dot marker for searched location
+            const searchMarkerSource = new ol.source.Vector();
+            const searchMarkerLayer = new ol.layer.Vector({
+                title: 'Searched Location',
+                displayInLayerSwitcher: false,
+                zIndex: 998,
+                source: searchMarkerSource,
+                style: new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 6.5,
+                        fill: new ol.style.Fill({ color: '#ffffff' }),
+                        stroke: new ol.style.Stroke({ color: '#111111', width: 2.2 })
+                    })
+                })
+            });
+
             // Synchronized cursor marker along the active stream feature
             const profileCursorSource = new ol.source.Vector();
             const profileCursorLayer = new ol.layer.Vector({
@@ -769,6 +782,7 @@
 
             map.addLayer(baseMapsGroup);
             map.addLayer(overlaysGroup);
+            map.addLayer(searchMarkerLayer);
             map.addLayer(profileCursorLayer);
 
             const layerSwitcher = new ol.control.LayerSwitcher({
@@ -843,7 +857,6 @@
                 profilesData = await resp.json();
             }
 
-            // Extract ordered coordinates along LineString / MultiLineString in map projection
             function extractStreamCoordinates(feature) {
                 const geom = feature ? feature.getGeometry() : null;
                 if (!geom) return [];
@@ -859,7 +872,6 @@
                 return coords;
             }
 
-            // Interpolate coordinate at normalized progress t in [0, 1] along stream coordinates
             function interpolateCoordinateAlongStream(coords, t) {
                 if (!coords || coords.length === 0) return null;
                 if (coords.length === 1 || t <= 0) return coords[0].slice(0, 2);
@@ -905,7 +917,6 @@
                 }
             }
 
-            // Normalize profile records into uniform objects
             function normalizeProfilePoints(rawList) {
                 if (!Array.isArray(rawList)) return [];
                 return rawList.map((item, idx) => {
@@ -967,7 +978,6 @@
                 return null;
             }
 
-            // Active Profile State for hover & map cursor sync
             let activeProfileState = null;
 
             const profileDrawer = document.getElementById('profile-drawer');
@@ -1151,16 +1161,22 @@
                 ctx.lineTo(padLeft + plotW, padTop);
                 ctx.stroke();
 
-                // Horizontal SGMT_INDEX axis labels
+                // Horizontal axis: plain segment numbers on ticks + centered SGMT_INDEX label
                 ctx.textBaseline = 'top';
                 const xTickCount = Math.min(8, Math.max(2, n));
                 for (let k = 0; k < xTickCount; k++) {
                     const idx = xTickCount === 1 ? 0 : Math.round((k / (xTickCount - 1)) * (n - 1));
                     const x = xAtIndex(idx);
                     ctx.fillStyle = '#222';
+                    ctx.font = '10.5px "Segoe UI", sans-serif';
                     ctx.textAlign = k === 0 ? 'left' : (k === xTickCount - 1 ? 'right' : 'center');
-                    ctx.fillText(`SGMT_INDEX ${pts[idx].sgmtIndex}`, x, padTop + plotH + 7);
+                    ctx.fillText(`${pts[idx].sgmtIndex}`, x, padTop + plotH + 6);
                 }
+
+                ctx.fillStyle = '#333';
+                ctx.font = '600 11px "Segoe UI", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('SGMT_INDEX', padLeft + plotW / 2, padTop + plotH + 22);
 
                 // Hover vertical guide & point highlight
                 if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
@@ -1322,7 +1338,7 @@
             map.on('singleclick', function (evt) {
                 let hitFeature = null;
                 map.forEachFeatureAtPixel(evt.pixel, function (feat, layer) {
-                    if (layer === profileCursorLayer) return false;
+                    if (layer === profileCursorLayer || layer === searchMarkerLayer) return false;
                     hitFeature = feat;
                     return true;
                 }, { hitTolerance: 6 });
@@ -1350,7 +1366,7 @@
                 if (evt.dragging) return;
                 const hit = map.hasFeatureAtPixel(evt.pixel, {
                     hitTolerance: 6,
-                    layerFilter: (lyr) => lyr !== profileCursorLayer
+                    layerFilter: (lyr) => lyr !== profileCursorLayer && lyr !== searchMarkerLayer
                 });
                 map.getTargetElement().style.cursor = hit ? 'pointer' : '';
             });
@@ -1360,6 +1376,15 @@
             const clearSearchBtn = document.getElementById('clear-search-btn');
             const searchBtn = document.getElementById('search-btn');
 
+            function setSearchMarker(coord) {
+                searchMarkerSource.clear();
+                if (coord && Array.isArray(coord) && coord.length >= 2) {
+                    searchMarkerSource.addFeature(new ol.Feature({
+                        geometry: new ol.geom.Point(coord)
+                    }));
+                }
+            }
+
             searchInput.addEventListener('input', () => {
                 clearSearchBtn.style.display = searchInput.value.length > 0 ? 'block' : 'none';
             });
@@ -1367,6 +1392,8 @@
             clearSearchBtn.addEventListener('click', () => {
                 searchInput.value = '';
                 clearSearchBtn.style.display = 'none';
+                setSearchMarker(null);
+                hideInfoCard();
             });
 
             async function performSearch() {
@@ -1383,8 +1410,9 @@
                     });
                     if (match && match.getGeometry()) {
                         const extent = match.getGeometry().getExtent();
-                        map.getView().fit(extent, { padding: [60, 60, 260, 60], maxZoom: 11, duration: 500 });
                         const center = ol.extent.getCenter(extent);
+                        setSearchMarker(center);
+                        map.getView().fit(extent, { padding: [60, 60, 260, 60], maxZoom: 11, duration: 500 });
                         if (clickMode === 'info' || clickMode === 'both') openInfoCardForFeature(match, center);
                         if (clickMode === 'profile' || clickMode === 'both') openProfileForFeature(match);
                         return;
@@ -1397,7 +1425,8 @@
                     if (Array.isArray(results) && results.length > 0) {
                         const r = results[0];
                         const coord = ol.proj.fromLonLat([parseFloat(r.lon), parseFloat(r.lat)], mapProj);
-                        map.getView().animate({ center: coord, zoom: 7, duration: 500 });
+                        setSearchMarker(coord);
+                        map.getView().animate({ center: coord, zoom: 9, duration: 500 });
                     }
                 } catch (_) {}
             }
