@@ -206,7 +206,7 @@
                 font-weight: 600;
             }
 
-            /* Layer Switcher */
+            /* Single Layer Switcher Control & Panel */
             .layer-switcher {
                 top: 222px !important;
                 right: 20px !important;
@@ -221,7 +221,12 @@
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
                 margin: 0 !important;
             }
-            .layer-switcher button {
+            .layer-switcher .panel > button,
+            .layer-switcher .panel button {
+                display: none !important;
+            }
+            .layer-switcher > button {
+                display: block !important;
                 width: 38px !important;
                 height: 38px !important;
                 background-color: #444444 !important;
@@ -230,7 +235,7 @@
                 border-radius: 4px !important;
                 box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3) !important;
             }
-            .layer-switcher button::after {
+            .layer-switcher > button::after {
                 content: '»≡';
                 color: white;
                 font-size: 18px;
@@ -633,7 +638,6 @@
                     return true;
                 }
 
-                // Fallback check across string attribute values if stored under another field name
                 const props = feature.getProperties();
                 for (const [key, val] of Object.entries(props)) {
                     if (key === 'geometry' || val === null || val === undefined) continue;
@@ -645,25 +649,27 @@
                 return false;
             }
 
-            // Overlay Vector Sources & Layers
+            // Overlay Vector Sources & Layers (explicit styles for LineString, MultiLineString, and Polygon/Point geometries)
             const endorheicSource = new ol.source.Vector();
+            const endorheicStyle = new ol.style.Style({
+                stroke: new ol.style.Stroke({ color: '#2b8cbe', width: 2.2 })
+            });
             const endorheicLayer = new ol.layer.Vector({
                 title: '<span class="legend-icon legend-line" style="height: 3px; background: #2b8cbe;"></span>TD watershed endorheic',
                 visible: true,
                 source: endorheicSource,
-                style: new ol.style.Style({
-                    stroke: new ol.style.Stroke({ color: '#2b8cbe', width: 2 })
-                })
+                style: endorheicStyle
             });
 
             const exorheicSource = new ol.source.Vector();
+            const exorheicStyle = new ol.style.Style({
+                stroke: new ol.style.Stroke({ color: '#00a8c6', width: 2.2 })
+            });
             const exorheicLayer = new ol.layer.Vector({
                 title: '<span class="legend-icon legend-line" style="height: 3px; background: #00a8c6;"></span>TD watershed exorheic',
                 visible: true,
                 source: exorheicSource,
-                style: new ol.style.Style({
-                    stroke: new ol.style.Stroke({ color: '#00a8c6', width: 2 })
-                })
+                style: exorheicStyle
             });
 
             const reachSource = new ol.source.Vector();
@@ -1413,6 +1419,9 @@
                         loadFgbToSource('pour points into the td.fgb', ppSource),
                         loadProfilesJson()
                     ]);
+
+                    endorheicLayer.setVisible(true);
+                    exorheicLayer.setVisible(true);
 
                     const params = new URLSearchParams(window.location.search);
                     const targetStream = params.get('stream');
