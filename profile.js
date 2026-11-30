@@ -145,6 +145,11 @@
   #wgp-toast button { background:none; border:0; color:#8fc1ff; font-weight:700; cursor:pointer; font-size:12px; }
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
   #wgp .tools button:hover { background:#f2f2f2; }
+  #wgp .tools button.on { background:#257de0; color:#fff; border-color:#257de0; }
+  #wgp .tools kbd { font:10px ui-monospace, monospace; border:1px solid currentColor; border-radius:3px; padding:0 3px; margin-left:3px; opacity:.7; }
+  #wgp-scale { position:absolute; left:56px; top:-34px; pointer-events:none; }
+  #wgp-scale .ol-scale-line { position:static; background:rgba(255,255,255,.85); border-radius:3px; padding:2px 4px; }
+  #wgp-scale .ol-scale-line-inner { border:2px solid #333; border-top:none; color:#333; font-size:11px; }
   #wgp .legend i { display:inline-block; width:14px; height:9px; margin-right:4px; vertical-align:-1px; border-radius:2px; }
   #wgp .legend i.ln { height:2px; vertical-align:2px; }
   #wgp .tip { position:absolute; pointer-events:none; background:rgba(255,255,255,.97); border:1px solid #ccc;
@@ -214,6 +219,7 @@
             <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
           <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
+          <button id="wgp-closeup" title="Zoom in on this lake (Z). Press again, or move to another plug, to go back to the view of all this river's lakes">🔍 Close-up<kbd>Z</kbd></button>
           <button id="wgp-lake-pick" title="Record the plugged point as this TD's pour point" style="border-color:#2e8b57;color:#1e6b40;font-weight:600;white-space:nowrap">Pick plugged point</button>
           <span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span>
         </div>
@@ -240,7 +246,7 @@
             <span class="sp"></span>
             <button id="wgp-rv-done" class="rv" title="Done with this river: go to the next unreviewed one (Enter). With nothing picked yet, picks the highlighted candidate first.">Done → next<kbd>⏎</kbd></button>
           </div>
-          <div class="rv-row k" style="font-size:10.5px">Keys: <b>↓ ↑</b> candidates (published first, then outlets by rank) · <b>Space</b> pick · <b>Enter</b> done → next · <b>1</b> published is right → next · <b>N</b> / <b>P</b> next / previous</div>
+          <div class="rv-row k" style="font-size:10.5px">Keys: <b>↓ ↑</b> candidates (published first, then outlets by rank) · <b>Space</b> pick · <b>Enter</b> done → next · <b>1</b> published is right → next · <b>N</b> / <b>P</b> next / previous · <b>Z</b> close-up of the lake</div>
           <div class="rv-row"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
           <div class="rv-row" id="wgp-rv-save"></div>
@@ -336,7 +342,7 @@
   // Flood-test settings; r = index into spill.radii_m.
   var opt = { r: 0, th: 50, minRun: 3, rule: 'end', tolKm: 10,
              detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3 };
-  var lake = { k: null, level: null, layer: null, grid: null, loading: null };
+  var lake = { k: null, level: null, layer: null, grids: {} };
   // A shared link's plug ({km, plug, lvl}) waiting for its profile to load, and the
   // station (km) the chart cursor stays on until the mouse moves over the chart.
   var restore = null, pinS = null;
@@ -379,7 +385,7 @@
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (d) {
       if (my !== seq) return;
-      clearLake(); lake.grid = null; lake.autoFor = null;
+      clearLake(); lake.grids = {}; lake.autoFor = null; mapMode = 'shared'; savedView = null; lake.sharedExt = null;
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       // Each river opens with the plug size its valley floor needs (see autoPlug).
       auto = autoPlug(d); opt.r = auto.idx;
@@ -401,7 +407,7 @@
         'Drag on any of the three charts to zoom, double-click to reset.';
       drawMapRiver(); requestAnimationFrame(function () {
         drawAll();
-        if (!lake.fitPending) fitMap();   // no lake on the way: show the river
+        fitShared();
         if (rs) {
           var k = nearestSpill(rs.km);
           pinS = D.s_km[D.spill.i[k]];
@@ -477,6 +483,59 @@
     var ext = ol.extent.boundingExtent(coords);
     map.getView().fit(ext, { padding: [90, 320, root.clientHeight + 30, 60], duration: 400, maxZoom: 13,
                              callback: function () { requestAnimationFrame(keepPopupAboveDrawer); } });
+  }
+  // One map view per river, so lakes can be compared at the same scale: on opening,
+  // the map fits every candidate's lake (at its spill level) plus the river, once.
+  // Z (or the Close-up button) zooms to the current lake; Z again, or another plug,
+  // goes back to the view from before the close-up.
+  var mapMode = 'shared', savedView = null;
+  function gridBoxExtent(G, bx) {
+    var g = G.g;
+    var ll = ol.proj.transform([g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m], G.code, 'EPSG:3857');
+    var ur = ol.proj.transform([g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m], G.code, 'EPSG:3857');
+    return ol.extent.boundingExtent([ll, ur]);
+  }
+  function sharedExtent() {
+    var id = D.id, key = spillKey(), list = cand.list.slice();
+    var ext = ol.extent.boundingExtent(D.lon.map(function (lo, i) { return ol.proj.fromLonLat([lo, D.lat[i]]); }));
+    var chain = Promise.resolve();
+    list.forEach(function (c) {
+      var sd = D.spill.depth[key][c.k];
+      if (sd == null || sd === D.spill.no_escape) return;
+      chain = chain.then(function () {
+        if (!D || D.id !== id) return;
+        return loadGrid(gridFor(c.k)).then(function (G) {
+          if (!D || D.id !== id) return;
+          var res = floodLake(G, c.k, D.bed[D.spill.i[c.k]] + Math.max(0, sd - 2));
+          if (res.cells && !res.edge) ol.extent.extend(ext, gridBoxExtent(G, res.box));
+        });
+      });
+    });
+    return chain.then(function () { return ext; });
+  }
+  var mapPad = function () { return [90, 320, root.clientHeight + 30, 60]; };
+  function fitShared() {
+    if (!D) return;
+    var id = D.id;
+    if (!cand.list.length) { fitMap(); return; }
+    sharedExtent().then(function (ext) {
+      if (!D || D.id !== id) return;
+      lake.sharedExt = ext;
+      if (mapMode === 'shared') map.getView().fit(ext, { padding: mapPad(), duration: 400, maxZoom: 14 });
+    }).catch(function () { fitMap(); });
+  }
+  function closeUp(on) {
+    var v = map.getView(), btn = document.getElementById('wgp-closeup');
+    if (on && lake.ext) {
+      if (mapMode !== 'close') savedView = { center: v.getCenter(), resolution: v.getResolution() };
+      mapMode = 'close';
+      v.fit(lake.ext, { padding: mapPad(), duration: 400, maxZoom: 14 });
+    } else if (!on && mapMode === 'close') {
+      mapMode = 'shared';
+      if (savedView) v.animate({ center: savedView.center, resolution: savedView.resolution, duration: 400 });
+      savedView = null;
+    }
+    if (btn) btn.classList.toggle('on', mapMode === 'close');
   }
   var hoverDot = null, hoverXs = null;
   function mapHover(i, row) {
@@ -1234,8 +1293,7 @@
   function loadGrid(g) {
     g = g || D.spill.grid;
     var key = D.id + '|' + g.file;
-    if (lake.grid && lake.grid.key === key) return Promise.resolve(lake.grid);
-    if (lake.loading && lake.loading.key === key) return lake.loading.p;
+    if (lake.grids[key]) return lake.grids[key];
     var id = D.id;
     var p = fetch(BASE + g.file + '?h=' + (manifest[id] ? manifest[id].h : '')).then(function (r) {
       if (!r.ok) throw new Error('terrain HTTP ' + r.status); return r.blob();
@@ -1252,10 +1310,10 @@
         var xy = proj4('EPSG:4326', code, [lo, D.lat[i]]);
         return [Math.round((g.y1 - xy[1]) / g.res_m), Math.round((xy[0] - g.x0) / g.res_m)];
       });
-      lake.grid = { id: id, key: key, g: g, z: z, w: bmp.width, h: bmp.height, rc: rc, code: code };
-      return lake.grid;
+      return { id: id, key: key, g: g, z: z, w: bmp.width, h: bmp.height, rc: rc, code: code };
     });
-    lake.loading = { key: key, p: p };
+    p.catch(function () { delete lake.grids[key]; });
+    lake.grids[key] = p;
     return p;
   }
   // Fill from just upstream of the plug through every cell below `level` (4-connected),
@@ -1301,7 +1359,8 @@
   }
   function setPlug(k, levelAbove, noFit) {
     if (!D || !D.spill || k == null) return;
-    lake.fitPending = !noFit && lake.k !== k; lake.k = k;
+    if (lake.k !== k) closeUp(false);
+    lake.k = k;
     if (cand.id === D.id && !(cand.list[cand.i] && cand.list[cand.i].k === k))
       cand.i = cand.list.findIndex(function (c) { return c.k === k; });
     var sd = D.spill.depth[spillKey()][k];
@@ -1354,17 +1413,10 @@
         var poly = ol.geom.Polygon.circular([D.lon[kStation], D.lat[kStation]], +spillKey(), 72).transform('EPSG:4326', 'EPSG:3857');
         if (!lake.plugF || !mapSrc.hasFeature(lake.plugF)) { lake.plugF = ourFeature('plug'); mapSrc.addFeature(lake.plugF); }
         lake.plugF.setGeometry(poly);
-        // A new plug: zoom the map to the plug and its lake (above the drawer).
-        if (lake.fitPending) {
-          lake.fitPending = false;
-          var bx = res.box, pe = poly.getExtent(), e2 = pe.slice();
-          if (res.cells > 0) {        // an empty lake has no extent: just the plug
-            var ll = ol.proj.transform([g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m], G.code, 'EPSG:3857');
-            var ur = ol.proj.transform([g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m], G.code, 'EPSG:3857');
-            e2 = ol.extent.extend(ol.extent.boundingExtent([ll, ur]), pe);
-          }
-          map.getView().fit(e2, { padding: [90, 320, root.clientHeight + 30, 60], duration: 400, maxZoom: 14 });
-        }
+        // The lake's extent with the plug, for the close-up (Z).
+        var pe = poly.getExtent();
+        lake.ext = res.cells > 0 ? ol.extent.extend(gridBoxExtent(G, res.box), pe) : pe.slice();
+        if (mapMode === 'close') map.getView().fit(lake.ext, { padding: mapPad(), duration: 300, maxZoom: 14 });
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ, big = bigOutlet(lake.k);
         document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level) + ' · ' + fmt(level) + ' asl';
         var chip = function (cls, label, val) { return '<span class="wgp-chip ' + cls + '">' + (label ? label + ' ' : '') + '<b>' + val + '</b></span>'; };
@@ -1459,7 +1511,17 @@
       fn(b.dataset.v); if (D) drawAll();
     });
   }
-  seg('wgp-units', function (v) { ft = v === 'ft'; });
+  seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
+  var scaleBar = null;
+  (function () {
+    var el2 = document.createElement('div'); el2.id = 'wgp-scale'; root.appendChild(el2);
+    var tries = 0, t = setInterval(function () {   // the page creates the map after this script
+      if (typeof map === 'undefined' || !map.addControl) { if (++tries > 100) clearInterval(t); return; }
+      clearInterval(t);
+      scaleBar = new ol.control.ScaleLine({ target: el2, units: 'metric', minWidth: 90 });
+      map.addControl(scaleBar);
+    }, 200);
+  })();
   (function () {
     var q = function (id) { return document.getElementById(id); };
     q('wgp-plug').addEventListener('input', function (e) {
@@ -1507,6 +1569,7 @@
       if (!D || lake.k == null) { q('wgp-lake-info').textContent = 'Click the chart first to plug the river at the point you want to pick.'; return; }
       decide('plugged');   // same as "Use plugged point" in the review panel
     });
+    q('wgp-closeup').addEventListener('click', function () { closeUp(mapMode !== 'close'); });
     q('wgp-lake-hide').addEventListener('click', function () {
       clearLake();
       if (D) { drawProfile(); var i = xsRest(); mapHover(i, drawXs(i)); }
@@ -1580,7 +1643,10 @@
     manifestReady.then(function () {
       var st = linkState();
       if (manifest[tdParam]) open(tdParam, st);
-      if (st && manifest[tdParam]) return;  // a shared lake: keep the map on the lake, no info box
+      // A river with a profile opens in the tray with the map on its lakes; the info box
+      // (and the pan that keeps it above the tray) would pull the map away. Click the
+      // pour point for it.
+      if (manifest[tdParam]) return;
       var tries = 0, timer = setInterval(function () {
       var f = findPourPoint(tdParam);
       if (f || ++tries > 120) clearInterval(timer);  // layers can take ~a minute on a slow link
@@ -1822,6 +1888,7 @@
     else if (k === '1') { ev.preventDefault(); publishedRight(); }
     else if (k === 'n' || k === 'N') { ev.preventDefault(); timelineNext(); }
     else if (k === 'p' || k === 'P') { ev.preventDefault(); goReviewed(1); }
+    else if (k === 'z' || k === 'Z') { ev.preventDefault(); closeUp(mapMode !== 'close'); }
   });
   window.addEventListener('resize', fitListHeight);
   // Picks change the ✓ column (and the "not picked yet" filter).
