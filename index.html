@@ -3,6 +3,7 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <title>Global Transverse Drainages</title>
         <link rel="stylesheet" href="resources/ol.css">
         <link rel="stylesheet" href="resources/ol-layerswitcher.css">
         <script src="resources/ol.js"></script>
@@ -10,380 +11,1394 @@
         <script src="resources/ol-layerswitcher.js"></script>
         <script src="https://unpkg.com/flatgeobuf@3.24.0/dist/flatgeobuf-ol.min.js"></script>
         <style>
-            html, body, #map { height: 100%; width: 100%; padding: 0; margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow: hidden; background-color: #f0f0f0; }
-            
+            html, body, #map {
+                height: 100%;
+                width: 100%;
+                padding: 0;
+                margin: 0;
+                font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                overflow: hidden;
+                background-color: #f0f0f0;
+            }
+
             /* General Panel Style */
-            .top-panel { position: absolute; top: 10px; z-index: 1000; background: rgba(255, 255, 255, 0.98); padding: 10px 15px; border-radius: 2px; box-shadow: 0 1px 5px rgba(0,0,0,0.2); border: 1px solid #ccc; }
-            
-            /* Left side: Title & Zoom */
-            #title-box { left: 10px; width: 280px; }
-            #title-box h1 { margin: 0; font-size: 19px; color: #333; font-weight: 600; letter-spacing: -0.5px; }
-            .ol-zoom { top: 105px !important; left: 10px !important; }
+            .top-panel {
+                position: absolute;
+                top: 10px;
+                z-index: 1000;
+                background: rgba(255, 255, 255, 0.98);
+                padding: 10px 15px;
+                border-radius: 2px;
+                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.2);
+                border: 1px solid #ccc;
+            }
+
+            /* Left side: Title, DOI & Zoom */
+            #title-box {
+                left: 10px;
+                width: 290px;
+            }
+            #title-box h1 {
+                margin: 0 0 6px 0;
+                font-size: 18px;
+                color: #222;
+                font-weight: 600;
+                letter-spacing: -0.4px;
+            }
+            .doi-row {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 10.5px;
+                color: #444;
+            }
+            .doi-badge {
+                display: inline-flex;
+                align-items: center;
+                border-radius: 3px;
+                overflow: hidden;
+                text-decoration: none;
+                font-weight: 600;
+                font-size: 10px;
+                line-height: 1.4;
+            }
+            .doi-badge-label {
+                background: #444;
+                color: #fff;
+                padding: 1px 5px;
+            }
+            .doi-badge-id {
+                background: #0d6efd;
+                color: #fff;
+                padding: 1px 6px;
+            }
+            .doi-badge:hover .doi-badge-id {
+                background: #0b5ed7;
+            }
+            .ol-zoom {
+                top: 102px !important;
+                left: 10px !important;
+            }
 
             /* Right side: Sidebar Column */
-            #abstract-box { right: 20px; width: 260px; padding: 12px; }
-            #abstract-box p { margin: 0; font-size: 11px; color: #444; line-height: 1.4; }
-            #abstract-box .disclaimer { display: block; margin-top: 6px; font-style: italic; font-size: 10px; color: #8e44ad; border-top: 1px solid #eee; padding-top: 4px; }
-            #abstract-box .disclaimer a { color: #8e44ad; text-decoration: underline; font-weight: 600; }
-            #abstract-box .disclaimer a:hover { color: #5e2d79; }
-            
+            #abstract-box {
+                right: 20px;
+                width: 260px;
+                padding: 10px 12px;
+            }
+            #abstract-box p {
+                margin: 0;
+                font-size: 11px;
+                color: #444;
+                line-height: 1.35;
+            }
+            #abstract-box .hint {
+                display: block;
+                margin-top: 5px;
+                font-size: 10px;
+                color: #222;
+                background: #f5f7fa;
+                padding: 4px 6px;
+                border-left: 2px solid #444;
+            }
+            #abstract-box .disclaimer {
+                display: block;
+                margin-top: 6px;
+                font-style: italic;
+                font-size: 10px;
+                color: #8e44ad;
+                border-top: 1px solid #eee;
+                padding-top: 4px;
+            }
+            #abstract-box .disclaimer a {
+                color: #8e44ad;
+                text-decoration: underline;
+                font-weight: 600;
+            }
+            #abstract-box .disclaimer a:hover {
+                color: #5e2d79;
+            }
+
             #search-container {
                 position: absolute;
-                top: 115px; 
+                top: 148px;
                 right: 20px;
                 z-index: 1000;
                 display: flex;
                 background: white;
                 border: 1px solid #ccc;
                 border-radius: 2px;
-                width: 286px; 
+                width: 286px;
                 overflow: hidden;
-                box-shadow: 0 1px 5px rgba(0,0,0,0.1);
+                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.1);
             }
-            #search-input { border: none; padding: 8px 12px; font-size: 12px; flex-grow: 1; outline: none; }
-            #clear-search-btn { background: transparent; color: #888; border: none; padding: 0 8px; cursor: pointer; font-size: 12px; display: none; }
-            #clear-search-btn:hover { color: #222; }
-            #search-btn { background: #444; color: white; border: none; padding: 0 15px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
-            #search-btn:hover { background: #222; }
+            #search-input {
+                border: none;
+                padding: 7px 10px;
+                font-size: 12px;
+                flex-grow: 1;
+                outline: none;
+            }
+            #clear-search-btn {
+                background: transparent;
+                color: #888;
+                border: none;
+                padding: 0 8px;
+                cursor: pointer;
+                font-size: 12px;
+                display: none;
+            }
+            #clear-search-btn:hover {
+                color: #222;
+            }
+            #search-btn {
+                background: #444;
+                color: white;
+                border: none;
+                padding: 0 14px;
+                cursor: pointer;
+                font-size: 14px;
+                transition: background 0.2s;
+            }
+            #search-btn:hover {
+                background: #222;
+            }
 
-            .layer-switcher { top: 160px !important; right: 20px !important; z-index: 2000 !important; }
-            .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 250px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
-            .layer-switcher button { width: 38px !important; height: 38px !important; background-color: #444444 !important; background-image: none !important; border: 2px solid #fff !important; border-radius: 4px !important; box-shadow: 0 2px 5px rgba(0,0,0,0.3) !important; }
-            .layer-switcher button::after { content: '≡'; color: white; font-size: 28px; font-weight: bold; line-height: 32px; }
+            /* Compact Click Action Mode Bar */
+            #click-mode-bar {
+                position: absolute;
+                top: 186px;
+                right: 20px;
+                z-index: 1000;
+                width: 286px;
+                box-sizing: border-box;
+                background: rgba(255, 255, 255, 0.98);
+                border: 1px solid #ccc;
+                border-radius: 2px;
+                padding: 5px 8px;
+                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.1);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-size: 10.5px;
+            }
+            #click-mode-bar span {
+                font-weight: 600;
+                color: #444;
+            }
+            .mode-btns {
+                display: flex;
+                gap: 3px;
+            }
+            .mode-btn {
+                border: 1px solid #bbb;
+                background: #f8f8f8;
+                color: #333;
+                padding: 2px 7px;
+                font-size: 10px;
+                border-radius: 2px;
+                cursor: pointer;
+            }
+            .mode-btn.active {
+                background: #444;
+                color: #fff;
+                border-color: #444;
+                font-weight: 600;
+            }
 
-            /* Keep checkboxes aligned to the top line when a layer has sub-legend items */
-            .layer-switcher li.layer { display: flex; align-items: flex-start; margin-bottom: 4px; }
-            .layer-switcher li.layer input { margin-top: 2px; flex-shrink: 0; }
-            .layer-switcher li.layer label { display: inline-block; line-height: 1.35; cursor: pointer; }
+            /* Layer Switcher */
+            .layer-switcher {
+                top: 222px !important;
+                right: 20px !important;
+                z-index: 2000 !important;
+            }
+            .layer-switcher .panel {
+                border-radius: 2px !important;
+                width: 260px !important;
+                font-size: 11px !important;
+                max-height: calc(100vh - 540px);
+                overflow-y: auto;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+                margin: 0 !important;
+            }
+            .layer-switcher button {
+                width: 38px !important;
+                height: 38px !important;
+                background-color: #444444 !important;
+                background-image: none !important;
+                border: 2px solid #fff !important;
+                border-radius: 4px !important;
+                box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3) !important;
+            }
+            .layer-switcher button::after {
+                content: '»≡';
+                color: white;
+                font-size: 18px;
+                font-weight: bold;
+                line-height: 32px;
+                letter-spacing: -2px;
+            }
+
+            .layer-switcher li.layer {
+                display: flex;
+                align-items: flex-start;
+                margin-bottom: 4px;
+            }
+            .layer-switcher li.layer input {
+                margin-top: 2px;
+                flex-shrink: 0;
+            }
+            .layer-switcher li.layer label {
+                display: inline-block;
+                line-height: 1.35;
+                cursor: pointer;
+            }
 
             /* Legend Icons */
-            .legend-icon { display: inline-block; margin-right: 8px; vertical-align: middle; flex-shrink: 0; }
-            .legend-circle { border-radius: 50%; border: 1.5px solid white; box-shadow: 0 0 2px rgba(0,0,0,0.3); }
-            .legend-line { width: 18px; border-radius: 1px; }
-            .legend-line-dashed { width: 18px; height: 0 !important; border-bottom: 3px dashed #e31a1c; background: transparent !important; }
-
-            /* Sub-legend styling for TD reach ID_METHOD categories */
-            .sub-legend-group { display: block; margin-top: 3px; padding-left: 12px; }
-            .sub-legend-item { display: flex; align-items: center; font-size: 10px; color: #444; margin-top: 2px; }
+            .legend-icon {
+                display: inline-block;
+                margin-right: 8px;
+                vertical-align: middle;
+                flex-shrink: 0;
+            }
+            .legend-circle {
+                border-radius: 50%;
+                border: 1.5px solid white;
+                box-shadow: 0 0 2px rgba(0, 0, 0, 0.3);
+            }
+            .legend-line {
+                width: 18px;
+                border-radius: 1px;
+            }
+            .legend-line-dashed {
+                width: 18px;
+                height: 0 !important;
+                border-bottom: 3px dashed #e31a1c;
+                background: transparent !important;
+            }
+            .sub-legend-group {
+                display: block;
+                margin-top: 3px;
+                padding-left: 12px;
+            }
+            .sub-legend-item {
+                display: flex;
+                align-items: center;
+                font-size: 10px;
+                color: #444;
+                margin-top: 2px;
+            }
 
             /* Attribute Popup */
-            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 400px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
-            .ol-popup-closer { text-decoration: none; position: absolute; top: 4px; right: 8px; color: #888; font-size: 14px; z-index: 10; }
-            .ol-popup-closer:after { content: "✖"; }
-            #popup-content table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; margin-top: 8px; }
-            #popup-content td { padding: 4px 0; border-bottom: 1px solid #f2f2f2; vertical-align: top; word-wrap: break-word; }
-            #popup-content td:first-child { width: 110px; font-weight: bold; color: #666; padding-right: 8px; }
-            #popup-content td:last-child { color: #000; text-align: left; }
-            #popup-content tr:nth-child(even) { background-color: #fafafa; }
-            
-            /* Popup Correction Button */
-            .popup-feedback-btn {
-                display: block;
+            .ol-popup {
+                position: absolute;
+                background: white;
+                padding: 12px;
+                border-radius: 4px;
+                border: 1px solid #bbb;
+                width: 300px;
+                max-height: 320px;
+                overflow-y: auto;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+                z-index: 1500;
+            }
+            .ol-popup-closer {
+                text-decoration: none;
+                position: absolute;
+                top: 4px;
+                right: 8px;
+                color: #888;
+                font-size: 14px;
+                z-index: 10;
+            }
+            .ol-popup-closer:after {
+                content: "✖";
+            }
+            #popup-content table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 11px;
+                table-layout: fixed;
+                margin-top: 6px;
+            }
+            #popup-content td {
+                padding: 4px 0;
+                border-bottom: 1px solid #f2f2f2;
+                vertical-align: top;
+                word-wrap: break-word;
+            }
+            #popup-content td:first-child {
+                width: 115px;
+                font-weight: bold;
+                color: #666;
+                padding-right: 8px;
+            }
+            #popup-content td:last-child {
+                color: #000;
+                text-align: left;
+            }
+            #popup-content tr:nth-child(even) {
+                background-color: #fafafa;
+            }
+
+            .popup-action-row {
+                display: flex;
+                align-items: stretch;
+                gap: 6px;
                 margin-top: 2px;
                 margin-bottom: 8px;
+                padding-right: 16px;
+            }
+            .popup-feedback-btn {
+                flex: 1;
+                display: flex;
+                align-items: center;
+                justify-content: center;
                 background-color: #2ea44f;
                 color: white;
                 text-align: center;
                 padding: 5px 6px;
                 border-radius: 4px;
                 text-decoration: none;
-                font-size: 9.5px;
+                font-size: 10px;
                 font-weight: 600;
-                white-space: nowrap;
+                line-height: 1.25;
                 transition: background-color 0.2s;
             }
             .popup-feedback-btn:hover {
                 background-color: #2c974b;
             }
+            .popup-deeplink-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                background-color: #444444;
+                color: white;
+                border: none;
+                padding: 5px 8px;
+                border-radius: 4px;
+                font-size: 10px;
+                font-weight: 600;
+                white-space: nowrap;
+                cursor: pointer;
+                transition: background-color 0.2s;
+            }
+            .popup-deeplink-btn:hover {
+                background-color: #222222;
+            }
+
+            /* Elevated Bottom Longitudinal Profile Drawer with margin above screen bottom */
+            #profile-drawer {
+                display: none;
+                position: fixed;
+                left: 16px;
+                right: 16px;
+                bottom: 18px;
+                height: 296px;
+                z-index: 2500;
+                background: rgba(255, 255, 255, 0.99);
+                border: 1.5px solid #444;
+                border-radius: 4px;
+                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+                padding: 10px 14px 12px 14px;
+                box-sizing: border-box;
+            }
+            #profile-header {
+                display: flex;
+                align-items: flex-start;
+                justify-content: space-between;
+                font-size: 11.5px;
+                margin-bottom: 6px;
+                gap: 12px;
+            }
+            #profile-title-block {
+                min-width: 0;
+            }
+            #profile-title {
+                font-weight: 700;
+                color: #222;
+                font-size: 13px;
+            }
+            #profile-subtitle {
+                color: #555;
+                font-size: 11px;
+                margin-top: 2px;
+            }
+            #profile-hover-readout {
+                color: #1f5fa8;
+                font-size: 11px;
+                font-weight: 600;
+                margin-top: 2px;
+                min-height: 15px;
+            }
+            #profile-legend-bar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 12px;
+                font-size: 10.5px;
+                color: #333;
+                margin-top: 2px;
+            }
+            .prof-leg-item {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .prof-leg-line {
+                width: 14px;
+                height: 2.5px;
+                background: #1f78b4;
+                display: inline-block;
+            }
+            .prof-leg-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                background: #e31a1c;
+                display: inline-block;
+            }
+            .prof-leg-swatch-trans {
+                width: 10px;
+                height: 10px;
+                background: rgba(235, 87, 87, 0.78);
+                border: 1px solid rgba(190, 45, 45, 0.9);
+                display: inline-block;
+            }
+            .prof-leg-swatch-nontrans {
+                width: 10px;
+                height: 10px;
+                background: rgba(155, 165, 175, 0.65);
+                border: 1px solid rgba(110, 120, 130, 0.85);
+                display: inline-block;
+            }
+            #profile-close {
+                background: #222;
+                color: #fff;
+                border: none;
+                border-radius: 2px;
+                padding: 4px 10px;
+                font-size: 11px;
+                font-weight: 600;
+                cursor: pointer;
+                flex-shrink: 0;
+            }
+            #profile-close:hover {
+                background: #000;
+            }
+            #profile-canvas-wrap {
+                position: relative;
+                width: 100%;
+                height: 215px;
+            }
+            #profile-canvas {
+                width: 100%;
+                height: 100%;
+                display: block;
+                cursor: crosshair;
+            }
         </style>
-        <title>Global Transverse Drainages</title>
     </head>
     <body>
+        <div id="map"></div>
+
+        <!-- Left Title & DOI Box -->
         <div id="title-box" class="top-panel">
             <h1>Global Transverse Drainages</h1>
-            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee; display: flex; align-items: center; justify-content: space-between;">
-                <span style="font-size: 11px; color: #555; font-weight: 600;">Data Repository:</span>
-                <a href="https://doi.org/10.5281/zenodo.21988478" target="_blank" rel="noopener noreferrer" style="display: inline-flex; vertical-align: middle;">
-                    <img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21988478.svg" alt="DOI: 10.5281/zenodo.21988478" style="height: 18px;">
+            <div class="doi-row">
+                <span>Data Repository:</span>
+                <a class="doi-badge" href="https://doi.org/10.5281/zenodo.21988478" target="_blank" rel="noopener noreferrer">
+                    <span class="doi-badge-label">DOI</span>
+                    <span class="doi-badge-id">10.5281/zenodo.21988478</span>
                 </a>
             </div>
         </div>
-        
+
+        <!-- Right Abstract & Instructions Box -->
         <div id="abstract-box" class="top-panel">
-            <p>This map displays endorheic and exorheic watersheds associated with transverse drainage systems. Click any feature to view drainage attributes.</p>
-            <span class="disclaimer">
-                Note: Work in progress / Subject to change. 
-                <a href="https://github.com/Watergaps/watergaps/issues/new?title=General%20Feedback&labels=feedback" target="_blank">Leave feedback</a>
-            </span>
+            <p>This map displays endorheic and exorheic watersheds associated with transverse drainage systems.</p>
+            <span class="hint">Click a stream/reach line to open Info Card, Profile, or Both (set mode below).</span>
+            <span class="disclaimer">Note: Work in progress / Subject to change. <a href="https://docs.google.com/forms/d/e/1FAIpQLScv3h3bR7p3gV8-Y4H5k9L0m2N1o6P7q8R9s0T1u2V3w4X5y/viewform" target="_blank" rel="noopener noreferrer">Leave feedback</a></span>
         </div>
 
+        <!-- Search Box -->
         <div id="search-container">
-            <input type="text" id="search-input" placeholder="Search river or location...">
-            <button id="clear-search-btn" title="Clear search marker">✖</button>
-            <button id="search-btn">🔍</button>
+            <input type="text" id="search-input" placeholder="Search river or location..." autocomplete="off">
+            <button id="clear-search-btn" title="Clear search">✖</button>
+            <button id="search-btn" title="Search">🔍</button>
         </div>
 
-        <div id="map"></div>
-        <div id="popup" class="ol-popup"><a href="#" id="popup-closer" class="ol-popup-closer"></a><div id="popup-content"></div></div>
+        <!-- Click Mode Selector -->
+        <div id="click-mode-bar">
+            <span>On click:</span>
+            <div class="mode-btns">
+                <button type="button" class="mode-btn" data-mode="info">Info Card</button>
+                <button type="button" class="mode-btn" data-mode="profile">Profile</button>
+                <button type="button" class="mode-btn active" data-mode="both">Both</button>
+            </div>
+        </div>
+
+        <!-- Attribute Popup -->
+        <div id="popup" class="ol-popup" style="display: none;">
+            <a href="#" id="popup-closer" class="ol-popup-closer"></a>
+            <div id="popup-content"></div>
+        </div>
+
+        <!-- Longitudinal Profile Drawer -->
+        <div id="profile-drawer">
+            <div id="profile-header">
+                <div id="profile-title-block">
+                    <div id="profile-title">Longitudinal Profile</div>
+                    <div id="profile-subtitle"></div>
+                    <div id="profile-hover-readout"></div>
+                </div>
+                <div id="profile-legend-bar">
+                    <span class="prof-leg-item"><span class="prof-leg-line"></span>River Elevation (Left Axis, m)</span>
+                    <span class="prof-leg-item"><span class="prof-leg-dot"></span>Pour Point (PP, on River Line)</span>
+                    <span class="prof-leg-item"><span class="prof-leg-swatch-trans"></span>Transverse Relative Elev. (Right Axis, m)</span>
+                    <span class="prof-leg-item"><span class="prof-leg-swatch-nontrans"></span>Non-Transverse Relative Elev. (Right Axis, m)</span>
+                </div>
+                <button type="button" id="profile-close">✕ Close</button>
+            </div>
+            <div id="profile-canvas-wrap">
+                <canvas id="profile-canvas"></canvas>
+            </div>
+        </div>
 
         <script>
-        proj4.defs('EPSG:3857','+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs');
-        var container = document.getElementById('popup'), content = document.getElementById('popup-content'), closer = document.getElementById('popup-closer');
-        var overlay = new ol.Overlay({ element: container, autoPan: true });
+            const R2_BASE = 'https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/';
+            const FEEDBACK_FORM_BASE = 'https://docs.google.com/forms/d/e/1FAIpQLScv3h3bR7p3gV8-Y4H5k9L0m2N1o6P7q8R9s0T1u2V3w4X5y/viewform';
+            const PROFILE_ENTRY_ID = 'entry.1234567890';
 
-        var esriTopo = new ol.layer.Tile({ title: 'ESRI World Topo', type: 'base', visible: true, source: new ol.source.XYZ({ url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', crossOrigin: 'anonymous' }) });
-        var openTopo = new ol.layer.Tile({ title: 'OpenTopoMap', visible: true, opacity: 0.7, source: new ol.source.XYZ({ url: 'https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png', crossOrigin: 'anonymous' }) });
-        var overlayGroup = new ol.layer.Group({ title: 'Overlays', layers: [openTopo] });
-        var map = new ol.Map({ target: 'map', overlays: [overlay], layers: [new ol.layer.Group({title:'Base Maps', layers:[esriTopo]}), overlayGroup], view: new ol.View({ center: [0, 0], zoom: 3 }) });
+            const map = new ol.Map({
+                target: 'map',
+                layers: [],
+                view: new ol.View({
+                    center: ol.proj.fromLonLat([0, 20]),
+                    zoom: 2,
+                    maxZoom: 20,
+                    minZoom: 1
+                })
+            });
 
-        var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: false });
-        map.addControl(ls);
+            const mapProj = map.getView().getProjection();
 
-        // Search Marker Overlay Layer (rendered directly on map at maximum zIndex)
-        var highlightSource = new ol.source.Vector();
-        var highlightLayer = new ol.layer.Vector({
-            source: highlightSource,
-            zIndex: 99999,
-            updateWhileAnimating: true,
-            updateWhileInteracting: true,
-            style: function() {
-                return [
-                    new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 10,
-                            fill: new ol.style.Fill({ color: '#ffcc00' }),
-                            stroke: new ol.style.Stroke({ color: '#d90000', width: 3 })
+            // Basemaps Group
+            const osmLayer = new ol.layer.Tile({
+                title: 'OpenStreetMap',
+                type: 'base',
+                visible: false,
+                source: new ol.source.OSM()
+            });
+
+            const esriTopoLayer = new ol.layer.Tile({
+                title: 'Esri World Topo',
+                type: 'base',
+                visible: true,
+                source: new ol.source.XYZ({
+                    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+                    attributions: 'Tiles &copy; Esri'
+                })
+            });
+
+            const openTopoLayer = new ol.layer.Tile({
+                title: 'OpenTopoMap',
+                type: 'base',
+                visible: false,
+                source: new ol.source.XYZ({
+                    url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
+                    attributions: 'Map data &copy; OpenStreetMap contributors, SRTM | Style &copy; OpenTopoMap'
+                })
+            });
+
+            const baseMapsGroup = new ol.layer.Group({
+                title: 'Basemaps',
+                fold: 'close',
+                layers: [openTopoLayer, esriTopoLayer, osmLayer]
+            });
+
+            // Overlay Vector Sources & Layers
+            const endorheicSource = new ol.source.Vector();
+            const endorheicLayer = new ol.layer.Vector({
+                title: '<span class="legend-icon legend-line" style="height: 3px; background: #2b8cbe;"></span>TD watershed endorheic',
+                visible: true,
+                source: endorheicSource,
+                style: new ol.style.Style({
+                    stroke: new ol.style.Stroke({ color: '#2b8cbe', width: 2 })
+                })
+            });
+
+            const exorheicSource = new ol.source.Vector();
+            const exorheicLayer = new ol.layer.Vector({
+                title: '<span class="legend-icon legend-line" style="height: 3px; background: #00a8c6;"></span>TD watershed exorheic',
+                visible: true,
+                source: exorheicSource,
+                style: new ol.style.Style({
+                    stroke: new ol.style.Stroke({ color: '#00a8c6', width: 2 })
+                })
+            });
+
+            const reachSource = new ol.source.Vector();
+            const reachLayer = new ol.layer.Vector({
+                title: '<span class="legend-icon" style="margin-right:8px; display:inline-flex; flex-direction:column; justify-content:center; width:18px; vertical-align:middle;">' +
+                       '<span style="display:block; width:18px; height:0; border-bottom:2.5px solid #e31a1c; margin-bottom:2px;"></span>' +
+                       '<span style="display:block; width:18px; height:0; border-bottom:2.5px dashed #e31a1c;"></span>' +
+                       '</span>TD reach' +
+                       '<span class="sub-legend-group">' +
+                       '<span class="sub-legend-item"><span class="legend-icon legend-line" style="height:2.5px; background:#e31a1c;"></span>REM algorithm+visual verification</span>' +
+                       '<span class="sub-legend-item"><span class="legend-icon legend-line-dashed"></span>Visual verification only</span>' +
+                       '</span>',
+                visible: true,
+                source: reachSource,
+                style: function (feature) {
+                    const method = String(feature.get('METHOD') || feature.get('method') || '').toLowerCase();
+                    const isVisualOnly = method.includes('visual') && !method.includes('rem');
+                    return new ol.style.Style({
+                        stroke: new ol.style.Stroke({
+                            color: '#e31a1c',
+                            width: 3,
+                            lineDash: isVisualOnly ? [6, 5] : undefined
                         })
+                    });
+                }
+            });
+
+            const upstreamSource = new ol.source.Vector();
+            const upstreamLayer = new ol.layer.Vector({
+                title: '<span class="legend-icon legend-circle" style="width:10px; height:10px; background:#ffffff; border-color:#111111;"></span>Points upstream of PP',
+                visible: true,
+                source: upstreamSource,
+                style: new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 4.5,
+                        fill: new ol.style.Fill({ color: '#ffffff' }),
+                        stroke: new ol.style.Stroke({ color: '#111111', width: 1.8 })
                     })
-                ];
-            }
-        });
-        map.addLayer(highlightLayer);
+                })
+            });
 
-        // Closing the popup ONLY closes the info box; the search dot remains on the map
-        closer.onclick = function() {
-            overlay.setPosition(undefined);
-            return false;
-        };
+            const downstreamSource = new ol.source.Vector();
+            const downstreamLayer = new ol.layer.Vector({
+                title: '<span class="legend-icon legend-circle" style="width:10px; height:10px; background:#6a3d9a;"></span>Points downstream of PP',
+                visible: true,
+                source: downstreamSource,
+                style: new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 5,
+                        fill: new ol.style.Fill({ color: '#6a3d9a' }),
+                        stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.2 })
+                    })
+                })
+            });
 
-        // Optional clear button inside search bar to remove the dot when desired
-        var clearBtn = document.getElementById('clear-search-btn');
-        clearBtn.onclick = function() {
-            highlightSource.clear();
-            overlay.setPosition(undefined);
-            document.getElementById('search-input').value = '';
-            clearBtn.style.display = 'none';
-        };
+            const ppSource = new ol.source.Vector();
+            const ppLayer = new ol.layer.Vector({
+                title: '<span class="legend-icon legend-circle" style="width:10px; height:10px; background:#e31a1c;"></span>Pour points (PP) into the TD',
+                visible: true,
+                source: ppSource,
+                style: new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 5.5,
+                        fill: new ol.style.Fill({ color: '#e31a1c' }),
+                        stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.4 })
+                    })
+                })
+            });
 
-        // Reference store for the TD Reach layer
-        var tdReachLayer = null;
+            // Synchronized cursor marker along the active stream feature
+            const profileCursorSource = new ol.source.Vector();
+            const profileCursorLayer = new ol.layer.Vector({
+                title: 'Profile Cursor Position',
+                displayInLayerSwitcher: false,
+                zIndex: 999,
+                source: profileCursorSource,
+                style: new ol.style.Style({
+                    image: new ol.style.Circle({
+                        radius: 7.5,
+                        fill: new ol.style.Fill({ color: '#ff9900' }),
+                        stroke: new ol.style.Stroke({ color: '#111111', width: 2.5 })
+                    })
+                })
+            });
 
-        function renderFeaturePopup(feature, coord) {
-            var props = feature.getProperties();
-            var reachName = props.RIVER_NAME || props.river_name || props.NAME || props.name || "Unnamed Reach";
-            var dbIndex = props.DATABASE_INDEX_NO || props.TD_INDEX_NO || props.ID || props.id || "Unknown ID";
-            
-            var issueTitle = encodeURIComponent(`Comment / Correction for Reach: ${reachName} (${dbIndex})`);
-            var issueBody = encodeURIComponent(
-                `### Reach Comment / Correction / Report Error\n\n` +
-                `- **River / Reach Name:** ${reachName}\n` +
-                `- **Database Index No / ID:** ${dbIndex}\n` +
-                `- **Feedback Type:** [ ] Comment / General Discussion  [ ] Incorrect Name  [ ] Transverse Classification Error  [ ] Other\n\n` +
-                `**Comments / proposed correction:**\n[Please describe your comment or what needs to be changed]\n\n` +
-                `--- *Submitted interactively via watergaps.com map popup*`
-            );
-            var githubUrl = `https://github.com/Watergaps/watergaps/issues/new?title=${issueTitle}&body=${issueBody}&labels=data-correction`;
+            const overlaysGroup = new ol.layer.Group({
+                title: 'Overlays',
+                fold: 'open',
+                layers: [
+                    endorheicLayer,
+                    exorheicLayer,
+                    reachLayer,
+                    upstreamLayer,
+                    downstreamLayer,
+                    ppLayer
+                ]
+            });
 
-            var table = '<table>';
-            for (var key in props) { 
-                if (key !== 'geometry' && key !== 'id') {
-                    var val = props[key];
-                    // Omit attributes with null, undefined, or empty/whitespace-only string values
-                    if (val !== null && val !== undefined && String(val).trim() !== '') {
-                        table += '<tr><td>' + key + '</td><td>' + val + '</td></tr>'; 
+            map.addLayer(baseMapsGroup);
+            map.addLayer(overlaysGroup);
+            map.addLayer(profileCursorLayer);
+
+            const layerSwitcher = new ol.control.LayerSwitcher({
+                tipLabel: 'Layers & Legend',
+                activationMode: 'click',
+                startActive: false
+            });
+            map.addControl(layerSwitcher);
+
+            // Popup Overlay
+            const popupContainer = document.getElementById('popup');
+            const popupContent = document.getElementById('popup-content');
+            const popupCloser = document.getElementById('popup-closer');
+
+            const popupOverlay = new ol.Overlay({
+                element: popupContainer,
+                autoPan: { animation: { duration: 200 } }
+            });
+            map.addOverlay(popupOverlay);
+
+            popupCloser.onclick = function (e) {
+                e.preventDefault();
+                popupOverlay.setPosition(undefined);
+                return false;
+            };
+
+            // Click Mode State
+            let clickMode = 'both';
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    clickMode = btn.dataset.mode;
+                });
+            });
+
+            // Load FlatGeobuf from R2
+            async function loadFgbToSource(filename, vectorSource) {
+                const url = R2_BASE + encodeURIComponent(filename);
+                const resp = await fetch(url);
+                if (!resp.ok) {
+                    throw new Error(`HTTP ${resp.status} for ${filename}`);
+                }
+                const buffer = await resp.arrayBuffer();
+                const bytes = new Uint8Array(buffer);
+                const features = [];
+                for await (const feat of flatgeobuf.deserialize(bytes)) {
+                    const geom = feat.getGeometry();
+                    if (geom) {
+                        geom.transform('EPSG:4326', mapProj);
                     }
-                } 
+                    features.push(feat);
+                }
+                vectorSource.addFeatures(features);
+                return features.length;
             }
-            table += '</table>';
 
-            content.innerHTML = `<a href="${githubUrl}" target="_blank" class="popup-feedback-btn">💬 Comment / Suggest Correction / Report Error</a>` + table;
-            overlay.setPosition(coord);
-        }
+            let profilesData = {};
+            async function loadProfilesJson() {
+                const url = R2_BASE + encodeURIComponent('stream_profiles.json');
+                const resp = await fetch(url);
+                if (!resp.ok) {
+                    throw new Error(`HTTP ${resp.status} for stream_profiles.json`);
+                }
+                profilesData = await resp.json();
+            }
 
-        function runSearch() {
-            var q = document.getElementById('search-input').value.trim();
-            if (q.length < 2) return;
+            // Helper: extract ordered coordinates along LineString / MultiLineString in map projection
+            function extractStreamCoordinates(feature) {
+                const geom = feature ? feature.getGeometry() : null;
+                if (!geom) return [];
+                const type = geom.getType();
+                const coords = [];
+                if (type === 'LineString') {
+                    coords.push(...geom.getCoordinates());
+                } else if (type === 'MultiLineString') {
+                    for (const line of geom.getLineStrings()) {
+                        coords.push(...line.getCoordinates());
+                    }
+                }
+                return coords;
+            }
 
-            var searchBtn = document.getElementById('search-btn');
-            searchBtn.textContent = '⏳';
+            // Interpolate a point at normalized progress t in [0, 1] along stream coordinates
+            function interpolateCoordinateAlongStream(coords, t) {
+                if (!coords || coords.length === 0) return null;
+                if (coords.length === 1 || t <= 0) return coords[0].slice(0, 2);
+                if (t >= 1) return coords[coords.length - 1].slice(0, 2);
 
-            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
-                headers: { 'Accept': 'application/json' }
-            })
-            .then(function(r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                return r.json();
-            })
-            .then(function(data) {
-                searchBtn.textContent = '🔍';
-                if (!data || data.length === 0) {
-                    alert("Location not found.");
+                const segLengths = [];
+                let totalLen = 0;
+                for (let i = 0; i < coords.length - 1; i++) {
+                    const dx = coords[i + 1][0] - coords[i][0];
+                    const dy = coords[i + 1][1] - coords[i][1];
+                    const len = Math.hypot(dx, dy);
+                    segLengths.push(len);
+                    totalLen += len;
+                }
+
+                if (totalLen === 0) {
+                    const idx = Math.min(coords.length - 1, Math.round(t * (coords.length - 1)));
+                    return coords[idx].slice(0, 2);
+                }
+
+                const targetDist = t * totalLen;
+                let acc = 0;
+                for (let i = 0; i < segLengths.length; i++) {
+                    const segLen = segLengths[i];
+                    if (acc + segLen >= targetDist) {
+                        const localT = segLen > 0 ? (targetDist - acc) / segLen : 0;
+                        const x = coords[i][0] + localT * (coords[i + 1][0] - coords[i][0]);
+                        const y = coords[i][1] + localT * (coords[i + 1][1] - coords[i][1]);
+                        return [x, y];
+                    }
+                    acc += segLen;
+                }
+                return coords[coords.length - 1].slice(0, 2);
+            }
+
+            function setProfileMapCursor(coord) {
+                profileCursorSource.clear();
+                if (coord && Array.isArray(coord) && coord.length >= 2) {
+                    const marker = new ol.Feature({
+                        geometry: new ol.geom.Point(coord)
+                    });
+                    profileCursorSource.addFeature(marker);
+                }
+            }
+
+            // Normalize profile records into uniform objects
+            function normalizeProfilePoints(rawList) {
+                if (!Array.isArray(rawList)) return [];
+                return rawList.map((item, idx) => {
+                    if (Array.isArray(item)) {
+                        const sgmtIndex = Number(item[0] ?? idx + 1);
+                        const elev = Number(item[1]);
+                        const relElev = Number(item[2]);
+                        let isTrans = false;
+                        let isPP = false;
+
+                        if (item.length >= 5) {
+                            isTrans = Boolean(item[3] === 1 || item[3] === true || String(item[3]).toLowerCase() === 'transverse');
+                            isPP = Boolean(item[4] === 1 || item[4] === true || String(item[4]).toUpperCase() === 'PP');
+                        } else if (item.length === 4) {
+                            const f = item[3];
+                            isTrans = Boolean(f === 1 || f === true || String(f).toLowerCase() === 'transverse');
+                            isPP = String(f).toUpperCase() === 'PP';
+                        }
+
+                        return { sgmtIndex, elev, relElev, isTrans, isPP };
+                    } else if (item && typeof item === 'object') {
+                        const sgmtIndex = Number(item.SGMT_INDEX ?? item.sgmt_index ?? idx + 1);
+                        const elev = Number(item.ELEVATION ?? item.elevation);
+                        const relElev = Number(item['AE-ELEV_DEM'] ?? item.AE_ELEV_DEM ?? item.relElev ?? 0);
+                        const transVal = String(item.TRANSVERSE ?? item.transverse ?? '').trim().toLowerCase();
+                        const ppVal = String(item.PP ?? item.pp ?? '').trim().toUpperCase();
+                        const isTrans = transVal === 'transverse' || transVal === '1' || transVal === 'true';
+                        const isPP = ppVal === 'PP' || ppVal === '1' || ppVal === 'TRUE';
+                        return { sgmtIndex, elev, relElev, isTrans, isPP };
+                    }
+                    return null;
+                }).filter(p => p && Number.isFinite(p.elev));
+            }
+
+            function findProfileForFeature(feature) {
+                if (!feature || !profilesData) return null;
+                const streamId = String(feature.get('STREAM_INDEX_NO') || feature.get('stream_index_no') || '').trim();
+                const mainRiv = String(feature.get('MAIN_RIV') || feature.get('main_riv') || '').trim();
+                const name = String(feature.get('NAME') || feature.get('RIVER_NAME') || feature.get('name') || '').trim();
+
+                if (streamId && profilesData[streamId]) return { key: streamId, raw: profilesData[streamId] };
+                if (mainRiv && profilesData[mainRiv]) return { key: mainRiv, raw: profilesData[mainRiv] };
+                if (name && profilesData[name]) return { key: name, raw: profilesData[name] };
+
+                // Fallback search inside profilesData object values if keyed differently
+                for (const [k, v] of Object.entries(profilesData)) {
+                    if (v && typeof v === 'object' && !Array.isArray(v)) {
+                        const vId = String(v.STREAM_INDEX_NO || v.stream_index_no || '').trim();
+                        if (streamId && vId === streamId && Array.isArray(v.points)) {
+                            return { key: k, raw: v.points };
+                        }
+                    }
+                }
+                return null;
+            }
+
+            // Active Profile State for hover & map cursor sync
+            let activeProfileState = null;
+
+            const profileDrawer = document.getElementById('profile-drawer');
+            const profileCanvas = document.getElementById('profile-canvas');
+            const profileTitleEl = document.getElementById('profile-title');
+            const profileSubtitleEl = document.getElementById('profile-subtitle');
+            const profileHoverEl = document.getElementById('profile-hover-readout');
+            const profileCloseBtn = document.getElementById('profile-close');
+
+            function closeProfileDrawer() {
+                profileDrawer.style.display = 'none';
+                activeProfileState = null;
+                profileHoverEl.textContent = '';
+                setProfileMapCursor(null);
+            }
+
+            profileCloseBtn.addEventListener('click', closeProfileDrawer);
+
+            function computeProfileLayout(width, height) {
+                const padLeft = 58;
+                const padRight = 56;
+                const padTop = 14;
+                const padBottom = 42;
+                return {
+                    padLeft,
+                    padRight,
+                    padTop,
+                    padBottom,
+                    plotW: Math.max(40, width - padLeft - padRight),
+                    plotH: Math.max(40, height - padTop - padBottom)
+                };
+            }
+
+            function drawProfileChart(hoverIdx = null) {
+                if (!activeProfileState) return;
+                const { pts, title, subtitle, streamCoords } = activeProfileState;
+                if (!pts.length) return;
+
+                const dpr = window.devicePixelRatio || 1;
+                const rect = profileCanvas.getBoundingClientRect();
+                const cssW = Math.max(200, rect.width || profileCanvas.clientWidth || 800);
+                const cssH = Math.max(140, rect.height || profileCanvas.clientHeight || 215);
+
+                profileCanvas.width = Math.round(cssW * dpr);
+                profileCanvas.height = Math.round(cssH * dpr);
+
+                const ctx = profileCanvas.getContext('2d');
+                ctx.save();
+                ctx.scale(dpr, dpr);
+                ctx.clearRect(0, 0, cssW, cssH);
+
+                const { padLeft, padTop, padBottom, plotW, plotH } = computeProfileLayout(cssW, cssH);
+
+                // Left axis bounds: River Elevation
+                let minElev = Infinity, maxElev = -Infinity;
+                // Right axis bounds: Relative Elevation
+                let minRel = Infinity, maxRel = -Infinity;
+                let minSgmt = Infinity, maxSgmt = -Infinity;
+
+                for (const p of pts) {
+                    if (p.elev < minElev) minElev = p.elev;
+                    if (p.elev > maxElev) maxElev = p.elev;
+                    if (Number.isFinite(p.relElev)) {
+                        if (p.relElev < minRel) minRel = p.relElev;
+                        if (p.relElev > maxRel) maxRel = p.relElev;
+                    }
+                    if (p.sgmtIndex < minSgmt) minSgmt = p.sgmtIndex;
+                    if (p.sgmtIndex > maxSgmt) maxSgmt = p.sgmtIndex;
+                }
+
+                if (minElev === maxElev) { minElev -= 10; maxElev += 10; }
+                const elevPad = (maxElev - minElev) * 0.06;
+                minElev -= elevPad;
+                maxElev += elevPad;
+
+                if (!Number.isFinite(minRel) || !Number.isFinite(maxRel)) {
+                    minRel = 0; maxRel = 100;
+                }
+                if (minRel === maxRel) { minRel -= 10; maxRel += 10; }
+                const relPad = (maxRel - minRel) * 0.08;
+                minRel -= relPad;
+                maxRel += relPad;
+
+                if (!Number.isFinite(minSgmt) || !Number.isFinite(maxSgmt)) {
+                    minSgmt = 1; maxSgmt = pts.length;
+                }
+
+                const n = pts.length;
+                const xAtIndex = (i) => padLeft + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+                const yElev = (val) => padTop + ((maxElev - val) / (maxElev - minElev)) * plotH;
+                const yRel = (val) => padTop + ((maxRel - val) / (maxRel - minRel)) * plotH;
+                const zeroRelY = yRel(Math.max(minRel, Math.min(maxRel, 0)));
+
+                // Horizontal grid lines & left/right axis ticks
+                const yTicks = 4;
+                ctx.font = '10.5px "Segoe UI", sans-serif';
+                ctx.textBaseline = 'middle';
+
+                for (let t = 0; t <= yTicks; t++) {
+                    const frac = t / yTicks;
+                    const y = padTop + frac * plotH;
+
+                    ctx.strokeStyle = '#eceff1';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(padLeft, y);
+                    ctx.lineTo(padLeft + plotW, y);
+                    ctx.stroke();
+
+                    const leftVal = maxElev - frac * (maxElev - minElev);
+                    ctx.fillStyle = '#1f78b4';
+                    ctx.textAlign = 'right';
+                    ctx.fillText(`${Math.round(leftVal)} m`, padLeft - 7, y);
+
+                    const rightVal = maxRel - frac * (maxRel - minRel);
+                    ctx.fillStyle = '#555';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(`${Math.round(rightVal)} m`, padLeft + plotW + 7, y);
+                }
+
+                // 1) Draw relative elevation bars (behind river elevation line)
+                const barW = Math.max(1.2, (plotW / n) * 0.78);
+                for (let i = 0; i < n; i++) {
+                    const p = pts[i];
+                    if (!Number.isFinite(p.relElev)) continue;
+                    const x = xAtIndex(i);
+                    const y = yRel(p.relElev);
+                    const top = Math.min(y, zeroRelY);
+                    const h = Math.max(1, Math.abs(zeroRelY - y));
+
+                    ctx.fillStyle = p.isTrans
+                        ? 'rgba(235, 87, 87, 0.78)'
+                        : 'rgba(155, 165, 175, 0.65)';
+                    ctx.fillRect(x - barW / 2, top, barW, h);
+                }
+
+                // 2) Draw River Elevation line (Left Axis)
+                ctx.strokeStyle = '#1f78b4';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                pts.forEach((p, i) => {
+                    const x = xAtIndex(i);
+                    const y = yElev(p.elev);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+
+                // 3) Draw Pour Point (PP) markers ONLY on the river elevation line
+                for (let i = 0; i < n; i++) {
+                    const p = pts[i];
+                    if (!p.isPP) continue;
+                    const px = xAtIndex(i);
+                    const py = yElev(p.elev);
+
+                    ctx.beginPath();
+                    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#e31a1c';
+                    ctx.fill();
+                    ctx.lineWidth = 1.4;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.stroke();
+                }
+
+                // Draw axes borders
+                ctx.strokeStyle = '#666';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(padLeft, padTop);
+                ctx.lineTo(padLeft, padTop + plotH);
+                ctx.lineTo(padLeft + plotW, padTop + plotH);
+                ctx.lineTo(padLeft + plotW, padTop);
+                ctx.stroke();
+
+                // Horizontal SGMT_INDEX axis labels with generous clearance above bottom margin
+                ctx.textBaseline = 'top';
+                const xTickCount = Math.min(8, Math.max(2, n));
+                for (let k = 0; k < xTickCount; k++) {
+                    const idx = xTickCount === 1 ? 0 : Math.round((k / (xTickCount - 1)) * (n - 1));
+                    const x = xAtIndex(idx);
+                    ctx.fillStyle = '#222';
+                    ctx.textAlign = k === 0 ? 'left' : (k === xTickCount - 1 ? 'right' : 'center');
+                    ctx.fillText(`SGMT_INDEX ${pts[idx].sgmtIndex}`, x, padTop + plotH + 7);
+                }
+
+                // Hover vertical guide & point highlight
+                if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
+                    const hp = pts[hoverIdx];
+                    const hx = xAtIndex(hoverIdx);
+                    const hyElev = yElev(hp.elev);
+
+                    ctx.save();
+                    ctx.strokeStyle = '#111111';
+                    ctx.lineWidth = 1.2;
+                    ctx.setLineDash([4, 3]);
+                    ctx.beginPath();
+                    ctx.moveTo(hx, padTop);
+                    ctx.lineTo(hx, padTop + plotH);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    // Highlight point on river elevation line
+                    ctx.beginPath();
+                    ctx.arc(hx, hyElev, 5.5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ff9900';
+                    ctx.fill();
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = '#111111';
+                    ctx.stroke();
+
+                    profileHoverEl.textContent =
+                        `SGMT_INDEX ${hp.sgmtIndex} | Elev: ${hp.elev.toFixed(1)} m | Rel. Elev: ${hp.relElev.toFixed(1)} m` +
+                        (hp.isTrans ? ' | Transverse' : ' | Non-Transverse') +
+                        (hp.isPP ? ' | Pour Point (PP)' : '');
+
+                    const progress = n > 1 ? hoverIdx / (n - 1) : 0;
+                    const mapCoord = interpolateCoordinateAlongStream(streamCoords, progress);
+                    setProfileMapCursor(mapCoord);
+                } else {
+                    profileHoverEl.textContent = streamCoords && streamCoords.length > 0
+                        ? 'Hover over profile to move position marker along stream on map'
+                        : '';
+                }
+
+                ctx.restore();
+            }
+
+            profileCanvas.addEventListener('mousemove', function (e) {
+                if (!activeProfileState || !activeProfileState.pts.length) return;
+                const rect = profileCanvas.getBoundingClientRect();
+                const mouseX = e.clientX - rect.left;
+                const { padLeft, plotW } = computeProfileLayout(rect.width, rect.height);
+                const n = activeProfileState.pts.length;
+
+                if (mouseX < padLeft - 4 || mouseX > padLeft + plotW + 4) {
+                    drawProfileChart(null);
+                    setProfileMapCursor(null);
                     return;
                 }
 
-                var lon = parseFloat(data[0].lon);
-                var lat = parseFloat(data[0].lat);
-                var searchedCoord = ol.proj.fromLonLat([lon, lat]);
+                const clampedX = Math.max(padLeft, Math.min(padLeft + plotW, mouseX));
+                const frac = plotW > 0 ? (clampedX - padLeft) / plotW : 0;
+                const idx = Math.max(0, Math.min(n - 1, Math.round(frac * (n - 1))));
+                drawProfileChart(idx);
+            });
 
-                // 1. Place the yellow dot at the exact searched coordinate
-                highlightSource.clear();
-                var locationDot = new ol.Feature({
-                    geometry: new ol.geom.Point(searchedCoord),
-                    isSearchMarker: true,
-                    label: data[0].display_name
-                });
-                highlightSource.addFeature(locationDot);
-                clearBtn.style.display = 'inline-block';
+            profileCanvas.addEventListener('mouseleave', function () {
+                drawProfileChart(null);
+                setProfileMapCursor(null);
+            });
 
-                // 2. Only auto-open a TD Reach popup if the search is directly on a reach (within 1.5 km)
-                var matchedFeature = null;
-                var searchBuffer = 1500;
-                if (tdReachLayer && tdReachLayer.getSource()) {
-                    var source = tdReachLayer.getSource();
-                    var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), searchBuffer);
-                    source.forEachFeatureIntersectingExtent(searchExtent, function(f) {
-                        if (!matchedFeature) matchedFeature = f;
+            window.addEventListener('resize', function () {
+                if (profileDrawer.style.display === 'block') {
+                    drawProfileChart(null);
+                }
+            });
+
+            function openProfileForFeature(feature) {
+                const found = findProfileForFeature(feature);
+                const riverName = feature.get('NAME') || feature.get('RIVER_NAME') || feature.get('MAIN_RIV_NAME') || 'Stream Reach';
+                const streamId = feature.get('STREAM_INDEX_NO') || feature.get('stream_index_no') || found?.key || '';
+                const streamCoords = extractStreamCoordinates(feature);
+
+                profileDrawer.style.display = 'block';
+                profileTitleEl.textContent = riverName;
+                setProfileMapCursor(null);
+
+                if (!found) {
+                    activeProfileState = null;
+                    profileSubtitleEl.textContent = `STREAM_INDEX_NO: ${streamId || 'N/A'} — No profile data found in stream_profiles.json`;
+                    profileHoverEl.textContent = '';
+                    const ctx = profileCanvas.getContext('2d');
+                    const rect = profileCanvas.getBoundingClientRect();
+                    ctx.clearRect(0, 0, rect.width || 600, rect.height || 200);
+                    return;
+                }
+
+                const pts = normalizeProfilePoints(found.raw);
+                if (!pts.length) {
+                    activeProfileState = null;
+                    profileSubtitleEl.textContent = `STREAM_INDEX_NO: ${streamId || found.key} — Empty profile series`;
+                    profileHoverEl.textContent = '';
+                    return;
+                }
+
+                const transCount = pts.filter(p => p.isTrans).length;
+                const nonTransCount = pts.length - transCount;
+
+                profileSubtitleEl.textContent =
+                    `STREAM_INDEX_NO: ${streamId || found.key} | Transverse: ${transCount} | Non-Transverse: ${nonTransCount}`;
+
+                activeProfileState = {
+                    pts,
+                    title: riverName,
+                    subtitle: profileSubtitleEl.textContent,
+                    streamCoords
+                };
+
+                drawProfileChart(null);
+            }
+
+            // Build Popup HTML
+            function buildFeedbackUrl(feature) {
+                const streamId = feature.get('STREAM_INDEX_NO') || feature.get('stream_index_no') || '';
+                const name = feature.get('NAME') || feature.get('RIVER_NAME') || '';
+                const infoText = `${name} (${streamId})`.trim();
+                const sep = FEEDBACK_FORM_BASE.includes('?') ? '&' : '?';
+                return `${FEEDBACK_FORM_BASE}${sep}${encodeURIComponent(PROFILE_ENTRY_ID)}=${encodeURIComponent(infoText)}`;
+            }
+
+            function openInfoCardForFeature(feature, coordinate) {
+                const props = feature.getProperties();
+                let rowsHtml = '';
+                for (const [key, val] of Object.entries(props)) {
+                    if (key === 'geometry' || val === null || val === undefined || val === '') continue;
+                    rowsHtml += `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(String(val))}</td></tr>`;
+                }
+
+                const feedbackUrl = buildFeedbackUrl(feature);
+                const streamId = String(feature.get('STREAM_INDEX_NO') || feature.get('stream_index_no') || '');
+
+                popupContent.innerHTML =
+                    `<div class="popup-action-row">` +
+                    `<a class="popup-feedback-btn" href="${feedbackUrl}" target="_blank" rel="noopener noreferrer">Report / Comment</a>` +
+                    `<button type="button" class="popup-deeplink-btn" id="copy-deeplink-btn">Copy Deep Link</button>` +
+                    `</div>` +
+                    `<table>${rowsHtml}</table>`;
+
+                popupOverlay.setPosition(coordinate);
+
+                const copyBtn = document.getElementById('copy-deeplink-btn');
+                if (copyBtn) {
+                    copyBtn.addEventListener('click', () => {
+                        const url = new URL(window.location.href);
+                        if (streamId) url.searchParams.set('stream', streamId);
+                        if (coordinate) {
+                            const lonLat = ol.proj.toLonLat(coordinate, mapProj);
+                            url.searchParams.set('lon', lonLat[0].toFixed(5));
+                            url.searchParams.set('lat', lonLat[1].toFixed(5));
+                        }
+                        navigator.clipboard?.writeText(url.toString()).then(() => {
+                            copyBtn.textContent = 'Copied!';
+                            setTimeout(() => { copyBtn.textContent = 'Copy Deep Link'; }, 1400);
+                        }).catch(() => {});
                     });
                 }
-
-                // 3. Center on the searched location and display popup
-                map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
-
-                if (matchedFeature) {
-                    renderFeaturePopup(matchedFeature, searchedCoord);
-                } else {
-                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
-                    overlay.setPosition(searchedCoord);
-                }
-            })
-            .catch(function(err) {
-                searchBtn.textContent = '🔍';
-                console.error("Geocoding failed:", err);
-                alert("Error retrieving location data.");
-            });
-        }
-
-        document.getElementById('search-btn').onclick = runSearch;
-        document.getElementById('search-input').addEventListener('keydown', function(e) { 
-            if (e.key === "Enter") {
-                e.preventDefault();
-                runSearch();
             }
-        });
 
-        function getVectorStyle(color, width, radius, strokeColor, isTdReach) {
-            return function(feature, resolution) {
-                var finalRadius = resolution > 10000 ? radius * 0.6 : radius;
-                var finalWidth = resolution > 10000 ? width * 0.8 : width;
-                var lineDash = null;
+            function escapeHtml(str) {
+                return str
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
 
-                if (isTdReach) {
-                    var idMethod = (feature.get('ID_METHOD') || feature.get('id_method') || '').toString().trim().toLowerCase();
-                    if (idMethod === 'visual verification only') {
-                        lineDash = [6, 6];
+            // Map Click Handler
+            map.on('singleclick', function (evt) {
+                let hitFeature = null;
+                map.forEachFeatureAtPixel(evt.pixel, function (feat, layer) {
+                    if (layer === profileCursorLayer) return false;
+                    hitFeature = feat;
+                    return true;
+                }, { hitTolerance: 6 });
+
+                if (!hitFeature) {
+                    if (clickMode === 'info' || clickMode === 'both') {
+                        popupOverlay.setPosition(undefined);
+                    }
+                    return;
+                }
+
+                if (clickMode === 'info' || clickMode === 'both') {
+                    openInfoCardForFeature(hitFeature, evt.coordinate);
+                }
+                if (clickMode === 'profile' || clickMode === 'both') {
+                    openProfileForFeature(hitFeature);
+                }
+            });
+
+            // Pointer cursor feedback over selectable features
+            map.on('pointermove', function (evt) {
+                if (evt.dragging) return;
+                const hit = map.hasFeatureAtPixel(evt.pixel, {
+                    hitTolerance: 6,
+                    layerFilter: (lyr) => lyr !== profileCursorLayer
+                });
+                map.getTargetElement().style.cursor = hit ? 'pointer' : '';
+            });
+
+            // Search functionality
+            const searchInput = document.getElementById('search-input');
+            const clearSearchBtn = document.getElementById('clear-search-btn');
+            const searchBtn = document.getElementById('search-btn');
+
+            searchInput.addEventListener('input', () => {
+                clearSearchBtn.style.display = searchInput.value.length > 0 ? 'block' : 'none';
+            });
+
+            clearSearchBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                clearSearchBtn.style.display = 'none';
+            });
+
+            async function performSearch() {
+                const q = searchInput.value.trim();
+                if (!q) return;
+
+                // First search loaded vector features by river name or STREAM_INDEX_NO
+                const ql = q.toLowerCase();
+                const searchSources = [reachSource, exorheicSource, endorheicSource, ppSource];
+                for (const src of searchSources) {
+                    const match = src.getFeatures().find(f => {
+                        const name = String(f.get('NAME') || f.get('RIVER_NAME') || f.get('MAIN_RIV_NAME') || '').toLowerCase();
+                        const sid = String(f.get('STREAM_INDEX_NO') || '').toLowerCase();
+                        return name.includes(ql) || sid === ql;
+                    });
+                    if (match && match.getGeometry()) {
+                        const extent = match.getGeometry().getExtent();
+                        map.getView().fit(extent, { padding: [60, 60, 260, 60], maxZoom: 11, duration: 500 });
+                        const center = ol.extent.getCenter(extent);
+                        if (clickMode === 'info' || clickMode === 'both') openInfoCardForFeature(match, center);
+                        if (clickMode === 'profile' || clickMode === 'both') openProfileForFeature(match);
+                        return;
                     }
                 }
 
-                return new ol.style.Style({
-                    stroke: new ol.style.Stroke({
-                        color: color,
-                        width: finalWidth,
-                        lineDash: lineDash,
-                        lineCap: 'butt'
-                    }),
-                    image: new ol.style.Circle({
-                        radius: finalRadius,
-                        fill: new ol.style.Fill({ color: color }),
-                        stroke: new ol.style.Stroke({ color: strokeColor, width: 1.2 })
-                    })
-                });
-            };
-        }
-
-        function loadR2Layer(fileName, color, width, layerTitle, zIndex, radius, strokeColor, type) {
-            const url = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/" + fileName.replace(/ /g, "%20") + "?v=" + Date.now();
-            const isTdReach = (fileName === 'TD reach.fgb');
-
-            let titleHtml = '';
-            if (isTdReach) {
-                titleHtml = `
-                    <span>TD reach</span>
-                    <span class="sub-legend-group">
-                        <span class="sub-legend-item">
-                            <span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>
-                            <span>REM algorithm+visual verification</span>
-                        </span>
-                        <span class="sub-legend-item">
-                            <span class="legend-icon legend-line-dashed"></span>
-                            <span>Visual verification only</span>
-                        </span>
-                    </span>
-                `;
-            } else {
-                let iconHtml = type === 'circle'
-                    ? `<span class="legend-icon legend-circle" style="background:${color}; border-color:${strokeColor}; width:${radius*1.6}px; height:${radius*1.6}px;"></span>`
-                    : `<span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>`;
-                titleHtml = iconHtml + layerTitle;
+                // Fallback to Nominatim geocoding
+                try {
+                    const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+                    const results = await resp.json();
+                    if (Array.isArray(results) && results.length > 0) {
+                        const r = results[0];
+                        const coord = ol.proj.fromLonLat([parseFloat(r.lon), parseFloat(r.lat)], mapProj);
+                        map.getView().animate({ center: coord, zoom: 7, duration: 500 });
+                    }
+                } catch (_) {}
             }
 
-            const source = new ol.source.Vector({ loader: function(extent, resolution, projection) { 
-                fetch(url).then(res => res.arrayBuffer()).then(async buf => { 
-                    const iter = flatgeobuf.deserialize(new Uint8Array(buf)); 
-                    for await (const f of iter) { f.getGeometry().transform('EPSG:4326', projection); this.addFeature(f); } 
-                }); 
-            } });
-            const layer = new ol.layer.Vector({
-                title: titleHtml,
-                source: source,
-                zIndex: zIndex,
-                style: getVectorStyle(color, width, radius, strokeColor, isTdReach)
+            searchBtn.addEventListener('click', performSearch);
+            searchInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') performSearch();
             });
-            overlayGroup.getLayers().push(layer);
-            ls.renderPanel(); 
-            
-            // Store reference to TD reach layer for spatial search matching
-            if (isTdReach) {
-                tdReachLayer = layer;
-            }
-        }
 
-        loadR2Layer('TD watersheds endorheic streams.fgb', '#845232', 1.8, 'TD watershed endorheic', 1, 0, '', 'line');
-        loadR2Layer('TD watersheds exorheic streams.fgb', '#1f78b4', 1.8, 'TD watershed exorheic', 2, 0, '', 'line');
-        loadR2Layer('TD reach.fgb', '#e31a1c', 3.0, 'TD reach', 100, 0, '', 'line');
-        loadR2Layer('points upstream of pp.fgb', '#ffffff', 1, 'Points upstream of PP', 110, 3.5, '#333', 'circle');
-        loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle');
-        loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
+            // Initialize all R2 datasets
+            async function initData() {
+                try {
+                    await Promise.all([
+                        loadFgbToSource('TD watersheds endorheic streams.fgb', endorheicSource),
+                        loadFgbToSource('TD watersheds exorheic streams.fgb', exorheicSource),
+                        loadFgbToSource('TD reach.fgb', reachSource),
+                        loadFgbToSource('points upstream of pp.fgb', upstreamSource),
+                        loadFgbToSource('points downstream of pp.fgb', downstreamSource),
+                        loadFgbToSource('pour points into the td.fgb', ppSource),
+                        loadProfilesJson()
+                    ]);
 
-        ls.showPanel();
-        
-        map.on('singleclick', function(evt) {
-            var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
-                if (f.get('isSearchMarker')) {
-                    // Clicking the yellow dot re-opens its location label if the popup was closed
-                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + f.get('label') + '</span>';
-                    overlay.setPosition(evt.coordinate);
-                    return 'handled';
+                    // Optional deep-link query support (?stream=...)
+                    const params = new URLSearchParams(window.location.search);
+                    const targetStream = params.get('stream');
+                    if (targetStream) {
+                        const match = reachSource.getFeatures().find(f =>
+                            String(f.get('STREAM_INDEX_NO') || '') === targetStream
+                        );
+                        if (match && match.getGeometry()) {
+                            const extent = match.getGeometry().getExtent();
+                            map.getView().fit(extent, { padding: [60, 60, 260, 60], maxZoom: 11 });
+                            openProfileForFeature(match);
+                        }
+                    }
+                } catch (err) {
+                    console.error('Failed to initialize R2 datasets:', err);
                 }
-                return f;
-            });
-            if (feature && feature !== 'handled') {
-                renderFeaturePopup(feature, evt.coordinate);
-            } else if (!feature) { 
-                overlay.setPosition(undefined); 
             }
-        });
 
-        map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
+            initData();
         </script>
     </body>
 </html>
