@@ -24,7 +24,7 @@
   var META = document.querySelector('meta[name="wgp-profiles"]');
   var R2 = 'https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/profiles/v1/';
   var candidates = qp ? [qp] : LOCAL ? ['tools/wgprofile/out/']
-    : META && META.content ? [META.content] : ['profiles/v1/', R2];
+    : (META && META.content ? [META.content] : []).concat(['profiles/v1/', R2]);   // the meta first, the rest as fallbacks
   candidates = candidates.map(function (b) { return /\/$/.test(b) ? b : b + '/'; });
   var BASE = candidates[0];
 
@@ -86,7 +86,7 @@
   #wgp .x:hover { color:#222; }
   #wgp .body { flex:1; display:flex; min-height:0; }
   #wgp .main { flex:3; display:flex; flex-direction:column; min-width:0; min-height:0; position:relative; }
-  #wgp .side { flex:1.1; display:flex; flex-direction:column; border-left:1px solid #eee; min-width:220px; min-height:0; overflow-y:auto; }
+  #wgp .side { flex:1.1; display:flex; flex-direction:column; border-left:1px solid #eee; min-width:220px; min-height:0; overflow-y:auto; overflow-x:hidden; }
   #wgp svg { display:block; width:100%; font-size:10.5px; user-select:none; min-height:0; }
   #wgp svg text { fill:var(--t2); }
   #wgp .grid line { stroke:var(--grid); }
@@ -200,7 +200,7 @@
     <header>
       <span class="wgp-nav" title="Step through the river list ( [ and ] keys )"><button id="wgp-prev" title="Previous river in the list ( [ )">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list ( ] )">▶</button><button id="wgp-listbtn" title="Show the list of processed rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
-      <button id="wgp-share" title="Copy a link to this river with the current plug, lake and water level">🔗 Copy link</button>
+      <button id="wgp-share" title="Copy a link to this river as you see it: plug, lake, water level, zooms, river list, tray height and units">🔗 Copy link</button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
     </header>
@@ -413,7 +413,7 @@
     if (!entry) return;
     mapArrowKeys(false);
     var my = ++seq; currentId = id;
-    restore = st && st.km != null ? st : null; pinS = null;
+    restore = st || null; pinS = null;
     ensureMapLayer();
     if (typeof syncList === 'function') syncList();
     root.classList.add('open');
@@ -430,7 +430,18 @@
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       // Each river opens with the plug size its valley floor needs (see autoPlug).
       auto = autoPlug(d); opt.r = auto.idx;
-      var rs = restore; restore = null;
+      var ui = restore; restore = null;
+      var rs = ui && ui.km != null ? ui : null;
+      if (ui && ui.x && ui.x[1] > ui.x[0]) view = [Math.max(view[0], ui.x[0]), Math.min(view[1], ui.x[1])];   // the link's profile zoom
+      if (ui && ui.map === 'close') {   // the lake's close-up, fitted to this screen
+        mapMode = 'close';
+        var cb = document.getElementById('wgp-closeup'); if (cb) cb.classList.add('on');
+      }
+      else if (ui && ui.map) {                           // a locked zoom: that exact view, kept locked
+        mapMode = 'link';
+        map.getView().setCenter(ol.proj.fromLonLat([ui.map[0], ui.map[1]])); map.getView().setZoom(ui.map[2]);
+        setLock(map.getView().getResolution());
+      }
       if (rs) {  // a shared link: its plug radius, and no automatic plug
         var ri = d.spill.radii_m.indexOf(rs.plug);
         if (ri >= 0) opt.r = ri;
@@ -453,6 +464,7 @@
           var k = nearestSpill(rs.km);
           pinS = D.s_km[D.spill.i[k]];
           setPlug(k, rs.lvl);   // zooms the map to the lake once the terrain loads
+          if (mapMode === 'link') lake.panPending = false;   // the link's own view, not a pan to the plug
         }
       });
     }).catch(function (e) {
@@ -590,7 +602,7 @@
     sharedExtent().then(function (ext) {
       if (!D || D.id !== id) return;
       lake.sharedExt = ext;
-      if (mapMode === 'shared') map.getView().fit(ext, { padding: mapPad(), duration: 400, maxZoom: 14 });
+      if (mapMode === 'shared') map.getView().fit(ext, { padding: mapPad(), duration: 400, maxZoom: 14 });   // 'link': a shared link's view stays
     }).catch(function () { fitMap(); });
   }
   // Z on: close-up of the current lake (releases a zoom lock). Z off: the river's full
@@ -1098,7 +1110,17 @@
       (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n" title="km from the published pour point (+ downstream)">vs pub.</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
                   : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
       '';
+    fitSide();
   }
+  // The side pane is as wide as its widest part (the candidate table) needs, so it never
+  // scrolls sideways; the profile charts take what is left (they redraw on resize).
+  function fitSide() {
+    var s = root.querySelector('.side'); if (!s) return;
+    s.style.minWidth = '';
+    var need = s.scrollWidth + (s.offsetWidth - s.clientWidth);   // content + its vertical scrollbar
+    s.style.minWidth = Math.max(220, need) + 'px';
+  }
+  window.addEventListener('resize', function () { if (D) fitSide(); });
 
   // ------------------------------------------------------------ review
   // A river's review status comes from its picks: none = not reviewed; only
@@ -1861,10 +1883,12 @@
   // ------------------------------------------------------------ deep links
   // ?td=<TD_INDEX_NO> centres the map on that TD's pour point, opens its popup,
   // and opens its profile when there is one. Works for every TD, profile or not.
+  // The plug and the UI state a link can carry (see shareLink).
+  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'status', 'sort', 'h', 'u'];
   function tdLink(id, st) {
     var q = new URLSearchParams(location.search);
     q.set('td', id);
-    ['km', 'plug', 'lvl'].forEach(function (k) { if (st && st[k] != null) q.set(k, st[k]); else q.delete(k); });
+    LINK_KEYS.forEach(function (k) { if (st && st[k] != null) q.set(k, st[k]); else q.delete(k); });
     return location.origin + location.pathname + '?' + q.toString().replace(/\+/g, '%20');
   }
 
@@ -1883,15 +1907,58 @@
     return hit;
   }
 
-  // A shared link's plug: &km=<plug station>&plug=<radius m>&lvl=<water level above the bed, m>.
+  // A shared link's state for the open river:
+  //   &km=<plug station>&plug=<radius m>&lvl=<water level above the bed, m>
+  //   &x=<from>,<to>   the profile zoomed to that stretch (km)
+  //   &map=close       the lake's close-up;  &map=<lon>,<lat>,<zoom>  a locked map view
   function linkState() {
     var q = new URLSearchParams(location.search), num = function (k) { var v = q.get(k); return v == null || v === '' || isNaN(+v) ? null : +v; };
-    return num('km') == null ? null : { km: num('km'), plug: num('plug'), lvl: num('lvl') };
+    var nums = function (k, n) { var a = (q.get(k) || '').split(',').map(Number); return a.length === n && a.every(isFinite) ? a : null; };
+    var st = { km: num('km'), plug: num('plug'), lvl: num('lvl'), x: nums('x', 2), map: q.get('map') === 'close' ? 'close' : nums('map', 3) };
+    return st.km != null || st.x || st.map ? st : null;
   }
-  // The open river's link, with the current plug and water level when there is one.
+  // The rest of the UI a link carries, applied once when the page loads:
+  //   &list=1 the river list open (&area=c:<continent>|b:<basin>|r:<drawn region>, &status=, &sort=)
+  //   &h=<tray height px>   &u=ft   feet
+  function applyLinkUi() {   // called once the river list exists
+    var q = new URLSearchParams(location.search);
+    var h = +q.get('h');
+    if (h) root.style.height = Math.max(260, Math.min(window.innerHeight * 0.85, h)) + 'px';
+    if (q.get('u') === 'ft') { var b = document.querySelector('#wgp-units button[data-v=ft]'); if (b) b.click(); }
+    if (q.get('list') === '1') {
+      // the sender's filters for this visit (saved only if you change them). A drawn region
+      // only exists in the browser that drew it; elsewhere it falls back to all rivers.
+      RL.st.region = /^(c|b|r):/.test(q.get('area') || '') ? q.get('area') : '';
+      RL.st.status = q.get('status') || '';
+      RL.st.sort = q.get('sort') || 'name';
+      var st = document.getElementById('wgp-rl-status'), so = document.getElementById('wgp-rl-sort');
+      if (st) st.value = RL.st.status; if (so) so.value = RL.st.sort;
+      var t = setInterval(function () {   // once the map is there (the list shifts it over)
+        if (typeof map === 'undefined' || !map.getView) return;
+        clearInterval(t); showList(true);
+      }, 100);
+    }
+  }
+  // The open river's link: the current plug and water level when there is one, and the UI
+  // state (river list, tray height, units, profile zoom, map close-up or locked view).
   function shareLink() {
-    var st = null;
-    if (D && lake.k != null) st = { km: D.s_km[D.spill.i[lake.k]].toFixed(1), plug: +spillKey(), lvl: Math.round(lake.level) };
+    var st = {};
+    if (D && lake.k != null) { st.km = D.s_km[D.spill.i[lake.k]].toFixed(1); st.plug = +spillKey(); st.lvl = Math.round(lake.level); }
+    if (view && (view[0] > D.s_km[0] + 0.05 || view[1] < D.s_km[D.s_km.length - 1] - 0.05)) st.x = view[0].toFixed(1) + ',' + view[1].toFixed(1);
+    var v = map.getView();
+    if (mapMode === 'close') st.map = 'close';
+    else if (zoomLock) {
+      var c = ol.proj.toLonLat(v.getCenter());
+      st.map = c[0].toFixed(5) + ',' + c[1].toFixed(5) + ',' + v.getZoom().toFixed(2);
+    }
+    if (rl.classList.contains('open')) {
+      st.list = 1;
+      if (RL.st.region) st.area = RL.st.region;
+      if (RL.st.status) st.status = RL.st.status;
+      if (RL.st.sort && RL.st.sort !== 'name') st.sort = RL.st.sort;
+    }
+    st.h = Math.round(root.getBoundingClientRect().height);
+    if (ft) st.u = 'ft';
     return tdLink(D.id, st);
   }
   document.getElementById('wgp-share').addEventListener('click', function () {
@@ -2262,6 +2329,7 @@
   rlBtn.addEventListener('click', function () { showList(true); });
   document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
   document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
+  applyLinkUi();
   document.getElementById('wgp-prev').addEventListener('click', function () { step(-1); });
   document.getElementById('wgp-next').addEventListener('click', function () { step(1); });
   document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
