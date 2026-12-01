@@ -16,12 +16,15 @@
   // Where profiles live, first match wins:
   //   ?profiles=<url>                      explicit override, for testing
   //   tools/wgprofile/out/                 on localhost: the local pipeline output
+  //   <meta name="wgp-profiles" content>   a site's own setting (e.g. a test site's bucket)
   //   profiles/v1/ next to this page       a site that hosts its own profiles
   //   R2 bucket profiles/v1/               the published set
   var qp = new URLSearchParams(location.search).get('profiles');
   var LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  var META = document.querySelector('meta[name="wgp-profiles"]');
   var R2 = 'https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/profiles/v1/';
-  var candidates = qp ? [qp] : LOCAL ? ['tools/wgprofile/out/'] : ['profiles/v1/', R2];
+  var candidates = qp ? [qp] : LOCAL ? ['tools/wgprofile/out/']
+    : META && META.content ? [META.content] : ['profiles/v1/', R2];
   candidates = candidates.map(function (b) { return /\/$/.test(b) ? b : b + '/'; });
   var BASE = candidates[0];
 
