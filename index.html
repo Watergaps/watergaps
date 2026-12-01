@@ -24,6 +24,20 @@
     .leaflet-top.leaflet-left {
       top: 12px;
       left: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .leaflet-top.leaflet-left .map-title-box {
+      order: 1;
+      margin: 0;
+    }
+
+    .leaflet-top.leaflet-left .leaflet-control-zoom {
+      order: 2;
+      margin: 0;
+      align-self: flex-start;
     }
 
     .map-title-box {
@@ -593,11 +607,11 @@
           <span>OpenStreetMap</span>
         </label>
         <label class="layer-item">
-          <input type="radio" name="basemap" value="esriTopo" checked />
+          <input type="radio" name="basemap" value="esriTopo" />
           <span>Esri World Topo</span>
         </label>
         <label class="layer-item">
-          <input type="radio" name="basemap" value="openTopo" />
+          <input type="radio" name="basemap" value="openTopo" checked />
           <span>OpenTopoMap</span>
         </label>
       </div>
@@ -694,7 +708,7 @@
         attribution: "&copy; OpenTopoMap"
       })
     };
-    basemaps.esriTopo.addTo(map);
+    basemaps.openTopo.addTo(map);
 
     map.createPane("paneStreams");
     map.getPane("paneStreams").style.zIndex = 410;
