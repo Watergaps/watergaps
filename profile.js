@@ -520,7 +520,7 @@
     var a = nearestIdx(view[0]), b = nearestIdx(view[1]);
     var coords = []; for (var i = a; i <= b; i++) coords.push(ol.proj.fromLonLat([D.lon[i], D.lat[i]]));
     var ext = ol.extent.boundingExtent(coords);
-    map.getView().fit(ext, { padding: [90, 320, root.clientHeight + 30, 60], duration: 400, maxZoom: 13,
+    map.getView().fit(ext, { padding: [90, 70, root.clientHeight + 30, 60], duration: 400, maxZoom: 13,
                              callback: function () { requestAnimationFrame(keepPopupAboveDrawer); } });
   }
   // One map view per river, so lakes can be compared at the same scale: on opening,
@@ -579,7 +579,7 @@
     });
     return chain.then(function () { return ext; });
   }
-  var mapPad = function () { return [90, 320, root.clientHeight + 30, 60]; };
+  var mapPad = function () { return [90, 70, root.clientHeight + 30, 60]; };
   function fitShared() {
     if (!D) return;
     var id = D.id;
@@ -1851,7 +1851,9 @@
       root.classList.toggle('tighter', level >= 2);
     }).observe(main);
   })();
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && D) close(); });
+  document.addEventListener('keydown', function (e) {   // Esc closes the tray, but not from a text box
+    if (e.key === 'Escape' && D && !(e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))) close();
+  });
 
   // ------------------------------------------------------------ deep links
   // ?td=<TD_INDEX_NO> centres the map on that TD's pour point, opens its popup,
@@ -2099,7 +2101,7 @@
   }
   function fitBox(b) {
     var e = ol.proj.transformExtent(b, 'EPSG:4326', 'EPSG:3857');
-    map.getView().fit(e, { padding: [90, 320, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60], duration: 400 });
+    map.getView().fit(e, { padding: [90, 70, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60], duration: 400 });
   }
   function renderAreaOptions() {
     if (!RL.rows) return;

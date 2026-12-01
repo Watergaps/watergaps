@@ -17,11 +17,15 @@
             
             /* Left side: Title & Zoom */
             #title-box { left: 10px; width: 280px; }
-            #title-box h1 { margin: 0; font-size: 19px; color: #333; font-weight: 600; letter-spacing: -0.5px; }
+            #title-box h1 { margin: 0; font-size: 19px; color: #333; font-weight: 600; letter-spacing: -0.5px; white-space: nowrap; }
             .ol-zoom { top: 105px !important; left: 10px !important; }
 
             /* Right side: Sidebar Column */
-            #abstract-box { right: 20px; width: 260px; padding: 12px; }
+            /* the description: a wide, short strip between the title box and the search / layers buttons */
+            #abstract-box { left: 332px; right: 128px; top: 10px; width: auto; max-width: 760px; box-sizing: border-box; padding: 7px 12px; }
+            #abstract-box p { display: inline; }
+            #abstract-box .disclaimer { display: inline !important; margin: 0 0 0 6px !important; padding: 0 !important; border: 0 !important; }
+            @media (max-width: 900px) { #abstract-box { display: none; } }
             #abstract-box p { margin: 0; font-size: 11px; color: #444; line-height: 1.4; }
             #abstract-box .disclaimer { display: block; margin-top: 6px; font-style: italic; font-size: 10px; color: #8e44ad; border-top: 1px solid #eee; padding-top: 4px; }
             #abstract-box .disclaimer a { color: #8e44ad; text-decoration: underline; font-weight: 600; }
@@ -29,15 +33,16 @@
             
             #search-container {
                 position: absolute;
-                top: 115px; 
-                right: 20px;
+                top: 10px;
+                right: 66px;
                 z-index: 1000;
                 display: flex;
                 background: white;
                 border: 1px solid #ccc;
                 border-radius: 2px;
-                width: 286px; 
+                width: 286px;
                 overflow: hidden;
+                transition: width 0.15s;
                 box-shadow: 0 1px 5px rgba(0,0,0,0.1);
             }
             #search-input { border: none; padding: 8px 12px; font-size: 12px; flex-grow: 1; outline: none; }
@@ -45,8 +50,11 @@
             #clear-search-btn:hover { color: #222; }
             #search-btn { background: #444; color: white; border: none; padding: 0 15px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
             #search-btn:hover { background: #222; }
+            #search-container.collapsed { width: 40px; }
+            #search-container.collapsed #search-input, #search-container.collapsed #clear-search-btn { display: none !important; }
+            #search-container.collapsed #search-btn { padding: 0; width: 40px; height: 38px; }
 
-            .layer-switcher { top: 160px !important; right: 20px !important; z-index: 2000 !important; }
+            .layer-switcher { top: 10px !important; right: 20px !important; z-index: 2000 !important; }
             .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 250px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
             .layer-switcher button { width: 38px !important; height: 38px !important; background-color: #444444 !important; background-image: none !important; border: 2px solid #fff !important; border-radius: 4px !important; box-shadow: 0 2px 5px rgba(0,0,0,0.3) !important; }
             .layer-switcher button::after { content: '≡'; color: white; font-size: 28px; font-weight: bold; line-height: 32px; }
@@ -117,7 +125,7 @@
             </span>
         </div>
 
-        <div id="search-container">
+        <div id="search-container" class="collapsed">
             <input type="text" id="search-input" placeholder="Search river or location...">
             <button id="clear-search-btn" title="Clear search marker">✖</button>
             <button id="search-btn">🔍</button>
@@ -136,7 +144,7 @@
         var overlayGroup = new ol.layer.Group({ title: 'Overlays', layers: [openTopo] });
         var map = new ol.Map({ target: 'map', overlays: [overlay], layers: [new ol.layer.Group({title:'Base Maps', layers:[esriTopo]}), overlayGroup], view: new ol.View({ center: [0, 0], zoom: 3 }) });
 
-        var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: false });
+        var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: true });
         map.addControl(ls);
 
         // Search Marker Overlay Layer (rendered directly on map at maximum zIndex)
@@ -365,7 +373,27 @@
         loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle');
         loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
 
-        ls.showPanel();
+        // The layers panel, the description and the search start folded away: the ≡
+        // button, the ⓘ next to the title and the 🔍 button (or the / key) open them.
+        (function () {
+            var sc = document.getElementById('search-container'), si = document.getElementById('search-input');
+            // The search box and the layers panel share the top-right corner: opening one closes the other.
+            var expand = function () { ls.hidePanel(); sc.classList.remove('collapsed'); setTimeout(function () { si.focus(); }, 0); };
+            ls.on('show', function () { sc.classList.add('collapsed'); si.blur(); });
+            var sb = document.getElementById('search-btn');
+            sb.onclick = function () {
+                if (sc.classList.contains('collapsed')) expand();
+                else if (si.value.trim()) runSearch();
+                else sc.classList.add('collapsed');      // empty: the button closes it again
+            };
+            si.addEventListener('blur', function () { setTimeout(function () { if (!si.value.trim() && !sc.contains(document.activeElement)) sc.classList.add('collapsed'); }, 150); });
+            si.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); si.value = ''; si.blur(); sc.classList.add('collapsed'); } });
+            document.addEventListener('keydown', function (e) {
+                if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+                if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+                e.preventDefault(); expand();
+            });
+        })();
         
         map.on('singleclick', function(evt) {
             var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
@@ -386,6 +414,6 @@
 
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
-        <script src="profile.js?v=2026-11-30.65"></script>
+        <script src="profile.js?v=2026-11-30.67"></script>
     </body>
 </html>
