@@ -244,7 +244,7 @@
           <div class="rv-top"><b>Your review</b><span id="wgp-rv-state" class="rv-st"></span><span id="wgp-rv-prog" class="k"></span>
             <span class="sp"></span><span id="wgp-rv-save"></span></div>
           <div class="rv-row">
-            <button class="rv" data-rv="published" title="The published pour point is right (key 1 records it and goes to the next river)"></button>
+            <button class="rv" data-rv="published" title="The published pour point is right (0 selects it, Space picks it; Shift+Enter records it and goes to the next river)"></button>
             <button class="rv" data-rv="prediction" title="Record the predicted pour point as this river's pour point"></button>
             <button class="rv" data-rv="plugged"></button>
           </div>
@@ -254,7 +254,7 @@
             <button id="wgp-rv-done" class="rv" title="Done with this river: go to the next unreviewed one (Enter). With nothing picked yet, picks the highlighted candidate first.">Done → next<kbd>⏎</kbd></button>
             <span class="sp"></span>
             <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
-            <span class="kbdhelp" title="Keys: ↓ ↑ step through the candidates (published first, then outlets by rank) · Space pick · Enter done → next river · 1 published is right → next · N / P next / previous · Z close-up on/off · [ ] step through the list">⌨ keys</span>
+            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter done → next river · Shift+Enter published is right → next · N / P next / previous · Z close-up on/off · [ ] step through the list">⌨ keys</span>
           </div>
           <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
@@ -884,7 +884,7 @@
     hoverLayer(svg, base);
     // First draw of this TD: a reviewed river opens on its highest-ranked pick (a picked
     // outlet, best rank first; else a plugged point picked by hand; else the published
-    // pour point); an unreviewed one on the first candidate, the published pour point.
+    // pour point); an unreviewed one on candidate #1 (else the published pour point).
     // The map fits all the river's lakes once (fitShared, from open()).
     if (lake.autoFor !== D.id) {
       lake.autoFor = D.id;
@@ -896,7 +896,8 @@
       });
       if (best >= 0) showCand(best);
       else if (other) { cand.i = -1; setPlug(spillNearest(other.s_km), null); }
-      else showCand(0);
+      else if (mine.length) showCand(0);                 // only the published pour point is picked
+      else showCand(cand.list.length > 1 ? 1 : 0);       // not reviewed: candidate #1, else the published point
     }
   }
 
@@ -1073,6 +1074,12 @@
     if (!D || !cand.list.length) return;
     cand.i = Math.max(0, Math.min(cand.list.length - 1, i));
     setPlug(cand.list[cand.i].k, null);
+  }
+  function candPicked(c) {
+    return myPicks().some(function (p) {
+      return c.kind === 'published' ? p.source === 'published pour point'
+        : p.source !== 'published pour point' && Math.abs(p.s_km - c.s) < 0.6;
+    });
   }
   function candPick(c) {
     return c.kind === 'published' ? makePick('published pour point', null)
@@ -1921,9 +1928,18 @@
     if (!D || !root.classList.contains('open')) return;
     var k = ev.key, c = cand.list[cand.i];
     if (k === 'ArrowDown' || k === 'ArrowUp') { ev.preventDefault(); showCand(cand.i < 0 ? 0 : cand.i + (k === 'ArrowDown' ? 1 : -1)); }
-    else if (k === ' ') { ev.preventDefault(); if (c) togglePick(candPick(c)); }
+    else if (/^[0-9]$/.test(k)) {   // 0 = the published pour point, 1-9 = outlet with that rank
+      ev.preventDefault();
+      if (+k < cand.list.length) showCand(+k); else toast('No candidate #' + k + ' on this river.');
+    }
+    else if (k === ' ') {           // add only: Delete removes
+      ev.preventDefault();
+      if (c && !candPicked(c)) togglePick(candPick(c));
+      else if (c) toast('Already picked. Delete (or Backspace) removes it.');
+    }
+    else if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); if (c && candPicked(c)) togglePick(candPick(c)); }
+    else if (k === 'Enter' && ev.shiftKey) { ev.preventDefault(); publishedRight(); }
     else if (k === 'Enter') { ev.preventDefault(); doneRiver(); }
-    else if (k === '1') { ev.preventDefault(); publishedRight(); }
     else if (k === 'n' || k === 'N') { ev.preventDefault(); timelineNext(); }
     else if (k === 'p' || k === 'P') { ev.preventDefault(); goReviewed(1); }
     else if (k === 'z' || k === 'Z') { ev.preventDefault(); closeUp(mapMode !== 'close'); }
