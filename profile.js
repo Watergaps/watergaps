@@ -251,10 +251,10 @@
           <div class="rv-row">
             <button id="wgp-rv-back" title="The river you reviewed before this one (key P)" disabled>◀<kbd>P</kbd></button>
             <button id="wgp-rv-fwd" title="Forward: the river you reviewed after this one, or the next unreviewed river (key N)">▶<kbd>N</kbd></button>
-            <button id="wgp-rv-done" class="rv" title="Done with this river: go to the next unreviewed one (Enter). With nothing picked yet, picks the highlighted candidate first.">Done → next<kbd>⏎</kbd></button>
+            <button id="wgp-rv-done" class="rv" title="Go to the next unreviewed river (Enter). This river keeps its picks; with none it stays unreviewed.">Done → next<kbd>⏎</kbd></button>
             <span class="sp"></span>
             <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
-            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter done → next river · Shift+Enter published is right → next · N / P next / previous · Z close-up on/off · [ ] step through the list">⌨ keys</span>
+            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · Z close-up on/off · [ ] step through the list">⌨ keys</span>
           </div>
           <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
@@ -377,7 +377,7 @@
   function riverName(name, osm, main) { return name || osm || (main ? 'Tributary of the ' + main : 'Unnamed river'); }
 
   // ------------------------------------------------------------ open/close
-  var seq = 0, currentId = null;  // latest request wins if clicks outrun the network
+  var seq = 0, currentId = null, openedAt = 0;  // latest request wins if clicks outrun the network
   function open(id, st) {
     var entry = manifest && manifest[id];
     if (!entry) return;
@@ -393,6 +393,7 @@
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (d) {
       if (my !== seq) return;
+      openedAt = Date.now();
       clearLake(); lake.grids = {}; lake.autoFor = null; mapMode = 'shared'; savedView = null; lake.sharedExt = null;
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       // Each river opens with the plug size its valley floor needs (see autoPlug).
@@ -1091,14 +1092,12 @@
     if (mine.length) all[id] = mine; else delete all[id];
     putPicks(all); markUnsaved(); touchReview(id);
   }
-  // Enter: done with this river (picking the highlighted candidate if nothing is picked yet).
+  // Enter: on to the next unreviewed river. It never picks: with no picks, this river
+  // is skipped and stays unreviewed.
   function doneRiver() {
     if (!D) return;
-    var id = D.id, name = riverTitle(), added = null;
-    if (!(getPicks()[id] || []).length && cand.list[cand.i]) { added = candPick(cand.list[cand.i]); togglePick(added); }
-    if (!(getPicks()[id] || []).length) { toast('Nothing picked yet: choose a candidate with ↓ ↑ and Space, or press 1 if the published pour point is right.'); return; }
-    toast((added ? 'Picked ' + (cand.list[cand.i].kind === 'published' ? 'the published pour point' : 'km ' + cand.list[cand.i].s.toFixed(1)) + ' for ' : 'Done with ') + name,
-      added ? 'Undo' : 'Back', function () { if (added) unpickAt(id, added.picked_at); go(id); });
+    var id = D.id, name = riverTitle(), n = (getPicks()[id] || []).length;
+    toast((n ? 'Done with ' : 'Skipped (not reviewed): ') + name, 'Back', function () { go(id); });
     nextUnreviewed();
   }
   // 1: the published pour point is right, then the next river.
@@ -1927,6 +1926,12 @@
     if (ev.key === '[' || ev.key === ']') { if (!root.classList.contains('open') && !rl.classList.contains('open')) return; ev.preventDefault(); step(ev.key === ']' ? 1 : -1); }
     if (!D || !root.classList.contains('open')) return;
     var k = ev.key, c = cand.list[cand.i];
+    // Review keys act once per press, and only on a river that has been on screen a
+    // moment: a held key (auto-repeat), or one still down from the address bar or the
+    // previous river, must not pick or move on for a river you haven't seen yet.
+    if (/^([0-9]|Enter| |Delete|Backspace|n|N|p|P)$/.test(k)) {
+      if (ev.repeat || currentId !== D.id || cand.id !== D.id || Date.now() - openedAt < 500) { ev.preventDefault(); return; }
+    }
     if (k === 'ArrowDown' || k === 'ArrowUp') { ev.preventDefault(); showCand(cand.i < 0 ? 0 : cand.i + (k === 'ArrowDown' ? 1 : -1)); }
     else if (/^[0-9]$/.test(k)) {   // 0 = the published pour point, 1-9 = outlet with that rank
       ev.preventDefault();
