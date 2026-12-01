@@ -104,7 +104,7 @@
   #wgp .wgp-chip.note { background:none; color:#666; padding-left:2px; }
   #wgp .wgp-lv { position:relative; display:inline-block; vertical-align:middle; }
   #wgp #wgp-level-tick { position:absolute; top:-4px; width:2px; height:20px; background:#1e6b40; display:none; pointer-events:none; }
-  #wgp #wgp-level-tick::after { content:'spill'; position:absolute; top:-11px; left:-10px; font-size:9px; color:#1e6b40; }
+  #wgp #wgp-level-tick::after { content:''; position:absolute; top:-4px; left:-3px; border:4px solid transparent; border-top-color:#1e6b40; }
   #wgp .hide { display:none !important; }
   #wgp-outlets { padding:6px 10px 4px; border-bottom:1px solid #eee; font-size:11px; color:#333; }
   #wgp-outlets table { border-collapse:collapse; width:100%; margin:3px 0; }
@@ -152,6 +152,8 @@
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
   #wgp .tools button:hover { background:#f2f2f2; }
   #wgp .tools button.on { background:#257de0; color:#fff; border-color:#257de0; }
+  #wgp .custom { font-size:10px; font-weight:600; color:#a15c00; background:#fff3e0; border-radius:8px; padding:0 6px; }
+  #wgp #wgp-set-btn.on { background:#eef4fc; border-color:#257de0; }
   #wgp .tools kbd { font:10px ui-monospace, monospace; border:1px solid currentColor; border-radius:3px; padding:0 3px; margin-left:3px; opacity:.7; }
   #wgp-scale { position:absolute; left:56px; top:-34px; pointer-events:none; }
   #wgp-lock { position:absolute; left:56px; top:-60px; font-size:11px; padding:2px 8px; border-radius:10px;
@@ -193,10 +195,17 @@
       <div class="main">
         <div class="legend" id="wgp-legend"></div>
         <div class="tools wrap" id="wgp-tools">
-          <span class="seg" id="wgp-detect" title="Basin outlet: where a wide, shallow lake would back up behind the plug (a basin draining through a gap). High spill: anywhere water would have to rise a lot to get around the plug (also true of canyons)">
-            <button data-v="basin" class="on">Basin outlet</button><button data-v="spill">High spill</button></span>
           <label title="Radius of the disc that plugs the valley at each test point">Plug radius
             <input type="range" id="wgp-plug" min="0" max="4" step="1" value="0"></label><b id="wgp-plug-v">0.5 km</b>
+          <button id="wgp-set-btn" title="How basin outlets are detected and the prediction matched (thresholds)">⚙ Detection</button><span id="wgp-set-badge" class="custom" title="The detection settings differ from the defaults" style="display:none">custom</span>
+          <span id="wgp-flags" style="color:#666"></span>
+          <span id="wgp-ppstatus" style="font-weight:600"></span><span class="wgp-help wgp-i" data-help="predict">ⓘ How is this predicted?</span>
+          <span class="sp"></span>
+          <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
+        </div>
+        <div class="tools wrap" id="wgp-settings" style="display:none;background:#f7f9fb;padding-top:2px;padding-bottom:2px">
+          <span class="seg" id="wgp-detect" title="Basin outlet: where a wide, shallow lake would back up behind the plug (a basin draining through a gap). High spill: anywhere water would have to rise a lot to get around the plug (also true of canyons)">
+            <button data-v="basin" class="on">Basin outlet</button><button data-v="spill">High spill</button></span>
           <span id="wgp-basin-ctl" style="display:contents">
           <label title="Water must rise at least this much behind the plug before it gets around">Spill &ge;
             <input type="range" id="wgp-b-smin" min="0" max="100" step="5" value="20"></label><b id="wgp-b-smin-v">20 m</b>
@@ -215,15 +224,13 @@
           </span>
           <label title="How close a predicted pour point must be to the published pour point to count as detected">Match within
             <select id="wgp-tol"><option value="5">5 km</option><option value="10" selected>10 km</option></select></label>
-          <span id="wgp-flags" style="color:#666"></span>
-          <span id="wgp-ppstatus" style="font-weight:600"></span><span class="wgp-help wgp-i" data-help="predict">ⓘ How is this predicted?</span>
           <span class="sp"></span>
-          <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
+          <button id="wgp-set-reset" title="Back to the default detection settings">Reset to defaults</button>
         </div>
         <div class="tools" id="wgp-lake-row" style="border-top:1px dashed #eee;padding-top:2px">
           <!-- Controls first and the caption after them at a fixed height, so a longer
                caption never moves the slider out from under the mouse. -->
-          <label title="Water level above the river at the plug. Starts at the spill level (where the lake overflows around the plug)">Water level
+          <label title="Water level above the river at the plug. Starts just below the spill level (the green mark), where the lake would overflow around the plug">Water level
             <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
           <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
@@ -234,9 +241,9 @@
         <div class="tools" id="wgp-lake-stats"><span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span></div>
         <svg id="wgp-prof" style="flex:1"></svg>
         <div id="wgp-strips" style="display:contents">
-          <div class="cap">Spill depth: how high water would rise behind a plug at that point before it found a way around (top of the scale = more than shown; ∞ = not within 30 km)</div>
+          <div class="cap">Spill depth (m) <span class="wgp-i" title="How high water would rise behind a plug at each point before it found a way around. Top of the scale = more than shown; dashed = no way around within the search window.">ⓘ</span></div>
           <svg id="wgp-sd" style="height:54px;flex:none"></svg>
-          <div class="cap">Lake area just below the spill level (km²); orange = qualifies as a basin outlet</div>
+          <div class="cap">Lake area (km²) <span class="wgp-i" title="Area of the lake just below the spill level at each point; orange = qualifies as a basin outlet.">ⓘ</span></div>
           <svg id="wgp-la" style="height:44px;flex:none"></svg>
         </div>
         <div class="tip" id="wgp-tip"></div>
@@ -352,6 +359,11 @@
   // Flood-test settings; r = index into spill.radii_m.
   var opt = { r: 0, th: 50, minRun: 3, rule: 'end', tolKm: 10,
              detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3 };
+  var DEF = { th: 50, minRun: 3, rule: 'end', tolKm: 10, detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3 };
+  function settingsBadge() {
+    var custom = Object.keys(DEF).some(function (k) { return opt[k] !== DEF[k]; });
+    var b = document.getElementById('wgp-set-badge'); if (b) b.style.display = custom ? '' : 'none';
+  }
   var lake = { k: null, level: null, layer: null, grids: {} };
   // A shared link's plug ({km, plug, lvl}) waiting for its profile to load, and the
   // station (km) the chart cursor stays on until the mouse moves over the chart.
@@ -591,15 +603,16 @@
   function drawAll() { drawProfile(); drawXs(xsRest()); legend(); levelTick(); }
 
   function legend() {
+    var dia = function (fill) { return '<svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="' + fill + '" stroke="#191919" stroke-width="1.5"/></svg>'; };
     document.getElementById('wgp-legend').innerHTML =
       '<span><i style="background:' + V('--river') + '"></i>River bed</span>' +
-      '<span><i style="background:' + V('--land') + '"></i>Spill level (river + spill depth)</span>' +
-      '<span><i style="background:' + V('--rise') + '"></i>' + (opt.detect === 'basin' ? 'Basin outlet (wide, shallow lake behind the plug)' : 'High-spill stretch') + '</span>' +
-      '<span class="wgp-help" data-help="predict"><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#191919"/></svg> Predicted pour point <span class="wgp-i">ⓘ</span></span>' +
-      (opt.detect === 'basin' ? '<span><svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="#fff" stroke="#191919" stroke-width="1.5"/></svg> Other outlets</span>' : '') +
-      '<span><i style="background:rgba(37,125,224,.55)"></i>Lake behind the plug (map)</span>' +
-      '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Published pour point</span>';
+      '<span title="River bed + spill depth: how high water would rise behind a plug there"><i style="background:' + V('--land') + '"></i>Spill level</span>' +
+      '<span title="' + (opt.detect === 'basin' ? 'Where a wide, shallow lake would back up behind the plug: a basin draining through a gap' : 'Where water would have to rise a lot to get around the plug') + '"><i style="background:' + V('--rise') + '"></i>' + (opt.detect === 'basin' ? 'Basin outlet' : 'High spill') + '</span>' +
+      '<span class="wgp-help" data-help="predict">' + dia('#191919') + ' Predicted <span class="wgp-i">ⓘ</span></span>' +
+      (opt.detect === 'basin' ? '<span>' + dia('#fff') + ' Other outlets</span>' : '') +
+      '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Published</span>';
   }
+
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
   // Hover, zoom and plug work the same on the profile and on both strips under it:
@@ -623,7 +636,8 @@
     hov.dot.setAttribute('cx', xx); hov.dot.setAttribute('cy', Y(D.bed[i])); hov.dot.setAttribute('visibility', 'visible');
     tip.innerHTML = tipAt(i);
     tip.style.display = 'block';
-    tip.style.left = (px + 16 + 210 > W ? px - 216 : px + 16) + 'px'; tip.style.top = (M.t + 24) + 'px';
+    tip.style.left = (px + 16 + 210 > W ? px - 216 : px + 16) + 'px'; var chartTop = document.getElementById('wgp-prof').getBoundingClientRect().top - (tip.offsetParent || root).getBoundingClientRect().top;
+    tip.style.top = (chartTop + M.t + 24) + 'px';
     mapHover(i, drawXs(i));
   }
   function hoverOff() {
@@ -1040,7 +1054,9 @@
     var ppPicked = picks.some(function (p) { return p.source === 'published pour point'; });
     var rows = top.map(function (o, r) {
       var hl = curC && curC.kind === 'outlet' && curC.rank === r + 1;
-      return '<tr class="' + (near(o.s) ? 'picked' : '') + (hl ? ' hl' : '') + '"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
+      var dpp = o.s - D.pp.s_km;
+      return '<tr class="' + (near(o.s) ? 'picked' : '') + (hl ? ' hl' : '') + '" data-rank="' + (r + 1) + '" style="cursor:pointer" title="Select #' + (r + 1) + ' (key ' + (r + 1) + ')"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
+        '<td class="n k" title="' + Math.abs(dpp).toFixed(1) + ' km ' + (dpp >= 0 ? 'downstream' : 'upstream') + ' of the published pour point">' + (dpp >= 0 ? '+' : '−') + Math.abs(dpp).toFixed(1) + '</td>' +
         '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
         '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict">◆ predicted <span class="wgp-i">ⓘ</span></span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
         '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
@@ -1050,7 +1066,7 @@
     box.innerHTML = '<b>Candidate pour points</b> <span class="k">' + (weak
         ? 'no basin outlets with these settings; the best ' + top.length + ' points by spill × lake area (weak)'
         : 'top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area') + '</span>' +
-      (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
+      (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n" title="km from the published pour point (+ downstream)">vs pub.</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
                   : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
       '';
   }
@@ -1515,7 +1531,9 @@
           : res.edge ? chip('warn', '', '⚠ reaches the edge of the terrain grid (may be bigger)')
           : chip('ok', '', '✓ held behind the plug');
         info.innerHTML =
-          chip('', 'Plug', 'km ' + D.s_km[kStation].toFixed(1) + ' · ' + (+spillKey() / 1000) + ' km') +
+          chip('', 'Plug', 'km ' + D.s_km[kStation].toFixed(1) + ' · ' + (+spillKey() / 1000) + ' km' +
+            (cand.list[cand.i] && cand.list[cand.i].kind === 'published' && Math.abs(D.s_km[kStation] - D.pp.s_km) > 0.05
+              ? ' <span class="k" style="font-weight:400" title="The flood test runs once per km: the published pour point (km ' + D.pp.s_km.toFixed(1) + ') is plugged at the nearest test point">≈ published ' + D.pp.s_km.toFixed(1) + '</span>' : '')) +
           chip('', 'Spill', lake.spillAbove == null ? 'not within the window' : '+' + fmt(lake.spillAbove)) +
           chip('', 'Lake', area.toFixed(area < 10 ? 1 : 0) + ' km²') +
           chip('', 'Depth', res.cells ? fmt(depth) : '–') +
@@ -1649,7 +1667,19 @@
       plugLabel();
       if (D) { drawProfile(); if (lake.k != null) setPlug(lake.k, null); }
     });
-    var bRedraw = function () { if (D) { drawProfile(); legend(); } };
+    var bRedraw = function () { if (D) { drawProfile(); legend(); } settingsBadge(); };
+    q('wgp-set-btn').addEventListener('click', function () {
+      var box = q('wgp-settings'), on = box.style.display === 'none';
+      box.style.display = on ? '' : 'none'; q('wgp-set-btn').classList.toggle('on', on);
+    });
+    q('wgp-set-reset').addEventListener('click', function () {
+      var set = function (id, v) { var e = q(id); e.value = v; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input')); };
+      set('wgp-b-smin', DEF.bSmin); set('wgp-b-ratio', DEF.bRatio); set('wgp-b-amin', DEF.bAmin);
+      set('wgp-th-sd', DEF.th); set('wgp-minrun', DEF.minRun); set('wgp-tol', DEF.tolKm);
+      q('wgp-rule').querySelector('[data-v="' + DEF.rule + '"]').click();
+      q('wgp-detect').querySelector('[data-v="' + DEF.detect + '"]').click();
+      settingsBadge();
+    });
     q('wgp-detect').addEventListener('click', function (ev) {
       var b = ev.target.closest('button'); if (!b) return;
       document.querySelectorAll('#wgp-detect button').forEach(function (x) { x.classList.toggle('on', x === b); });
@@ -1661,13 +1691,13 @@
     q('wgp-b-smin').addEventListener('input', function (e) { opt.bSmin = +e.target.value; q('wgp-b-smin-v').textContent = opt.bSmin + ' m'; bRedraw(); });
     q('wgp-b-ratio').addEventListener('input', function (e) { opt.bRatio = +e.target.value; q('wgp-b-ratio-v').textContent = opt.bRatio.toFixed(2) + ' km²/m'; bRedraw(); });
     q('wgp-b-amin').addEventListener('input', function (e) { opt.bAmin = +e.target.value; q('wgp-b-amin-v').textContent = opt.bAmin + ' km²'; bRedraw(); });
-    q('wgp-th-sd').addEventListener('input', function (e) { opt.th = +e.target.value; q('wgp-th-sd-v').textContent = opt.th + ' m'; if (D) drawProfile(); });
-    q('wgp-minrun').addEventListener('change', function (e) { opt.minRun = +e.target.value; if (D) drawProfile(); });
-    q('wgp-tol').addEventListener('change', function (e) { opt.tolKm = +e.target.value; if (D) drawProfile(); });
+    q('wgp-th-sd').addEventListener('input', function (e) { opt.th = +e.target.value; q('wgp-th-sd-v').textContent = opt.th + ' m'; if (D) drawProfile(); settingsBadge(); });
+    q('wgp-minrun').addEventListener('change', function (e) { opt.minRun = +e.target.value; if (D) drawProfile(); settingsBadge(); });
+    q('wgp-tol').addEventListener('change', function (e) { opt.tolKm = +e.target.value; if (D) drawProfile(); settingsBadge(); });
     q('wgp-rule').addEventListener('click', function (ev) {
       var b = ev.target.closest('button'); if (!b) return;
       document.querySelectorAll('#wgp-rule button').forEach(function (x) { x.classList.toggle('on', x === b); });
-      opt.rule = b.dataset.v; if (D) drawProfile();
+      opt.rule = b.dataset.v; if (D) drawProfile(); settingsBadge();
     });
     q('wgp-level').addEventListener('input', function (e) {
       var v = +e.target.value;
@@ -1679,7 +1709,13 @@
     });
     q('wgp-lake-spill').addEventListener('click', function () { if (lake.k != null) setPlug(lake.k, null); });
     q('wgp-outlets').addEventListener('click', function (ev) {
-      var b = ev.target.closest('button'); if (!b || !D) return;
+      if (!D) return;
+      var b = ev.target.closest('button');
+      if (!b) {   // a click on a row (not its buttons) selects that candidate
+        var tr = ev.target.closest('tr[data-rank]');
+        if (tr && !ev.target.closest('.wgp-help')) showCand(+tr.dataset.rank);
+        return;
+      }
       var act = b.dataset.act, k = b.dataset.k != null ? +b.dataset.k : null;
       if (act === 'lake') setPlug(k, null);
       else if (act === 'pick') togglePick(makePick('outlet #' + b.dataset.rank, k));
