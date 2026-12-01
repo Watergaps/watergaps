@@ -271,7 +271,7 @@
             <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
             <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · ← → previous / next candidate along the river · L lock the zoom (or just zoom the map yourself; only pans from then on, this river) · Z close-up on/off · [ ] step through the list">⌨ keys</span>
           </div>
-          <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
+          <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
           <div class="rv-row" id="wgp-rv-save"></div>
           <input type="file" id="wgp-rv-file" accept=".json,application/json" style="display:none">
@@ -1896,14 +1896,15 @@
   try { var saved = JSON.parse(localStorage.getItem('wgp-list') || 'null'); if (saved) RL.st = Object.assign(RL.st, saved, { q: '' }); } catch (e) {}
   var rl = document.createElement('div'); rl.id = 'wgp-rl';
   rl.innerHTML = '<div class="hd"><b>Processed rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
-    '<div class="ctl"><input id="wgp-rl-q" type="search" placeholder="Search river, basin (e.g. Mangoky) or TD id…">' +
+    '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river, basin (e.g. Mangoky) or TD id…">' +
     '<select id="wgp-rl-region" title="Area: which rivers you are working on"></select>' +
     '<button id="wgp-rl-regdel" class="mini" title="Delete this saved region" style="display:none">✕</button>' +
     '<select id="wgp-rl-status" title="Your review"><option value="">All</option><option value="todo">Not reviewed</option><option value="done">Reviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option></select>' +
     '<select id="wgp-rl-sort" title="Sort"><option value="name">Sort: name</option><option value="region">Sort: region</option>' +
     '<option value="recent">Sort: recently reviewed</option><option value="km">Sort: length</option><option value="ns">Sort: north → south</option><option value="we">Sort: west → east</option></select></div>' +
-    '<div class="ctl" id="wgp-rl-saverow" style="display:none"><span class="k" style="flex:1 1 100%">Save the part of the map you can see now as a region:</span>' +
-    '<input id="wgp-rl-regname" type="text" placeholder="Region name, e.g. Western Madagascar" style="flex:1 1 auto">' +
+    '<div class="ctl" id="wgp-rl-drawhint" style="display:none"><span style="flex:1 1 auto">✏ Click on the map to outline the region; <b>double-click</b> to finish.</span><button id="wgp-rl-drawcancel" class="mini">Cancel (Esc)</button></div>' +
+    '<div class="ctl" id="wgp-rl-saverow" style="display:none"><span class="k" style="flex:1 1 100%">Name the region you drew:</span>' +
+    '<input id="wgp-rl-regname" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Region name, e.g. Western Madagascar" style="flex:1 1 auto">' +
     '<button id="wgp-rl-regsave" class="mini">Save</button><button id="wgp-rl-regcancel" class="mini">Cancel</button></div>' +
     '<div class="rows" id="wgp-rl-rows"></div><div class="foot">Click a river to open it. ◀ ▶ in the profile (or the [ ] keys) step through this list.</div>';
   var rlBtn = document.createElement('button'); rlBtn.id = 'wgp-rl-open'; rlBtn.textContent = '☰ Rivers';
@@ -1965,30 +1966,78 @@
   }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   // ---- Area: which rivers you are working on. RL.st.region holds '' (all rivers),
-  // 'c:<continent>', 'b:<basin>', 'v' (the map area captured when chosen, RL.st.viewBox)
-  // or 'r:<saved region>'; saved regions are rectangles (lon/lat) kept in this browser.
+  // 'c:<continent>', 'b:<basin>' (search covers basins now)
+  // or 'r:<saved region>'; saved regions are shapes drawn on the map (lon/lat polygon
+  // plus its bounding box), kept in this browser and in exported picks.
   function getRegions() { try { return JSON.parse(localStorage.getItem('wgp-regions') || '[]'); } catch (e) { return []; } }
   function putRegions(a) { try { localStorage.setItem('wgp-regions', JSON.stringify(a)); } catch (e) {} }
   function inBox(r, b) { return !!b && r.lon >= b[0] && r.lon <= b[2] && r.lat >= b[1] && r.lat <= b[3]; }
+  function inPoly(r, ring) {   // ray casting on lon/lat
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > r.lat) !== (yj > r.lat) && r.lon < (xj - xi) * (r.lat - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function inRegion(r, g) { return !!g && inBox(r, g.bbox) && (!g.poly || inPoly(r, g.poly)); }
   function areaOf(v) {
     if (!v) return null;
     var key = v.slice(2);
     if (v.indexOf('c:') === 0) return { label: key, test: function (r) { return (CONT[r.cont] || r.cont) === key; } };
     if (v.indexOf('b:') === 0) return { label: key + ' basin', test: function (r) { return r.basin === key; } };
-    if (v === 'v') return { label: 'map area', test: function (r) { return inBox(r, RL.st.viewBox); } };
     if (v.indexOf('r:') === 0) {
       var reg = getRegions().filter(function (x) { return x.name === key; })[0];
-      return { label: key, box: reg && reg.bbox, test: function (r) { return !!reg && inBox(r, reg.bbox); } };
+      return { label: key, region: reg, box: reg && reg.bbox, test: function (r) { return inRegion(r, reg); } };
     }
     return { label: v, test: function (r) { return (CONT[r.cont] || r.cont) === v; } };   // saved before areas existed
   }
   function areaLabel() { var a = areaOf(RL.st.region); return a ? a.label : ''; }
-  // The part of the map you can see (not under the tray or the side panels), as lon/lat.
-  function visibleBox() {
-    var size = map.getSize(), pad = [90, 320, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60];
-    var a = ol.proj.toLonLat(map.getCoordinateFromPixel([pad[3], size[1] - pad[2]]));
-    var b = ol.proj.toLonLat(map.getCoordinateFromPixel([size[0] - pad[1], pad[0]]));
-    return [a[0], a[1], b[0], b[1]].map(function (x) { return +x.toFixed(4); });
+  // ---- drawing a region on the map (OpenLayers Draw, polygon), and its outline
+  var regionLayer = null, drawInt = null, drawnPoly = null;
+  function regionSrc() {
+    if (!regionLayer) {
+      regionLayer = new ol.layer.Vector({ source: new ol.source.Vector(), zIndex: 99970,
+        style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#7b2cbf', width: 2, lineDash: [6, 4] }), fill: new ol.style.Fill({ color: 'rgba(123,44,191,0.05)' }) }) });
+      map.addLayer(regionLayer);
+      // Clicks go through the region shape to the features under it (the page shows the
+      // info box of the first feature at the click).
+      var hitAt = map.forEachFeatureAtPixel.bind(map);
+      map.forEachFeatureAtPixel = function (px, cb, opts) {
+        opts = Object.assign({}, opts || {});
+        var lf = opts.layerFilter;
+        opts.layerFilter = function (l) { return l !== regionLayer && (!lf || lf(l)); };
+        return hitAt(px, cb, opts);
+      };
+    }
+    return regionLayer.getSource();
+  }
+  function showRegionOutline(g) {
+    var src = regionSrc(); src.clear();
+    if (g) src.addFeature(new ol.Feature(new ol.geom.Polygon([(g.poly || [[g.bbox[0], g.bbox[1]], [g.bbox[2], g.bbox[1]], [g.bbox[2], g.bbox[3]], [g.bbox[0], g.bbox[3]], [g.bbox[0], g.bbox[1]]])
+      .map(function (c) { return ol.proj.fromLonLat(c); })])));
+  }
+  function startDraw() {
+    stopDraw(); regionSrc().clear(); drawnPoly = null;
+    document.getElementById('wgp-rl-saverow').style.display = 'none';
+    document.getElementById('wgp-rl-drawhint').style.display = '';
+    drawInt = new ol.interaction.Draw({ source: regionSrc(), type: 'Polygon' });
+    drawInt.on('drawend', function (e) {
+      drawnPoly = e.feature.getGeometry().getCoordinates()[0].map(function (c) { return ol.proj.toLonLat(c).map(function (x) { return +x.toFixed(4); }); });
+      setTimeout(stopDraw, 0);
+      document.getElementById('wgp-rl-saverow').style.display = '';
+      document.getElementById('wgp-rl-regname').focus();
+    });
+    map.addInteraction(drawInt);
+  }
+  function stopDraw() {
+    if (drawInt) { map.removeInteraction(drawInt); drawInt = null; }
+    document.getElementById('wgp-rl-drawhint').style.display = 'none';
+  }
+  function cancelDraw() {
+    stopDraw(); drawnPoly = null;
+    document.getElementById('wgp-rl-saverow').style.display = 'none';
+    var a = areaOf(RL.st.region); showRegionOutline(a && a.region);
   }
   function fitBox(b) {
     var e = ol.proj.transformExtent(b, 'EPSG:4326', 'EPSG:3857');
@@ -2006,28 +2055,24 @@
     rows.forEach(function (r) { var c = CONT[r.cont] || r.cont; if (c) conts[c] = 1; });
     var cur = RL.st.region;
     var html = opt('', 'All rivers', count(function () { return true; })) +
-      '<optgroup label="Map">' + opt('v', cur === 'v' && RL.st.viewBox ? 'Map area (captured)' : 'In the current map view', cur === 'v' && RL.st.viewBox ? count(function (r) { return inBox(r, RL.st.viewBox); }) : null) + '</optgroup>' +
-      '<optgroup label="Your regions">' + getRegions().map(function (g) { return opt('r:' + g.name, g.name, count(function (r) { return inBox(r, g.bbox); })); }).join('') +
-      opt('+save', '+ Save current view as region…') + '</optgroup>' +
+      '<optgroup label="Your regions">' + getRegions().map(function (g) { return opt('r:' + g.name, g.name, count(function (r) { return inRegion(r, g); })); }).join('') +
+      opt('+draw', '✏ Draw a region…') + '</optgroup>' +
       '<optgroup label="Continents">' + Object.keys(conts).sort().map(function (c) { return opt('c:' + c, c, count(function (r) { return (CONT[r.cont] || r.cont) === c; })); }).join('') + '</optgroup>';
     var sel = document.getElementById('wgp-rl-region');
     sel.innerHTML = html;
-    if (cur && !/^(c:|b:|r:|v$)/.test(cur)) cur = RL.st.region = 'c:' + cur;   // saved before areas existed
+    if (cur === 'v') cur = RL.st.region = '';                                   // the old "map view" area
+    if (cur && !/^(c:|b:|r:)/.test(cur)) cur = RL.st.region = 'c:' + cur;   // saved before areas existed
     sel.value = cur;
     if (sel.value !== cur) { RL.st.region = ''; sel.value = ''; }
     document.getElementById('wgp-rl-regdel').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
   }
   function chooseArea(v) {
     var sel = document.getElementById('wgp-rl-region');
-    if (v === '+save') {
-      sel.value = RL.st.region;
-      document.getElementById('wgp-rl-saverow').style.display = '';
-      document.getElementById('wgp-rl-regname').focus();
-      return;
-    }
+    if (v === '+draw') { sel.value = RL.st.region; startDraw(); return; }
+    stopDraw();
     RL.st.region = v;
-    if (v === 'v') RL.st.viewBox = visibleBox();
     var a = areaOf(v); if (a && a.box) fitBox(a.box);
+    showRegionOutline(a && a.region);
     saveListState(); renderAreaOptions(); renderList(); syncList();
     if (D) renderProgress();
   }
@@ -2140,7 +2185,7 @@
     var id = new URLSearchParams(location.search).get('td');
     if (id && manifest && manifest[id]) { hidePopup(); open(id, linkState()); } else if (!id) close();
   });
-  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, viewBox: RL.st.viewBox, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
+  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
   document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
   document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
@@ -2162,11 +2207,24 @@
     el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); renderList(); syncList(); });
   });
   document.getElementById('wgp-rl-region').addEventListener('change', function (e) { chooseArea(e.target.value); });
-  document.getElementById('wgp-rl-regcancel').addEventListener('click', function () { document.getElementById('wgp-rl-saverow').style.display = 'none'; });
+  document.getElementById('wgp-rl-regcancel').addEventListener('click', cancelDraw);
+  document.getElementById('wgp-rl-drawcancel').addEventListener('click', cancelDraw);
+  // Esc while drawing cancels the drawing (and doesn't close the tray)
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && (drawInt || document.getElementById('wgp-rl-saverow').style.display !== 'none')) { e.stopImmediatePropagation(); cancelDraw(); }
+  }, true);
+  // no info pop-ups from clicks made while drawing
+  var popTries = 0, popT = setInterval(function () {
+    if (typeof map === 'undefined' || !map.on) { if (++popTries > 100) clearInterval(popT); return; }
+    clearInterval(popT);
+    map.on('singleclick', function () { if (drawInt) setTimeout(hidePopup, 0); });
+  }, 200);
   var saveRegion = function () {
-    var name = document.getElementById('wgp-rl-regname').value.trim(); if (!name) return;
+    var name = document.getElementById('wgp-rl-regname').value.trim(); if (!name || !drawnPoly) return;
+    var lons = drawnPoly.map(function (c) { return c[0]; }), lats = drawnPoly.map(function (c) { return c[1]; });
     var regs = getRegions().filter(function (g) { return g.name !== name; });
-    regs.push({ name: name, bbox: visibleBox() }); regs.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    regs.push({ name: name, poly: drawnPoly, bbox: [Math.min.apply(null, lons), Math.min.apply(null, lats), Math.max.apply(null, lons), Math.max.apply(null, lats)] });
+    regs.sort(function (a, b) { return a.name.localeCompare(b.name); }); drawnPoly = null;
     putRegions(regs);
     document.getElementById('wgp-rl-saverow').style.display = 'none'; document.getElementById('wgp-rl-regname').value = '';
     chooseArea('r:' + name);
@@ -2180,7 +2238,7 @@
     chooseArea('');
     toast('Deleted the region “' + name + '”.');
   });
-  loadRivers().then(renderAreaOptions);
+  loadRivers().then(function () { renderAreaOptions(); var a = areaOf(RL.st.region); if (a && a.region) showRegionOutline(a.region); });
   document.addEventListener('keydown', function (ev) {
     if (ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
