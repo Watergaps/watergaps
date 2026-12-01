@@ -1054,11 +1054,11 @@
 
                 const { padLeft, padTop, plotW, plotH } = computeProfileLayout(cssW, cssH);
 
-                let minElev = Infinity, maxElev = -Infinity;
+                let rawMinElev = Infinity, maxElev = -Infinity;
                 let minRel = Infinity, maxRel = -Infinity;
 
                 for (const p of pts) {
-                    if (p.elev < minElev) minElev = p.elev;
+                    if (p.elev < rawMinElev) rawMinElev = p.elev;
                     if (p.elev > maxElev) maxElev = p.elev;
                     if (Number.isFinite(p.relElev)) {
                         if (p.relElev < minRel) minRel = p.relElev;
@@ -1066,9 +1066,9 @@
                     }
                 }
 
-                if (minElev === maxElev) { minElev -= 10; maxElev += 10; }
-                const elevPad = (maxElev - minElev) * 0.06;
-                minElev -= elevPad;
+                if (rawMinElev === maxElev) { rawMinElev -= 10; maxElev += 10; }
+                const elevPad = Math.max((maxElev - rawMinElev) * 0.06, 5);
+                const minElev = rawMinElev >= 0 ? Math.max(0, rawMinElev - elevPad) : rawMinElev - elevPad;
                 maxElev += elevPad;
 
                 if (!Number.isFinite(minRel) || !Number.isFinite(maxRel)) {
