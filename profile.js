@@ -669,8 +669,15 @@
     hov.dot.setAttribute('cx', xx); hov.dot.setAttribute('cy', Y(D.bed[i])); hov.dot.setAttribute('visibility', 'visible');
     tip.innerHTML = tipAt(i);
     tip.style.display = 'block';
-    tip.style.left = (px + 16 + 210 > W ? px - 216 : px + 16) + 'px'; var chartTop = document.getElementById('wgp-prof').getBoundingClientRect().top - (tip.offsetParent || root).getBoundingClientRect().top;
-    tip.style.top = (chartTop + M.t + 24) + 'px';
+    // Beside the cursor, never over it: right of it unless that runs off the chart, or
+    // would cover the plug marker and its label (drawn just right of the plug line).
+    var cr = document.getElementById('wgp-prof').getBoundingClientRect(), pr = (tip.offsetParent || root).getBoundingClientRect();
+    var tw = tip.offsetWidth, gap = 16, xR = xx + gap, xL = xx - gap - tw;
+    var plugX = lake.k != null && D.spill && D.spill.i ? X(D.s_km[D.spill.i[lake.k]]) : null;
+    var covers = function (a) { return plugX != null && plugX + 34 > a && plugX - 2 < a + tw; };
+    var right = xR + tw <= W && (!covers(xR) || xL < 0 || covers(xL));
+    tip.style.left = (cr.left - pr.left + Math.max(0, right ? xR : xL)) + 'px';
+    tip.style.top = (cr.top - pr.top + M.t + 24) + 'px';
     mapHover(i, drawXs(i));
   }
   function hoverOff() {
