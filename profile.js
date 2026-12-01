@@ -154,6 +154,8 @@
   #wgp .tools button.on { background:#257de0; color:#fff; border-color:#257de0; }
   #wgp .tools kbd { font:10px ui-monospace, monospace; border:1px solid currentColor; border-radius:3px; padding:0 3px; margin-left:3px; opacity:.7; }
   #wgp-scale { position:absolute; left:56px; top:-34px; pointer-events:none; }
+  #wgp-lock { position:absolute; left:56px; top:-60px; font-size:11px; padding:2px 8px; border-radius:10px;
+    border:1px solid #257de0; background:#257de0; color:#fff; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.2); }
   #wgp-scale .ol-scale-line { position:static; background:rgba(255,255,255,.85); border-radius:3px; padding:2px 4px; }
   #wgp-scale .ol-scale-line-inner { border:2px solid #333; border-top:none; color:#333; font-size:11px; }
   #wgp .legend i { display:inline-block; width:14px; height:9px; margin-right:4px; vertical-align:-1px; border-radius:2px; }
@@ -225,7 +227,7 @@
             <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
           <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
-          <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates. Press again to go back to the view of all this river's lakes">🔍 Close-up<kbd>Z</kbd></button>
+          <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates (releases a zoom lock). Press again for the river's full view">🔍 Close-up<kbd>Z</kbd></button>
           <button id="wgp-lake-pick" title="Record the plugged point as this TD's pour point" style="border-color:#2e8b57;color:#1e6b40;font-weight:600;white-space:nowrap">Pick plugged point</button>
         </div>
         <!-- The lake's stats on their own line, so they never move the controls above. -->
@@ -254,7 +256,7 @@
             <button id="wgp-rv-done" class="rv" title="Go to the next unreviewed river (Enter). This river keeps its picks; with none it stays unreviewed.">Done → next<kbd>⏎</kbd></button>
             <span class="sp"></span>
             <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
-            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · Z close-up on/off · [ ] step through the list">⌨ keys</span>
+            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · ← → previous / next candidate along the river · L lock the zoom (or just zoom the map yourself; only pans from then on, this river) · Z close-up on/off · [ ] step through the list">⌨ keys</span>
           </div>
           <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
@@ -395,6 +397,7 @@
       if (my !== seq) return;
       openedAt = Date.now();
       clearLake(); lake.grids = {}; lake.autoFor = null; mapMode = 'shared'; savedView = null; lake.sharedExt = null;
+      setLock(null);
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       // Each river opens with the plug size its valley floor needs (see autoPlug).
       auto = autoPlug(d); opt.r = auto.idx;
@@ -499,6 +502,32 @@
   // lake while you step through the candidates; Z again goes back to the view from
   // before the close-up. A new river starts in the shared view.
   var mapMode = 'shared', savedView = null;
+  // Zoom lock (this river only): L, or zooming the map by hand, freezes the scale; each
+  // new plug then only pans to centre it. A new river starts unlocked.
+  var zoomLock = null, lastUserZoom = 0;
+  function setLock(res) {
+    zoomLock = res ? { res: res } : null;
+    var b = document.getElementById('wgp-lock');
+    if (b) { b.style.display = zoomLock ? '' : 'none'; }
+  }
+  // Locked: keep the scale and centre the lake in the part of the map the tray and the
+  // side panel leave visible, shifted just enough to keep the plug (and its label) on
+  // screen when the lake is bigger than that.
+  function panToPlug() {
+    if (!zoomLock || !D || lake.k == null) return;
+    var i = D.spill.i[lake.k], P = ol.proj.fromLonLat([D.lon[i], D.lat[i]]);
+    var res = zoomLock.res, size = map.getSize(), pad = mapPad(), m = 50;
+    var L0 = pad[3], R0 = size[0] - pad[1], T0 = pad[0], B0 = size[1] - pad[2];
+    var T = lake.ext ? ol.extent.getCenter(lake.ext) : P;
+    var vx = (L0 + R0) / 2, vy = (T0 + B0) / 2;
+    // view centre that puts T at the visible centre
+    var cx = T[0] - (vx - size[0] / 2) * res, cy = T[1] + (vy - size[1] / 2) * res;
+    // where the plug lands; pull it back inside the visible area if needed
+    var px = size[0] / 2 + (P[0] - cx) / res, py = size[1] / 2 - (P[1] - cy) / res;
+    if (px < L0 + m) cx -= (L0 + m - px) * res; else if (px > R0 - m) cx += (px - (R0 - m)) * res;
+    if (py < T0 + m) cy += (T0 + m - py) * res; else if (py > B0 - m) cy -= (py - (B0 - m)) * res;
+    map.getView().animate({ center: [cx, cy], resolution: res, duration: 300 });
+  }
   function gridBoxExtent(G, bx) {
     var g = G.g;
     var ll = ol.proj.transform([g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m], G.code, 'EPSG:3857');
@@ -534,19 +563,22 @@
       if (mapMode === 'shared') map.getView().fit(ext, { padding: mapPad(), duration: 400, maxZoom: 14 });
     }).catch(function () { fitMap(); });
   }
+  // Z on: close-up of the current lake (releases a zoom lock). Z off: the river's full
+  // view (all its lakes and the river), whatever came before.
   function closeUp(on) {
     var v = map.getView(), btn = document.getElementById('wgp-closeup');
     if (on && lake.ext) {
-      if (mapMode !== 'close') savedView = { center: v.getCenter(), resolution: v.getResolution() };
+      setLock(null);
       mapMode = 'close';
       v.fit(lake.ext, { padding: mapPad(), duration: 400, maxZoom: 14 });
     } else if (!on && mapMode === 'close') {
       mapMode = 'shared';
-      if (savedView) v.animate({ center: savedView.center, resolution: savedView.resolution, duration: 400 });
-      savedView = null;
+      if (lake.sharedExt) v.fit(lake.sharedExt, { padding: mapPad(), duration: 400, maxZoom: 14 });
+      else fitShared();
     }
     if (btn) btn.classList.toggle('on', mapMode === 'close');
   }
+
   var hoverDot = null, hoverXs = null;
   function mapHover(i, row) {
     if (!mapSrc) return;
@@ -1071,10 +1103,23 @@
     cand.i = cur ? cand.list.findIndex(function (c) { return c.kind === cur.kind && c.k === cur.k; }) : (cand.id === D.id ? cand.i : -1);
     cand.id = D.id;
   }
+  // ← / →: the next candidate upstream / downstream along the river (any rank).
+  function stepAlong(d) {
+    if (!D || !cand.list.length) return;
+    var here = lake.k != null ? D.s_km[D.spill.i[lake.k]] : D.pp.s_km, best = -1;
+    cand.list.forEach(function (c, i) {
+      var cs = D.s_km[D.spill.i[c.k]];
+      if (d > 0 ? cs > here + 1e-6 : cs < here - 1e-6) {
+        if (best < 0 || (d > 0 ? cs < D.s_km[D.spill.i[cand.list[best].k]] : cs > D.s_km[D.spill.i[cand.list[best].k]])) best = i;
+      }
+    });
+    if (best >= 0) showCand(best); else toast(d > 0 ? 'No candidate further downstream.' : 'No candidate further upstream.');
+  }
   function showCand(i) {
     if (!D || !cand.list.length) return;
     cand.i = Math.max(0, Math.min(cand.list.length - 1, i));
     setPlug(cand.list[cand.i].k, null);
+    lake.panPending = true;   // locked: bring it into view even if it was already selected
   }
   function candPicked(c) {
     return myPicks().some(function (p) {
@@ -1404,7 +1449,8 @@
   }
   function setPlug(k, levelAbove, noFit) {
     if (!D || !D.spill || k == null) return;
-    lake.k = k;   // in a close-up, the next lake gets its own close-up (renderLake)
+    lake.panPending = lake.k !== k;
+    lake.k = k;   // in a close-up, the next lake gets its own close-up; locked: pan to it (renderLake)
     if (cand.id === D.id && !(cand.list[cand.i] && cand.list[cand.i].k === k))
       cand.i = cand.list.findIndex(function (c) { return c.k === k; });
     var sd = D.spill.depth[spillKey()][k];
@@ -1461,6 +1507,7 @@
         var pe = poly.getExtent();
         lake.ext = res.cells > 0 ? ol.extent.extend(gridBoxExtent(G, res.box), pe) : pe.slice();
         if (mapMode === 'close') map.getView().fit(lake.ext, { padding: mapPad(), duration: 300, maxZoom: 14 });
+        else if (zoomLock && lake.panPending) { lake.panPending = false; panToPlug(); }
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ, big = bigOutlet(lake.k);
         document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level) + ' · ' + fmt(level) + ' asl';
         var chip = function (cls, label, val) { return '<span class="wgp-chip ' + cls + '">' + (label ? label + ' ' : '') + '<b>' + val + '</b></span>'; };
@@ -1557,6 +1604,35 @@
   }
   seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
   var scaleBar = null;
+  (function () {
+    var b = document.createElement('button'); b.id = 'wgp-lock'; b.style.display = 'none';
+    b.title = 'The map keeps this zoom for this river and only pans to each plug. Click (or press L) to release.';
+    b.textContent = '🔒 zoom locked · L to release';
+    b.addEventListener('click', function () { setLock(null); });
+    root.appendChild(b);
+    // Your own zooms (wheel, pinch, double-click, the +/- buttons) lock the zoom; the
+    // tray's own fits don't.
+    var mark = function () { lastUserZoom = Date.now(); };
+    var tries = 0, t = setInterval(function () {
+      if (typeof map === 'undefined' || !map.getViewport) { if (++tries > 100) clearInterval(t); return; }
+      clearInterval(t);
+      var vp = map.getViewport();
+      vp.addEventListener('wheel', mark, { passive: true });
+      vp.addEventListener('dblclick', mark);
+      vp.addEventListener('touchstart', function (e) { if (e.touches.length > 1) mark(); }, { passive: true });
+      vp.addEventListener('click', function (e) { if (e.target.closest('.ol-zoom')) mark(); });
+      map.on('moveend', function () {
+        if (D && root.classList.contains('open') && Date.now() - lastUserZoom < 1500) {
+          lastUserZoom = 0;
+          if (mapMode === 'close') {   // your own zoom wins over the close-up
+            mapMode = 'shared';
+            document.getElementById('wgp-closeup').classList.remove('on');
+          }
+          setLock(map.getView().getResolution());
+        }
+      });
+    }, 200);
+  })();
   (function () {
     var el2 = document.createElement('div'); el2.id = 'wgp-scale'; root.appendChild(el2);
     var tries = 0, t = setInterval(function () {   // the page creates the map after this script
@@ -1948,6 +2024,15 @@
     else if (k === 'n' || k === 'N') { ev.preventDefault(); timelineNext(); }
     else if (k === 'p' || k === 'P') { ev.preventDefault(); goReviewed(1); }
     else if (k === 'z' || k === 'Z') { ev.preventDefault(); closeUp(mapMode !== 'close'); }
+    else if (k === 'ArrowRight' || k === 'ArrowLeft') { ev.preventDefault(); stepAlong(k === 'ArrowRight' ? 1 : -1); }
+    else if (k === 'l' || k === 'L') {
+      ev.preventDefault();
+      if (mapMode === 'close') {   // lock the close-up's scale as it is (don't go back first)
+        mapMode = 'shared';
+        document.getElementById('wgp-closeup').classList.remove('on');
+        setLock(map.getView().getResolution());
+      } else setLock(zoomLock ? null : map.getView().getResolution());
+    }
   });
   window.addEventListener('resize', fitListHeight);
   // Picks change the ✓ column (and the "not picked yet" filter).
