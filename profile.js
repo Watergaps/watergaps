@@ -59,6 +59,8 @@
   #wgp-rl .ctl { display:flex; flex-wrap:wrap; gap:6px; padding:6px 8px; border-bottom:1px solid #eee; }
   #wgp-rl .ctl input { flex:1 1 100%; box-sizing:border-box; padding:4px 6px; border:1px solid #ccc; border-radius:3px; font-size:12px; }
   #wgp-rl .ctl select { font-size:11px; padding:2px; border:1px solid #ccc; border-radius:3px; max-width:118px; }
+  #wgp-rl #wgp-rl-region { max-width:170px; }
+  #wgp-rl .mini { font-size:11px; padding:1px 6px; border:1px solid #ccc; background:#fff; border-radius:3px; cursor:pointer; }
   #wgp-rl .rows { overflow:auto; min-height:60px; }
   #wgp-rl .row { display:grid; grid-template-columns:1fr auto auto; gap:2px 8px; padding:5px 8px; border-bottom:1px solid #f2f2f2; cursor:pointer; }
   #wgp-rl .row:hover { background:#f5f8fc; }
@@ -1042,7 +1044,7 @@
     var all = getPicks(), list = [];
     Object.keys(all).forEach(function (id) { list = list.concat(all[id]); });
     // format 2: a TD can appear more than once (one entry per pick)
-    var blob = new Blob([JSON.stringify({ format: 2, picks: list, notes: getNotes(), reviewed_at: getReviewedAt() }, null, 2)], { type: 'application/json' });
+    var blob = new Blob([JSON.stringify({ format: 2, picks: list, notes: getNotes(), reviewed_at: getReviewedAt(), regions: getRegions() }, null, 2)], { type: 'application/json' });
     markSaved(); if (D) renderReview();
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'watergap-pour-point-picks.json';
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
@@ -1237,7 +1239,7 @@
       var pe = document.getElementById('wgp-rv-prog');
       pe.textContent = n.toLocaleString() + '/' + L.length.toLocaleString();
       pe.title = n.toLocaleString() + ' of ' + L.length.toLocaleString() + ' rivers reviewed' +
-        (RL.st.region ? ' in ' + RL.st.region : '') + (RL.st.q.trim() ? ' matching “' + RL.st.q.trim() + '”' : '');
+        (RL.st.region ? ' in ' + areaLabel() : '') + (RL.st.q.trim() ? ' matching “' + RL.st.q.trim() + '”' : '');
     });
   }
   // The next river in the list (as filtered and sorted) that isn't reviewed.
@@ -1250,7 +1252,7 @@
         var r = L[(i + d + L.length) % L.length];
         if (r.id !== currentId && reviewOf(picks[r.id]) === 'todo') { go(r.id); return; }
       }
-      toast('Every river in this list is reviewed' + (RL.st.region || RL.st.q.trim() ? ' (' + [RL.st.region, RL.st.q.trim()].filter(Boolean).join(', ') + ')' : '') + '.');
+      toast('Every river in this list is reviewed' + (RL.st.region || RL.st.q.trim() ? ' (' + [areaLabel(), RL.st.q.trim()].filter(Boolean).join(', ') + ')' : '') + '.');
     });
   }
   function decide(kind) {
@@ -1299,6 +1301,9 @@
       var ra = getReviewedAt(), fa = j.reviewed_at || {};
       Object.keys(fa).forEach(function (td) { if (!ra[td] || fa[td] > ra[td]) ra[td] = fa[td]; });
       try { localStorage.setItem('wgp-reviewed-at', JSON.stringify(ra)); } catch (e) {}
+      var regs = getRegions();
+      (j.regions || []).forEach(function (g) { if (g && g.name && g.bbox && !regs.some(function (x) { return x.name === g.name; })) regs.push(g); });
+      putRegions(regs);
       putPicks(all); putNotes(notes);
       var note = document.getElementById('wgp-rv-note'); note.dataset.td = '';
       if (D) drawProfile();
@@ -1886,16 +1891,20 @@
   // Every processed river (rivers.json, loaded when the list is first opened),
   // with search, filters and sorting. ◀ ▶ in the drawer (and the [ ] keys) step
   // through the list as currently filtered and sorted.
-  var CONT = { AF: 'Africa', AS: 'Asia', EU: 'Europe', NA: 'North America', SA: 'South America', OC: 'Oceania', AN: 'Antarctica', AU: 'Australia' };
+  var CONT = { AF: 'Africa', AS: 'Asia', EU: 'Europe', NA: 'North America', SA: 'South America', OC: 'Oceania', AN: 'Antarctica', AU: 'Australia', 'AU-WPAC': 'Australia & W. Pacific' };
   var RL = { rows: null, loading: null, shown: [], st: { q: '', region: '', status: '', sort: 'name' } };
   try { var saved = JSON.parse(localStorage.getItem('wgp-list') || 'null'); if (saved) RL.st = Object.assign(RL.st, saved, { q: '' }); } catch (e) {}
   var rl = document.createElement('div'); rl.id = 'wgp-rl';
   rl.innerHTML = '<div class="hd"><b>Processed rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
-    '<div class="ctl"><input id="wgp-rl-q" type="search" placeholder="Search name, basin or TD id…">' +
-    '<select id="wgp-rl-region" title="Region"></select>' +
+    '<div class="ctl"><input id="wgp-rl-q" type="search" placeholder="Search river, basin (e.g. Mangoky) or TD id…">' +
+    '<select id="wgp-rl-region" title="Area: which rivers you are working on"></select>' +
+    '<button id="wgp-rl-regdel" class="mini" title="Delete this saved region" style="display:none">✕</button>' +
     '<select id="wgp-rl-status" title="Your review"><option value="">All</option><option value="todo">Not reviewed</option><option value="done">Reviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option></select>' +
     '<select id="wgp-rl-sort" title="Sort"><option value="name">Sort: name</option><option value="region">Sort: region</option>' +
     '<option value="recent">Sort: recently reviewed</option><option value="km">Sort: length</option><option value="ns">Sort: north → south</option><option value="we">Sort: west → east</option></select></div>' +
+    '<div class="ctl" id="wgp-rl-saverow" style="display:none"><span class="k" style="flex:1 1 100%">Save the part of the map you can see now as a region:</span>' +
+    '<input id="wgp-rl-regname" type="text" placeholder="Region name, e.g. Western Madagascar" style="flex:1 1 auto">' +
+    '<button id="wgp-rl-regsave" class="mini">Save</button><button id="wgp-rl-regcancel" class="mini">Cancel</button></div>' +
     '<div class="rows" id="wgp-rl-rows"></div><div class="foot">Click a river to open it. ◀ ▶ in the profile (or the [ ] keys) step through this list.</div>';
   var rlBtn = document.createElement('button'); rlBtn.id = 'wgp-rl-open'; rlBtn.textContent = '☰ Rivers';
   rlBtn.title = 'List the rivers with elevation profiles';
@@ -1923,10 +1932,7 @@
         r.hay = (r.title + ' ' + r.region + ' ' + r.id + ' ' + (r.main || '')).toLowerCase();
       });
       RL.rows = rows;
-      var regions = {};
-      rows.forEach(function (r) { var c = CONT[r.cont] || r.cont; if (c) regions[c] = (regions[c] || 0) + 1; });
-      document.getElementById('wgp-rl-region').innerHTML = '<option value="">All regions</option>' +
-        Object.keys(regions).sort().map(function (c) { return '<option value="' + c + '">' + c + ' (' + regions[c] + ')</option>'; }).join('');
+      renderAreaOptions();
       return rows;
     });
     return RL.loading;
@@ -1934,9 +1940,10 @@
   // filters: false = search only (to count what the region/pick filters hide)
   function listed(filters) {
     var st = filters === false ? { q: RL.st.q, region: '', status: '', sort: RL.st.sort } : (filters || RL.st), picks = getPicks(), q = st.q.trim().toLowerCase();
+    var area = areaOf(st.region);
     var out = (RL.rows || []).filter(function (r) {
       if (q && r.hay.indexOf(q) < 0) return false;
-      if (st.region && (CONT[r.cont] || r.cont) !== st.region) return false;
+      if (area && !area.test(r)) return false;
       var rv = reviewOf(picks[r.id]);
       if (st.status === 'todo' && rv !== 'todo') return false;
       if (st.status === 'done' && rv === 'todo') return false;
@@ -1957,10 +1964,77 @@
     return out.sort(sorts[st.sort] || sorts.name);
   }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // ---- Area: which rivers you are working on. RL.st.region holds '' (all rivers),
+  // 'c:<continent>', 'b:<basin>', 'v' (the map area captured when chosen, RL.st.viewBox)
+  // or 'r:<saved region>'; saved regions are rectangles (lon/lat) kept in this browser.
+  function getRegions() { try { return JSON.parse(localStorage.getItem('wgp-regions') || '[]'); } catch (e) { return []; } }
+  function putRegions(a) { try { localStorage.setItem('wgp-regions', JSON.stringify(a)); } catch (e) {} }
+  function inBox(r, b) { return !!b && r.lon >= b[0] && r.lon <= b[2] && r.lat >= b[1] && r.lat <= b[3]; }
+  function areaOf(v) {
+    if (!v) return null;
+    var key = v.slice(2);
+    if (v.indexOf('c:') === 0) return { label: key, test: function (r) { return (CONT[r.cont] || r.cont) === key; } };
+    if (v.indexOf('b:') === 0) return { label: key + ' basin', test: function (r) { return r.basin === key; } };
+    if (v === 'v') return { label: 'map area', test: function (r) { return inBox(r, RL.st.viewBox); } };
+    if (v.indexOf('r:') === 0) {
+      var reg = getRegions().filter(function (x) { return x.name === key; })[0];
+      return { label: key, box: reg && reg.bbox, test: function (r) { return !!reg && inBox(r, reg.bbox); } };
+    }
+    return { label: v, test: function (r) { return (CONT[r.cont] || r.cont) === v; } };   // saved before areas existed
+  }
+  function areaLabel() { var a = areaOf(RL.st.region); return a ? a.label : ''; }
+  // The part of the map you can see (not under the tray or the side panels), as lon/lat.
+  function visibleBox() {
+    var size = map.getSize(), pad = [90, 320, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60];
+    var a = ol.proj.toLonLat(map.getCoordinateFromPixel([pad[3], size[1] - pad[2]]));
+    var b = ol.proj.toLonLat(map.getCoordinateFromPixel([size[0] - pad[1], pad[0]]));
+    return [a[0], a[1], b[0], b[1]].map(function (x) { return +x.toFixed(4); });
+  }
+  function fitBox(b) {
+    var e = ol.proj.transformExtent(b, 'EPSG:4326', 'EPSG:3857');
+    map.getView().fit(e, { padding: [90, 320, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60], duration: 400 });
+  }
+  function renderAreaOptions() {
+    if (!RL.rows) return;
+    var picks = getPicks(), rows = RL.rows;
+    var count = function (test) {
+      var n = 0, d = 0; rows.forEach(function (r) { if (test(r)) { n++; if (reviewOf(picks[r.id]) !== 'todo') d++; } });
+      return { n: n, d: d };
+    };
+    var opt = function (v, label, c) { return '<option value="' + esc(v) + '">' + esc(label) + (c ? ' ' + c.d + '/' + c.n : '') + '</option>'; };
+    var conts = {};
+    rows.forEach(function (r) { var c = CONT[r.cont] || r.cont; if (c) conts[c] = 1; });
+    var cur = RL.st.region;
+    var html = opt('', 'All rivers', count(function () { return true; })) +
+      '<optgroup label="Map">' + opt('v', cur === 'v' && RL.st.viewBox ? 'Map area (captured)' : 'In the current map view', cur === 'v' && RL.st.viewBox ? count(function (r) { return inBox(r, RL.st.viewBox); }) : null) + '</optgroup>' +
+      '<optgroup label="Your regions">' + getRegions().map(function (g) { return opt('r:' + g.name, g.name, count(function (r) { return inBox(r, g.bbox); })); }).join('') +
+      opt('+save', '+ Save current view as region…') + '</optgroup>' +
+      '<optgroup label="Continents">' + Object.keys(conts).sort().map(function (c) { return opt('c:' + c, c, count(function (r) { return (CONT[r.cont] || r.cont) === c; })); }).join('') + '</optgroup>';
+    var sel = document.getElementById('wgp-rl-region');
+    sel.innerHTML = html;
+    if (cur && !/^(c:|b:|r:|v$)/.test(cur)) cur = RL.st.region = 'c:' + cur;   // saved before areas existed
+    sel.value = cur;
+    if (sel.value !== cur) { RL.st.region = ''; sel.value = ''; }
+    document.getElementById('wgp-rl-regdel').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
+  }
+  function chooseArea(v) {
+    var sel = document.getElementById('wgp-rl-region');
+    if (v === '+save') {
+      sel.value = RL.st.region;
+      document.getElementById('wgp-rl-saverow').style.display = '';
+      document.getElementById('wgp-rl-regname').focus();
+      return;
+    }
+    RL.st.region = v;
+    if (v === 'v') RL.st.viewBox = visibleBox();
+    var a = areaOf(v); if (a && a.box) fitBox(a.box);
+    saveListState(); renderAreaOptions(); renderList(); syncList();
+    if (D) renderProgress();
+  }
   // Short description of the active region / pick filters ('' when none)
   function filterLabel() {
     var parts = [];
-    if (RL.st.region) parts.push(RL.st.region);
+    if (RL.st.region) parts.push(areaLabel());
     if (RL.st.status) parts.push({ todo: 'not reviewed', done: 'reviewed', confirmed: 'confirmed', corrected: 'corrected' }[RL.st.status] || RL.st.status);
     return parts.join(', ');
   }
@@ -1996,6 +2070,14 @@
   function showList(on) {
     rl.classList.toggle('open', on); rlBtn.style.display = on ? 'none' : '';
     if (on) loadRivers().then(renderList);
+    placeMapBadges();
+  }
+  // The scale bar and the zoom-lock badge sit above the tray's left end, or to the
+  // right of the river list when it is open (they were hidden under it).
+  function placeMapBadges() {
+    var left = 56;
+    if (rl.classList.contains('open')) left = Math.round(rl.getBoundingClientRect().right - root.getBoundingClientRect().left + 12);
+    ['wgp-scale', 'wgp-lock'].forEach(function (id) { var e = document.getElementById(id); if (e) e.style.left = left + 'px'; });
   }
   // Keep the ◀ n / N ▶ counter and the highlighted row in step with the open river.
   function syncList() {
@@ -2058,7 +2140,7 @@
     var id = new URLSearchParams(location.search).get('td');
     if (id && manifest && manifest[id]) { hidePopup(); open(id, linkState()); } else if (!id) close();
   });
-  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
+  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, viewBox: RL.st.viewBox, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
   document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
   document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
@@ -2067,19 +2149,38 @@
   document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
     if (ev.target.closest('[data-act=showall]')) {
       RL.st.region = ''; RL.st.status = '';
-      document.getElementById('wgp-rl-region').value = ''; document.getElementById('wgp-rl-status').value = '';
+      renderAreaOptions(); document.getElementById('wgp-rl-status').value = '';
       saveListState(); renderList(); syncList(); return;
     }
     var row = ev.target.closest('.row[data-i]'); if (row) go(RL.shown[+row.dataset.i].id);
   });
   var rlQ = document.getElementById('wgp-rl-q');
   rlQ.addEventListener('input', function () { RL.st.q = rlQ.value; renderList(); syncList(); });
-  ['region', 'status', 'sort'].forEach(function (k) {
+  ['status', 'sort'].forEach(function (k) {
     var el = document.getElementById('wgp-rl-' + k);
-    if (k !== 'region') el.value = RL.st[k];
+    el.value = RL.st[k];
     el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); renderList(); syncList(); });
   });
-  loadRivers().then(function () { document.getElementById('wgp-rl-region').value = RL.st.region; });
+  document.getElementById('wgp-rl-region').addEventListener('change', function (e) { chooseArea(e.target.value); });
+  document.getElementById('wgp-rl-regcancel').addEventListener('click', function () { document.getElementById('wgp-rl-saverow').style.display = 'none'; });
+  var saveRegion = function () {
+    var name = document.getElementById('wgp-rl-regname').value.trim(); if (!name) return;
+    var regs = getRegions().filter(function (g) { return g.name !== name; });
+    regs.push({ name: name, bbox: visibleBox() }); regs.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    putRegions(regs);
+    document.getElementById('wgp-rl-saverow').style.display = 'none'; document.getElementById('wgp-rl-regname').value = '';
+    chooseArea('r:' + name);
+  };
+  document.getElementById('wgp-rl-regsave').addEventListener('click', saveRegion);
+  document.getElementById('wgp-rl-regname').addEventListener('keydown', function (e) { if (e.key === 'Enter') saveRegion(); if (e.key === 'Escape') document.getElementById('wgp-rl-regcancel').click(); });
+  document.getElementById('wgp-rl-regdel').addEventListener('click', function () {
+    if (!/^r:/.test(RL.st.region)) return;
+    var name = RL.st.region.slice(2);
+    putRegions(getRegions().filter(function (g) { return g.name !== name; }));
+    chooseArea('');
+    toast('Deleted the region “' + name + '”.');
+  });
+  loadRivers().then(renderAreaOptions);
   document.addEventListener('keydown', function (ev) {
     if (ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -2118,9 +2219,9 @@
       } else setLock(zoomLock ? null : map.getView().getResolution());
     }
   });
-  window.addEventListener('resize', fitListHeight);
+  window.addEventListener('resize', function () { fitListHeight(); placeMapBadges(); });
   // Picks change the ✓ column (and the "not picked yet" filter).
-  var _put = putPicks; putPicks = function (all) { _put(all); if (rl.classList.contains('open')) renderList(); syncList(); };
+  var _put = putPicks; putPicks = function (all) { _put(all); if (rl.classList.contains('open')) { renderList(); renderAreaOptions(); } syncList(); };
 
   // ------------------------------------------------------------ public API
   window.WGProfile = {
