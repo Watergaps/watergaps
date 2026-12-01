@@ -1,1495 +1,1416 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
-        <title>Global Transverse Drainages</title>
-        <link rel="stylesheet" href="resources/ol.css">
-        <link rel="stylesheet" href="resources/ol-layerswitcher.css">
-        <script src="resources/ol.js"></script>
-        <script src="resources/proj4.js"></script>
-        <script src="resources/ol-layerswitcher.js"></script>
-        <script src="https://unpkg.com/flatgeobuf@3.24.0/dist/flatgeobuf-ol.min.js"></script>
-        <style>
-            html, body, #map {
-                height: 100%;
-                width: 100%;
-                padding: 0;
-                margin: 0;
-                font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                overflow: hidden;
-                background-color: #f0f0f0;
-            }
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Global Transverse Drainages</title>
 
-            .top-panel {
-                position: absolute;
-                top: 10px;
-                z-index: 1000;
-                background: rgba(255, 255, 255, 0.98);
-                padding: 10px 15px;
-                border-radius: 2px;
-                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.2);
-                border: 1px solid #ccc;
-            }
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/flatgeobuf@3.26.2/dist/flatgeobuf-geojson.min.js"></script>
 
-            /* Left side: Title, DOI & Zoom */
-            #title-box {
-                left: 10px;
-                width: 290px;
-            }
-            #title-box h1 {
-                margin: 0 0 6px 0;
-                font-size: 19px;
-                color: #222;
-                font-weight: 600;
-                letter-spacing: -0.4px;
-            }
-            .doi-row {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                font-size: 11px;
-                color: #333;
-            }
-            .doi-badge-wrap {
-                display: inline-flex;
-                align-items: stretch;
-                border-radius: 2px;
-                overflow: hidden;
-                font-size: 10px;
-                font-weight: 600;
-                line-height: 1.3;
-            }
-            .doi-label {
-                background: #444;
-                color: #fff;
-                padding: 2px 5px;
-            }
-            .doi-link {
-                background: #0b72b9;
-                color: #fff;
-                padding: 2px 6px;
-                text-decoration: none;
-            }
-            .doi-link:hover {
-                background: #085890;
-            }
-            .ol-zoom {
-                top: 96px !important;
-                left: 10px !important;
-            }
+  <style>
+    * { box-sizing: border-box; }
+    html, body, #map {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #eef2f5;
+      color: #1f2937;
+    }
 
-            /* Right side: Sidebar Column */
-            #abstract-box {
-                top: 10px;
-                right: 20px;
-                width: 262px;
-                padding: 10px 12px;
-            }
-            #abstract-box p {
-                margin: 0;
-                font-size: 11px;
-                color: #333;
-                line-height: 1.35;
-            }
-            #abstract-box .hint {
-                display: block;
-                margin-top: 6px;
-                font-size: 10px;
-                color: #222;
-                background: #f5f7fa;
-                padding: 5px 7px;
-                border-left: 2px solid #2c7bb6;
-            }
-            #abstract-box .disclaimer {
-                display: block;
-                margin-top: 6px;
-                font-style: italic;
-                font-size: 10px;
-                color: #7b3fa0;
-                border-top: 1px solid #eee;
-                padding-top: 4px;
-            }
-            #abstract-box .disclaimer a {
-                color: #7b3fa0;
-                text-decoration: underline;
-                font-weight: 600;
-            }
+    .leaflet-top.leaflet-left {
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
 
-            #search-container {
-                position: absolute;
-                top: 138px;
-                right: 20px;
-                z-index: 1000;
-                display: flex;
-                background: #fff;
-                border: 1px solid #ccc;
-                border-radius: 2px;
-                width: 286px;
-                overflow: hidden;
-                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.12);
-            }
-            #search-input {
-                border: none;
-                padding: 7px 10px;
-                font-size: 12px;
-                flex-grow: 1;
-                outline: none;
-            }
-            #clear-search-btn {
-                background: transparent;
-                color: #888;
-                border: none;
-                padding: 0 8px;
-                cursor: pointer;
-                font-size: 12px;
-                display: none;
-            }
-            #clear-search-btn:hover { color: #222; }
-            #search-btn {
-                background: #444;
-                color: #fff;
-                border: none;
-                padding: 0 13px;
-                cursor: pointer;
-                font-size: 13px;
-            }
-            #search-btn:hover { background: #222; }
+    .leaflet-top.leaflet-left .map-title-box {
+      order: 1;
+      margin: 0;
+    }
 
-            #click-mode-bar {
-                position: absolute;
-                top: 174px;
-                right: 20px;
-                z-index: 1000;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                background: rgba(255, 255, 255, 0.98);
-                border: 1px solid #ccc;
-                border-radius: 2px;
-                width: 274px;
-                padding: 5px 6px 5px 10px;
-                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.12);
-                font-size: 11px;
-                color: #222;
-            }
-            .mode-label { font-weight: 600; }
-            .mode-btns { display: flex; gap: 3px; }
-            .mode-btn {
-                border: 1px solid #bbb;
-                background: #f7f7f7;
-                color: #222;
-                font-size: 10px;
-                padding: 3px 7px;
-                border-radius: 2px;
-                cursor: pointer;
-                font-weight: 500;
-            }
-            .mode-btn:hover { background: #e9e9e9; }
-            .mode-btn.active {
-                background: #2f2f2f;
-                color: #fff;
-                border-color: #2f2f2f;
-                font-weight: 600;
-            }
+    .leaflet-top.leaflet-left .leaflet-control-zoom {
+      order: 2;
+      margin: 0;
+      align-self: flex-start;
+    }
 
-            /* Collapsible Layer & Legend Switcher */
-            #custom-switcher-wrap {
-                position: absolute;
-                top: 210px;
-                right: 20px;
-                z-index: 990;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-            }
-            #switcher-toggle-btn {
-                width: 34px;
-                height: 34px;
-                background: #4b4b4b;
-                color: #fff;
-                border: 2px solid rgba(255, 255, 255, 0.85);
-                border-radius: 3px;
-                box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
-                cursor: pointer;
-                font-size: 14px;
-                font-weight: 700;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                line-height: 1;
-            }
-            #switcher-toggle-btn:hover {
-                background: #333;
-            }
-            #switcher-panel {
-                display: none;
-                margin-top: 4px;
-                width: 268px;
-                max-height: calc(100vh - 260px);
-                overflow-y: auto;
-                background: rgba(255, 255, 255, 0.98);
-                border: 1px solid #bbb;
-                border-radius: 2px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
-                padding: 10px 12px;
-                font-size: 12px;
-                color: #222;
-            }
-            #switcher-panel.open {
-                display: block;
-            }
-            .sw-section-title {
-                font-weight: 700;
-                font-size: 12px;
-                color: #111;
-                margin: 8px 0 6px 0;
-            }
-            .sw-section-title:first-child {
-                margin-top: 0;
-            }
-            .sw-row {
-                display: flex;
-                align-items: center;
-                gap: 7px;
-                margin: 5px 0;
-                cursor: pointer;
-                line-height: 1.25;
-            }
-            .sw-row input[type="checkbox"],
-            .sw-row input[type="radio"] {
-                margin: 0;
-                cursor: pointer;
-                flex-shrink: 0;
-            }
-            .sw-sub-group {
-                margin-left: 22px;
-                margin-top: 2px;
-                margin-bottom: 6px;
-            }
-            .sw-sub-row {
-                display: flex;
-                align-items: center;
-                gap: 7px;
-                margin: 3px 0;
-                font-size: 11px;
-                color: #333;
-            }
-            .swatch-dot {
-                width: 11px;
-                height: 11px;
-                border-radius: 50%;
-                display: inline-block;
-                flex-shrink: 0;
-                box-sizing: border-box;
-            }
-            .swatch-pp { background: #e31a1c; border: 1px solid #7a0c0d; }
-            .swatch-down { background: #6a3d9a; border: 1px solid #3c1f5c; }
-            .swatch-up { background: #ffffff; border: 2px solid #222222; }
-            .swatch-line {
-                width: 18px;
-                height: 0;
-                display: inline-block;
-                flex-shrink: 0;
-            }
-            .swatch-td-solid { border-top: 3px solid #e31a1c; }
-            .swatch-td-dash { border-top: 2.5px dashed #e31a1c; }
-            .swatch-exo { border-top: 2.5px solid #2b83ba; }
-            .swatch-endo { border-top: 2.5px solid #8c510a; }
-            .swatch-tile {
-                width: 13px;
-                height: 13px;
-                border-radius: 2px;
-                background: #d9ead3;
-                border: 1px solid #6aa84f;
-                display: inline-block;
-                flex-shrink: 0;
-            }
+    .map-title-box {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 10px 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      max-width: 340px;
+    }
+    .map-title-box h1 {
+      margin: 0 0 6px 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #111827;
+      line-height: 1.25;
+    }
+    .doi-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #374151;
+    }
+    .doi-badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 3px;
+      overflow: hidden;
+      font-size: 11px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .doi-badge span:first-child {
+      background: #374151;
+      color: #ffffff;
+      padding: 2px 6px;
+    }
+    .doi-badge span:last-child {
+      background: #0284c7;
+      color: #ffffff;
+      padding: 2px 7px;
+    }
 
-            /* Popup Card */
-            .ol-popup {
-                position: absolute;
-                background-color: #fff;
-                box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
-                padding: 12px 14px;
-                border-radius: 3px;
-                border: 1px solid #bbb;
-                bottom: 12px;
-                left: -50px;
-                min-width: 255px;
-                max-width: 340px;
-                z-index: 1200;
-                font-size: 12px;
-            }
-            .ol-popup-closer {
-                text-decoration: none;
-                position: absolute;
-                top: 6px;
-                right: 9px;
-                font-size: 16px;
-                color: #666;
-                font-weight: bold;
-                cursor: pointer;
-            }
-            .ol-popup-closer:hover { color: #000; }
-            #popup-content {
-                max-height: 290px;
-                overflow-y: auto;
-                padding-right: 4px;
-            }
-            .attr-row {
-                margin-bottom: 4px;
-                line-height: 1.3;
-                word-break: break-word;
-            }
-            .attr-key { font-weight: 700; color: #333; }
-            .popup-actions {
-                display: flex;
-                gap: 6px;
-                margin-top: 9px;
-                padding-top: 7px;
-                border-top: 1px solid #e5e5e5;
-            }
-            .popup-btn {
-                border: none;
-                border-radius: 2px;
-                padding: 5px 9px;
-                font-size: 11px;
-                font-weight: 600;
-                color: #fff;
-                cursor: pointer;
-            }
-            .btn-report { background: #2e7d32; }
-            .btn-report:hover { background: #1f5a22; }
-            .btn-deeplink { background: #195e99; }
-            .btn-deeplink:hover { background: #11436e; }
+    .top-right-stack {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 1000;
+      width: 316px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
 
-            /* Longitudinal Profile Drawer */
-            #profile-drawer {
-                display: none;
-                position: fixed;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                height: 315px;
-                background: rgba(255, 255, 255, 0.99);
-                border-top: 2px solid #444;
-                box-shadow: 0 -3px 14px rgba(0, 0, 0, 0.2);
-                z-index: 1100;
-                padding: 10px 18px 12px 18px;
-                box-sizing: border-box;
-            }
-            #profile-header {
-                display: flex;
-                align-items: flex-start;
-                justify-content: space-between;
-                gap: 12px;
-                margin-bottom: 4px;
-            }
-            #profile-title-block {
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-            }
-            #profile-title {
-                margin: 0;
-                font-size: 15px;
-                font-weight: 700;
-                color: #1c1c1c;
-            }
-            #profile-subtitle {
-                font-size: 11px;
-                color: #555;
-            }
-            #profile-legend-bar {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 14px;
-                font-size: 11px;
-                color: #222;
-            }
-            .leg-col {
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-            }
-            .leg-item {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-            }
-            .leg-line-blue {
-                width: 14px;
-                height: 2.5px;
-                background: #1f78b4;
-                display: inline-block;
-            }
-            .leg-dot-red {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: #e31a1c;
-                display: inline-block;
-            }
-            .leg-box-trans {
-                width: 13px;
-                height: 11px;
-                background: rgba(229, 98, 94, 0.78);
-                border: 1px solid #c94a46;
-                display: inline-block;
-            }
-            .leg-box-nontrans {
-                width: 13px;
-                height: 11px;
-                background: rgba(165, 159, 154, 0.62);
-                border: 1px solid #8c8682;
-                display: inline-block;
-            }
-            #close-profile-btn {
-                background: #2f2f2f;
-                color: #fff;
-                border: none;
-                border-radius: 2px;
-                padding: 5px 10px;
-                font-size: 11px;
-                font-weight: 600;
-                cursor: pointer;
-                flex-shrink: 0;
-            }
-            #close-profile-btn:hover { background: #111; }
-            #profile-canvas-wrap {
-                position: relative;
-                width: 100%;
-                height: calc(100% - 48px);
-            }
-            #profile-canvas {
-                width: 100%;
-                height: 100%;
-                display: block;
-            }
-            #profile-tooltip {
-                display: none;
-                position: fixed;
-                pointer-events: none;
-                background: rgba(25, 25, 25, 0.94);
-                color: #fff;
-                padding: 6px 9px;
-                border-radius: 3px;
-                font-size: 11px;
-                line-height: 1.35;
-                z-index: 1300;
-                white-space: nowrap;
-            }
+    .info-callout {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 9px 12px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      font-size: 12px;
+      line-height: 1.4;
+      color: #1f2937;
+    }
+    .info-callout .sub-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 3px;
+      color: #334155;
+    }
+    .info-callout .note {
+      margin-top: 6px;
+      font-size: 11px;
+      font-style: italic;
+      color: #475569;
+    }
+    .info-callout a {
+      color: #1d4ed8;
+      text-decoration: underline;
+    }
 
-            #status-toast {
-                display: none;
-                position: fixed;
-                bottom: 24px;
-                left: 50%;
-                transform: translateX(-50%);
-                background: rgba(30, 30, 30, 0.92);
-                color: #fff;
-                padding: 7px 14px;
-                border-radius: 3px;
-                font-size: 12px;
-                z-index: 1400;
-            }
+    .search-card {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 6px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .search-input-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+    }
+    .search-input-wrap input {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 3px;
+      padding: 6px 26px 6px 8px;
+      font-size: 12.5px;
+      color: #111827;
+      outline: none;
+    }
+    .search-input-wrap input:focus {
+      border-color: #2563eb;
+    }
+    .clear-search-btn {
+      position: absolute;
+      right: 6px;
+      background: none;
+      border: none;
+      color: #64748b;
+      font-size: 14px;
+      cursor: pointer;
+      padding: 0 3px;
+      line-height: 1;
+    }
+    .clear-search-btn:hover {
+      color: #111827;
+    }
+    .search-submit-btn {
+      background: #374151;
+      color: #ffffff;
+      border: 1px solid #1f2937;
+      border-radius: 3px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .search-submit-btn:hover {
+      background: #1f2937;
+    }
 
-            .ol-attribution {
-                font-size: 10px !important;
-                background: rgba(255, 255, 255, 0.78) !important;
-            }
-        </style>
-    </head>
-    <body>
-        <div id="map"></div>
+    .mode-bar {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 5px 8px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .mode-bar-label {
+      font-weight: 600;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .mode-buttons {
+      display: flex;
+      gap: 3px;
+    }
+    .mode-btn {
+      background: #ffffff;
+      color: #1f2937;
+      border: 1px solid #cbd5e1;
+      border-radius: 3px;
+      padding: 3px 7px;
+      font-size: 11.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mode-btn.active {
+      background: #1f2937;
+      color: #ffffff;
+      border-color: #1f2937;
+      font-weight: 600;
+    }
 
-        <!-- Top-Left Title & DOI Box -->
-        <div id="title-box" class="top-panel">
-            <h1>Global Transverse Drainages</h1>
-            <div class="doi-row">
-                <span>Data Repository:</span>
-                <span class="doi-badge-wrap">
-                    <span class="doi-label">DOI</span>
-                    <a class="doi-link" href="https://doi.org/10.5281/zenodo.21988478" target="_blank" rel="noopener">10.5281/zenodo.21988478</a>
-                </span>
-            </div>
+    .layer-panel-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .layer-toggle-btn {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      font-size: 15px;
+      font-weight: 700;
+      color: #1f2937;
+      flex-shrink: 0;
+    }
+    .layer-toggle-btn:hover {
+      background: #f1f5f9;
+    }
+
+    .layer-switcher {
+      background: rgba(255, 255, 255, 0.97);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+      padding: 8px 10px;
+      width: 268px;
+      max-height: 310px;
+      overflow-y: auto;
+      font-size: 12px;
+      color: #1f2937;
+    }
+    .layer-switcher.collapsed {
+      display: none;
+    }
+    .layer-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 0;
+      cursor: pointer;
+    }
+    .layer-item input[type="checkbox"],
+    .layer-item input[type="radio"] {
+      margin: 0;
+      cursor: pointer;
+    }
+    .layer-group-header {
+      font-weight: 700;
+      color: #111827;
+      margin-top: 6px;
+      margin-bottom: 2px;
+      font-size: 12px;
+    }
+    .layer-group-header:first-child {
+      margin-top: 0;
+    }
+    .legend-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .legend-line {
+      width: 18px;
+      height: 0;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .sub-legend {
+      margin-left: 20px;
+      font-size: 11.5px;
+      color: #334155;
+    }
+    .sub-legend-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 2px 0;
+    }
+
+    .info-card-popup {
+      position: fixed;
+      top: 195px;
+      right: 338px;
+      width: 340px;
+      max-height: calc(100vh - 215px);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.98);
+      border: 1px solid #94a3b8;
+      border-radius: 5px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+      z-index: 1050;
+      padding: 10px 12px;
+      font-size: 12px;
+      display: none;
+    }
+    .info-card-popup.visible {
+      display: block;
+    }
+    .info-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .info-card-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn-report {
+      background: #16a34a;
+      color: #ffffff;
+      border: none;
+      border-radius: 3px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-copy-link {
+      background: #334155;
+      color: #ffffff;
+      border: none;
+      border-radius: 3px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-close-small {
+      background: none;
+      border: none;
+      font-size: 16px;
+      line-height: 1;
+      color: #475569;
+      cursor: pointer;
+      padding: 0 3px;
+    }
+    .attr-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    .attr-table tr:nth-child(odd) {
+      background: #f8fafc;
+    }
+    .attr-table td {
+      padding: 4px 6px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+      word-break: break-word;
+    }
+    .attr-table td:first-child {
+      font-weight: 600;
+      color: #334155;
+      width: 44%;
+    }
+
+    .profile-drawer {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      height: 315px;
+      background: rgba(255, 255, 255, 0.98);
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.18);
+      z-index: 1040;
+      padding: 10px 14px 8px 14px;
+      display: none;
+      flex-direction: column;
+    }
+    .profile-drawer.visible {
+      display: flex;
+    }
+    .profile-top-bar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
+      flex-wrap: wrap;
+    }
+    .profile-title-group {
+      min-width: 220px;
+    }
+    .profile-river-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #111827;
+    }
+    .profile-meta {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 1px;
+    }
+    .profile-hover-readout {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #1e3a8a;
+      margin-top: 2px;
+      min-height: 15px;
+    }
+    .profile-legend-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      color: #1f2937;
+      flex: 1;
+    }
+    .profile-legend-line {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .leg-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .leg-swatch-line {
+      width: 14px;
+      height: 3px;
+      background: #1f78b4;
+      display: inline-block;
+    }
+    .leg-swatch-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #e31a1c;
+      display: inline-block;
+    }
+    .leg-swatch-box {
+      width: 11px;
+      height: 11px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .profile-close-btn {
+      background: #111827;
+      color: #ffffff;
+      border: none;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .profile-close-btn:hover {
+      background: #374151;
+    }
+    .profile-canvas-wrap {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+    }
+    #profileCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    .status-toast {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.9);
+      color: #ffffff;
+      padding: 5px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      z-index: 1200;
+      display: none;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="statusToast" class="status-toast"></div>
+
+  <div class="top-right-stack">
+    <div class="info-callout">
+      <div>This map displays endorheic and exorheic watersheds associated with transverse drainage systems.</div>
+      <div class="sub-box">Click a stream/reach line to open Info Card, Profile, or Both (set mode below).</div>
+      <div class="note">Note: Work in progress / Subject to change. <a href="#" id="feedbackLink">Leave feedback</a></div>
+    </div>
+
+    <div class="search-card">
+      <div class="search-input-wrap">
+        <input type="text" id="searchInput" placeholder="Search river or location..." autocomplete="off" />
+        <button type="button" id="clearSearchBtn" class="clear-search-btn" title="Clear search">&times;</button>
+      </div>
+      <button type="button" id="searchSubmitBtn" class="search-submit-btn" title="Search">&#128269;</button>
+    </div>
+
+    <div class="mode-bar">
+      <span class="mode-bar-label">On click:</span>
+      <div class="mode-buttons">
+        <button type="button" class="mode-btn" data-mode="info">Info Card</button>
+        <button type="button" class="mode-btn" data-mode="profile">Profile</button>
+        <button type="button" class="mode-btn active" data-mode="both">Both</button>
+      </div>
+    </div>
+
+    <div class="layer-panel-row">
+      <button type="button" id="layerToggleBtn" class="layer-toggle-btn" title="Toggle layers &amp; legend">&#9776;</button>
+      <div id="layerSwitcher" class="layer-switcher">
+        <label class="layer-item">
+          <input type="checkbox" id="chkCursorMarker" checked />
+          <span class="legend-dot" style="background:#f59e0b;border:2px solid #111827;"></span>
+          <span>Profile Cursor Position</span>
+        </label>
+
+        <div class="layer-group-header">
+          <label class="layer-item" style="font-weight:700;">
+            <input type="checkbox" id="chkOverlaysGroup" checked />
+            <span>Overlays</span>
+          </label>
         </div>
 
-        <!-- Top-Right Abstract Box -->
-        <div id="abstract-box" class="top-panel">
-            <p>This map displays endorheic and exorheic watersheds associated with transverse drainage systems.</p>
-            <span class="hint">Click a stream/reach line to open Info Card, Profile, or Both (set mode below).</span>
-            <span class="disclaimer">Note: Work in progress / Subject to change. <a href="mailto:watergaps.feedback@example.org?subject=Global%20Transverse%20Drainages%20Feedback">Leave feedback</a></span>
+        <label class="layer-item">
+          <input type="checkbox" id="chkPourPoints" checked />
+          <span class="legend-dot" style="background:#e31a1c;border:1.5px solid #ffffff;box-shadow:0 0 0 1px #991b1b;"></span>
+          <span>Pour points (PP) into the TD</span>
+        </label>
+
+        <label class="layer-item">
+          <input type="checkbox" id="chkDownstreamPts" checked />
+          <span class="legend-dot" style="background:#6a3d9a;border:1.5px solid #ffffff;box-shadow:0 0 0 1px #4c1d95;"></span>
+          <span>Points downstream of PP</span>
+        </label>
+
+        <label class="layer-item">
+          <input type="checkbox" id="chkUpstreamPts" checked />
+          <span class="legend-dot" style="background:#ffffff;border:2px solid #111827;"></span>
+          <span>Points upstream of PP</span>
+        </label>
+
+        <label class="layer-item">
+          <input type="checkbox" id="chkTdReach" checked />
+          <span class="legend-line" style="border-top:3px dashed #e31a1c;"></span>
+          <span>TD reach</span>
+        </label>
+        <div class="sub-legend">
+          <div class="sub-legend-row">
+            <span class="legend-line" style="border-top:2.5px solid #e31a1c;"></span>
+            <span>REM algorithm+visual verification</span>
+          </div>
+          <div class="sub-legend-row">
+            <span class="legend-line" style="border-top:2px dashed #e31a1c;"></span>
+            <span>Visual verification only</span>
+          </div>
         </div>
 
-        <!-- Search Box -->
-        <div id="search-container">
-            <input id="search-input" type="text" placeholder="Search river or location...">
-            <button id="clear-search-btn" type="button" title="Clear search">&times;</button>
-            <button id="search-btn" type="button" title="Search">&#128269;</button>
+        <label class="layer-item">
+          <input type="checkbox" id="chkExorheic" checked />
+          <span class="legend-line" style="border-top:2.5px solid #1f78b4;"></span>
+          <span>TD watershed exorheic</span>
+        </label>
+
+        <label class="layer-item">
+          <input type="checkbox" id="chkEndorheic" checked />
+          <span class="legend-line" style="border-top:2.5px solid #845232;"></span>
+          <span>TD watershed endorheic</span>
+        </label>
+
+        <div class="layer-group-header">Basemaps</div>
+        <label class="layer-item">
+          <input type="radio" name="basemap" value="osm" />
+          <span>OpenStreetMap</span>
+        </label>
+        <label class="layer-item">
+          <input type="radio" name="basemap" value="esriTopo" />
+          <span>Esri World Topo</span>
+        </label>
+        <label class="layer-item">
+          <input type="radio" name="basemap" value="openTopo" checked />
+          <span>OpenTopoMap</span>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div id="infoCard" class="info-card-popup">
+    <div class="info-card-header">
+      <div class="info-card-actions">
+        <button type="button" id="btnReportIssue" class="btn-report">Report / Comment</button>
+        <button type="button" id="btnCopyLink" class="btn-copy-link">Copy Deep Link</button>
+      </div>
+      <button type="button" id="btnCloseInfoCard" class="btn-close-small" title="Close">&times;</button>
+    </div>
+    <table class="attr-table" id="infoCardTable"></table>
+  </div>
+
+  <div id="profileDrawer" class="profile-drawer">
+    <div class="profile-top-bar">
+      <div class="profile-title-group">
+        <div id="profileRiverName" class="profile-river-name"></div>
+        <div id="profileMeta" class="profile-meta"></div>
+        <div id="profileHoverReadout" class="profile-hover-readout">Hover over profile to move position marker along stream on map</div>
+      </div>
+
+      <div class="profile-legend-center">
+        <div class="profile-legend-line">
+          <span class="leg-item"><span class="leg-swatch-line"></span>River Elevation (Left Axis, m)</span>
+          <span class="leg-item"><span class="leg-swatch-dot"></span>Pour Point (PP, on River Line)</span>
         </div>
-
-        <!-- Click Action Mode Bar -->
-        <div id="click-mode-bar">
-            <span class="mode-label">On click:</span>
-            <div class="mode-btns">
-                <button id="mode-info" class="mode-btn" type="button">Info Card</button>
-                <button id="mode-profile" class="mode-btn" type="button">Profile</button>
-                <button id="mode-both" class="mode-btn active" type="button">Both</button>
-            </div>
+        <div class="profile-legend-line">
+          <span class="leg-item"><span class="leg-swatch-box" style="background:#ef6a6a;"></span>Transverse Relative Elev. (Right Axis, m)</span>
+          <span class="leg-item"><span class="leg-swatch-box" style="background:#9ca3af;"></span>Non-Transverse Relative Elev. (Right Axis, m)</span>
         </div>
+      </div>
 
-        <!-- Collapsible Layer & Legend Switcher -->
-        <div id="custom-switcher-wrap">
-            <button id="switcher-toggle-btn" type="button" title="Layers &amp; Legend">&raquo;&equiv;</button>
-            <div id="switcher-panel" class="open">
-                <div class="sw-section-title">Overlays</div>
+      <button type="button" id="btnCloseProfile" class="profile-close-btn">&#10006; Close</button>
+    </div>
 
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="pourPoints" checked>
-                    <span class="swatch-dot swatch-pp"></span>
-                    <span>Pour points (PP) into the TD</span>
-                </label>
+    <div class="profile-canvas-wrap">
+      <canvas id="profileCanvas"></canvas>
+    </div>
+  </div>
 
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="pointsDown" checked>
-                    <span class="swatch-dot swatch-down"></span>
-                    <span>Points downstream of PP</span>
-                </label>
+  <script>
+    const R2_BASE = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/";
+    const ASSETS = {
+      endorheic: R2_BASE + encodeURIComponent("TD watersheds endorheic streams.fgb"),
+      exorheic: R2_BASE + encodeURIComponent("TD watersheds exorheic streams.fgb"),
+      tdReach: R2_BASE + encodeURIComponent("TD reach.fgb"),
+      upstreamPts: R2_BASE + encodeURIComponent("points upstream of pp.fgb"),
+      downstreamPts: R2_BASE + encodeURIComponent("points downstream of pp.fgb"),
+      pourPoints: R2_BASE + encodeURIComponent("pour points into the td.fgb"),
+      profiles: R2_BASE + "stream_profiles.json"
+    };
 
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="pointsUp" checked>
-                    <span class="swatch-dot swatch-up"></span>
-                    <span>Points upstream of PP</span>
-                </label>
+    const map = L.map("map", {
+      center: [20, 0],
+      zoom: 2,
+      minZoom: 2,
+      maxZoom: 19,
+      worldCopyJump: true,
+      zoomControl: false
+    });
 
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="tdReach" checked>
-                    <span>TD reach</span>
-                </label>
-                <div class="sw-sub-group">
-                    <div class="sw-sub-row">
-                        <span class="swatch-line swatch-td-solid"></span>
-                        <span>REM algorithm+visual verification</span>
-                    </div>
-                    <div class="sw-sub-row">
-                        <span class="swatch-line swatch-td-dash"></span>
-                        <span>Visual verification only</span>
-                    </div>
-                </div>
+    L.control.zoom({ position: "topleft" }).addTo(map);
 
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="watershedExo" checked>
-                    <span class="swatch-line swatch-exo"></span>
-                    <span>TD watershed exorheic</span>
-                </label>
-
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="watershedEndo" checked>
-                    <span class="swatch-line swatch-endo"></span>
-                    <span>TD watershed endorheic</span>
-                </label>
-
-                <label class="sw-row">
-                    <input type="checkbox" data-layer-key="openTopoOverlay" checked>
-                    <span class="swatch-tile"></span>
-                    <span>OpenTopoMap</span>
-                </label>
-
-                <div class="sw-section-title">Base Maps</div>
-
-                <label class="sw-row">
-                    <input type="radio" name="baseMapRadio" value="esriTopo" checked>
-                    <span>ESRI World Topo</span>
-                </label>
-
-                <label class="sw-row">
-                    <input type="radio" name="baseMapRadio" value="openTopoBase">
-                    <span>OpenTopoMap</span>
-                </label>
-            </div>
+    const titleControl = L.control({ position: "topleft" });
+    titleControl.onAdd = function () {
+      const div = L.DomUtil.create("div", "map-title-box");
+      div.innerHTML = `
+        <h1>Global Transverse Drainages</h1>
+        <div class="doi-row">
+          <span>Data Repository:</span>
+          <a class="doi-badge" href="https://doi.org/10.5281/zenodo.21988478" target="_blank" rel="noopener">
+            <span>DOI</span>
+            <span>10.5281/zenodo.21988478</span>
+          </a>
         </div>
-
-        <!-- Feature Info Popup -->
-        <div id="popup" class="ol-popup">
-            <a href="#" id="popup-closer" class="ol-popup-closer">&times;</a>
-            <div id="popup-content"></div>
-            <div class="popup-actions">
-                <button id="popup-report-btn" class="popup-btn btn-report" type="button">Report / Comment</button>
-                <button id="popup-deeplink-btn" class="popup-btn btn-deeplink" type="button">Copy Deep Link</button>
-            </div>
-        </div>
-
-        <!-- Longitudinal Profile Panel -->
-        <div id="profile-drawer">
-            <div id="profile-header">
-                <div id="profile-title-block">
-                    <h2 id="profile-title">Longitudinal Profile</h2>
-                    <div id="profile-subtitle"></div>
-                </div>
-                <div id="profile-legend-bar">
-                    <div class="leg-col">
-                        <div class="leg-item"><span class="leg-line-blue"></span><span>River Elevation (Left Axis, m)</span></div>
-                        <div class="leg-item"><span class="leg-dot-red"></span><span>Pour Point (PP)</span></div>
-                    </div>
-                    <div class="leg-col">
-                        <div class="leg-item"><span class="leg-box-trans"></span><span>Transverse Relative Elev. (Right Axis, m)</span></div>
-                        <div class="leg-item"><span class="leg-box-nontrans"></span><span>Non-Transverse Relative Elev. (Right Axis, m)</span></div>
-                    </div>
-                </div>
-                <button id="close-profile-btn" type="button">&times; Close</button>
-            </div>
-            <div id="profile-canvas-wrap">
-                <canvas id="profile-canvas"></canvas>
-            </div>
-        </div>
-
-        <div id="profile-tooltip"></div>
-        <div id="status-toast"></div>
-
-        <script>
-            (function () {
-                const R2_BASE = 'https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/';
-                const PROFILES_URL = R2_BASE + 'stream_profiles.json';
-
-                function showToast(msg, durationMs) {
-                    const el = document.getElementById('status-toast');
-                    el.textContent = msg;
-                    el.style.display = 'block';
-                    clearTimeout(showToast._timer);
-                    showToast._timer = setTimeout(() => {
-                        el.style.display = 'none';
-                    }, durationMs || 2600);
-                }
-
-                // Base & Tile Layers
-                const esriWorldTopo = new ol.layer.Tile({
-                    title: 'ESRI World Topo',
-                    visible: true,
-                    source: new ol.source.XYZ({
-                        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
-                        attributions: 'Tiles &copy; Esri',
-                        crossOrigin: 'anonymous'
-                    })
-                });
-
-                const openTopoBase = new ol.layer.Tile({
-                    title: 'OpenTopoMap Base',
-                    visible: false,
-                    source: new ol.source.XYZ({
-                        url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
-                        attributions: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap (CC-BY-SA)',
-                        crossOrigin: 'anonymous'
-                    })
-                });
-
-                const openTopoOverlay = new ol.layer.Tile({
-                    title: 'OpenTopoMap',
-                    visible: true,
-                    opacity: 0.45,
-                    source: new ol.source.XYZ({
-                        url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
-                        attributions: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap (CC-BY-SA)',
-                        crossOrigin: 'anonymous'
-                    })
-                });
-
-                // Vector Sources & Layers
-                const watershedEndoSource = new ol.source.Vector();
-                const watershedEndoLayer = new ol.layer.Vector({
-                    source: watershedEndoSource,
-                    visible: true,
-                    style: new ol.style.Style({
-                        stroke: new ol.style.Stroke({ color: '#8c510a', width: 1.5 })
-                    })
-                });
-
-                const watershedExoSource = new ol.source.Vector();
-                const watershedExoLayer = new ol.layer.Vector({
-                    source: watershedExoSource,
-                    visible: true,
-                    style: new ol.style.Style({
-                        stroke: new ol.style.Stroke({ color: '#2b83ba', width: 1.5 })
-                    })
-                });
-
-                const tdReachSource = new ol.source.Vector();
-                const tdReachLayer = new ol.layer.Vector({
-                    source: tdReachSource,
-                    visible: true,
-                    style: function (feature) {
-                        const method = String(
-                            feature.get('ID_METHOD') ||
-                            feature.get('id_method') ||
-                            feature.get('VERIFICATION') ||
-                            ''
-                        ).toLowerCase();
-                        const isVisualOnly = method.includes('visual') && !method.includes('rem');
-                        return new ol.style.Style({
-                            stroke: new ol.style.Stroke({
-                                color: '#e31a1c',
-                                width: isVisualOnly ? 2.2 : 2.6,
-                                lineDash: isVisualOnly ? [6, 4] : undefined
-                            })
-                        });
-                    }
-                });
-
-                const pointsUpSource = new ol.source.Vector();
-                const pointsUpLayer = new ol.layer.Vector({
-                    source: pointsUpSource,
-                    visible: true,
-                    style: new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 4.5,
-                            fill: new ol.style.Fill({ color: '#ffffff' }),
-                            stroke: new ol.style.Stroke({ color: '#222222', width: 1.6 })
-                        })
-                    })
-                });
-
-                const pointsDownSource = new ol.source.Vector();
-                const pointsDownLayer = new ol.layer.Vector({
-                    source: pointsDownSource,
-                    visible: true,
-                    style: new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 4.5,
-                            fill: new ol.style.Fill({ color: '#6a3d9a' }),
-                            stroke: new ol.style.Stroke({ color: '#ffffff', width: 1 })
-                        })
-                    })
-                });
-
-                const pourPointsSource = new ol.source.Vector();
-                const pourPointsLayer = new ol.layer.Vector({
-                    source: pourPointsSource,
-                    visible: true,
-                    style: new ol.style.Style({
-                        image: new ol.style.Circle({
-                            radius: 5.5,
-                            fill: new ol.style.Fill({ color: '#e31a1c' }),
-                            stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.2 })
-                        })
-                    })
-                });
-
-                const highlightSource = new ol.source.Vector();
-                const highlightLayer = new ol.layer.Vector({
-                    source: highlightSource,
-                    zIndex: 999,
-                    style: new ol.style.Style({
-                        stroke: new ol.style.Stroke({ color: '#00e5ff', width: 4.5 })
-                    })
-                });
-
-                // Popup Overlay
-                const popupContainer = document.getElementById('popup');
-                const popupContent = document.getElementById('popup-content');
-                const popupCloser = document.getElementById('popup-closer');
-
-                const popupOverlay = new ol.Overlay({
-                    element: popupContainer,
-                    autoPan: { animation: { duration: 200 } }
-                });
-
-                const map = new ol.Map({
-                    target: 'map',
-                    layers: [
-                        esriWorldTopo,
-                        openTopoBase,
-                        openTopoOverlay,
-                        watershedEndoLayer,
-                        watershedExoLayer,
-                        tdReachLayer,
-                        pointsUpLayer,
-                        pointsDownLayer,
-                        pourPointsLayer,
-                        highlightLayer
-                    ],
-                    overlays: [popupOverlay],
-                    view: new ol.View({
-                        center: ol.proj.fromLonLat([-95, 38]),
-                        zoom: 4
-                    })
-                });
-
-                // Collapsible Switcher Logic
-                const switcherToggleBtn = document.getElementById('switcher-toggle-btn');
-                const switcherPanel = document.getElementById('switcher-panel');
-                switcherToggleBtn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    switcherPanel.classList.toggle('open');
-                });
-
-                const layerKeyMap = {
-                    pourPoints: pourPointsLayer,
-                    pointsDown: pointsDownLayer,
-                    pointsUp: pointsUpLayer,
-                    tdReach: tdReachLayer,
-                    watershedExo: watershedExoLayer,
-                    watershedEndo: watershedEndoLayer,
-                    openTopoOverlay: openTopoOverlay
-                };
-
-                switcherPanel.querySelectorAll('input[type="checkbox"][data-layer-key]').forEach(cb => {
-                    cb.addEventListener('change', function () {
-                        const lyr = layerKeyMap[this.dataset.layerKey];
-                        if (lyr) lyr.setVisible(this.checked);
-                    });
-                });
-
-                switcherPanel.querySelectorAll('input[type="radio"][name="baseMapRadio"]').forEach(radio => {
-                    radio.addEventListener('change', function () {
-                        if (this.value === 'esriTopo') {
-                            esriWorldTopo.setVisible(true);
-                            openTopoBase.setVisible(false);
-                        } else if (this.value === 'openTopoBase') {
-                            esriWorldTopo.setVisible(false);
-                            openTopoBase.setVisible(true);
-                        }
-                    });
-                });
-
-                // Click Action Mode State
-                let clickMode = 'both';
-                function setClickMode(mode) {
-                    clickMode = mode;
-                    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-                    if (mode === 'info') document.getElementById('mode-info').classList.add('active');
-                    else if (mode === 'profile') document.getElementById('mode-profile').classList.add('active');
-                    else document.getElementById('mode-both').classList.add('active');
-                }
-                document.getElementById('mode-info').addEventListener('click', () => setClickMode('info'));
-                document.getElementById('mode-profile').addEventListener('click', () => setClickMode('profile'));
-                document.getElementById('mode-both').addEventListener('click', () => setClickMode('both'));
-
-                // Load FlatGeobuf Layers from R2 (flatgeobuf-ol yields ol.Feature instances directly)
-                async function loadFgbLayer(filename, targetSource, label) {
-                    const url = R2_BASE + encodeURIComponent(filename);
-                    try {
-                        const resp = await fetch(url);
-                        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                        const bytes = new Uint8Array(await resp.arrayBuffer());
-                        const mapProj = map.getView().getProjection();
-                        const batch = [];
-                        for await (const feat of flatgeobuf.deserialize(bytes)) {
-                            const geom = feat.getGeometry();
-                            if (geom) {
-                                geom.transform('EPSG:4326', mapProj);
-                            }
-                            batch.push(feat);
-                        }
-                        targetSource.addFeatures(batch);
-                    } catch (err) {
-                        console.warn('Failed loading ' + label + ' (' + filename + '):', err);
-                    }
-                }
-
-                Promise.all([
-                    loadFgbLayer('TD watersheds endorheic streams.fgb', watershedEndoSource, 'Endorheic Watersheds'),
-                    loadFgbLayer('TD watersheds exorheic streams.fgb', watershedExoSource, 'Exorheic Watersheds'),
-                    loadFgbLayer('TD reach.fgb', tdReachSource, 'TD Reach'),
-                    loadFgbLayer('points upstream of pp.fgb', pointsUpSource, 'Points Upstream'),
-                    loadFgbLayer('points downstream of pp.fgb', pointsDownSource, 'Points Downstream'),
-                    loadFgbLayer('pour points into the td.fgb', pourPointsSource, 'Pour Points')
-                ]);
-
-                // Stream Profiles Data & Normalization
-                let profilesData = null;
-                let profilesPromise = null;
-
-                function ensureProfilesLoaded() {
-                    if (profilesData) return Promise.resolve(profilesData);
-                    if (!profilesPromise) {
-                        profilesPromise = fetch(PROFILES_URL)
-                            .then(r => {
-                                if (!r.ok) throw new Error('HTTP ' + r.status);
-                                return r.json();
-                            })
-                            .then(json => {
-                                profilesData = json;
-                                return profilesData;
-                            })
-                            .catch(err => {
-                                console.warn('Failed loading stream_profiles.json:', err);
-                                return null;
-                            });
-                    }
-                    return profilesPromise;
-                }
-                ensureProfilesLoaded();
-
-                function parseTransverseFlag(val) {
-                    if (val === true || val === 1) return true;
-                    if (val === false || val === 0 || val === null || val === undefined) return false;
-                    const s = String(val).trim().toLowerCase();
-                    return s === '1' || s === 'true' || s === 'yes' || s === 'y' || s === 't' || s === 'transverse';
-                }
-
-                function parsePourPointFlag(val) {
-                    if (val === true || val === 1) return true;
-                    if (val === false || val === 0 || val === null || val === undefined) return false;
-                    const s = String(val).trim().toLowerCase();
-                    return s === '1' || s === 'true' || s === 'yes' || s === 'y' || s === 'pp';
-                }
-
-                function normalizeProfileRecord(rawRecord, streamIdFallback) {
-                    if (!rawRecord) return null;
-                    let rawPts = [];
-                    if (Array.isArray(rawRecord)) {
-                        rawPts = rawRecord;
-                    } else if (Array.isArray(rawRecord.points)) {
-                        rawPts = rawRecord.points;
-                    } else if (Array.isArray(rawRecord.segments)) {
-                        rawPts = rawRecord.segments;
-                    } else if (Array.isArray(rawRecord.profile)) {
-                        rawPts = rawRecord.profile;
-                    } else if (Array.isArray(rawRecord.data)) {
-                        rawPts = rawRecord.data;
-                    }
-
-                    const points = [];
-                    rawPts.forEach((pt, idx) => {
-                        let sgmtIndex = idx + 1;
-                        let elev = null;
-                        let relElev = 0;
-                        let transverse = false;
-                        let pp = false;
-
-                        if (Array.isArray(pt)) {
-                            const sgTuple = pt.length >= 6 && Number.isFinite(Number(pt[5])) ? Number(pt[5]) : Number(pt[0]);
-                            sgmtIndex = Number.isFinite(sgTuple) ? sgTuple : idx + 1;
-                            elev = Number.isFinite(Number(pt[1])) ? Number(pt[1]) : null;
-                            relElev = Number.isFinite(Number(pt[2])) ? Number(pt[2]) : 0;
-                            if (typeof pt[3] === 'string' && pt[3].toLowerCase() === 'pp') {
-                                pp = true;
-                                transverse = parseTransverseFlag(pt[4]);
-                            } else if (typeof pt[4] === 'string' && pt[4].toLowerCase() === 'pp') {
-                                transverse = parseTransverseFlag(pt[3]);
-                                pp = true;
-                            } else {
-                                transverse = parseTransverseFlag(pt[4]) || parseTransverseFlag(pt[3]);
-                                pp = parsePourPointFlag(pt[3]) && !parseTransverseFlag(pt[3]);
-                            }
-                        } else if (pt && typeof pt === 'object') {
-                            const sgRaw = pt.SGMT_INDEX ?? pt.sgmt_index ?? pt.sgmtIndex ?? pt.SEGMENT_INDEX ?? pt.segment_index ?? pt.index;
-                            sgmtIndex = Number.isFinite(Number(sgRaw)) ? Number(sgRaw) : idx + 1;
-
-                            const elRaw = pt.ELEVATION ?? pt.elevation ?? pt.elev ?? pt.Z ?? pt.z;
-                            elev = (elRaw !== null && elRaw !== undefined && elRaw !== '' && Number.isFinite(Number(elRaw)))
-                                ? Number(elRaw)
-                                : null;
-
-                            const relRaw = pt['AE-ELEV_DEM'] ?? pt.AE_ELEV_DEM ?? pt.ae_elev_dem ?? pt.relElev ?? pt.rel_elev ?? pt.relative_elevation ?? 0;
-                            relElev = Number.isFinite(Number(relRaw)) ? Number(relRaw) : 0;
-
-                            const trRaw = pt.TRANSVERSE ?? pt.transverse ?? pt.is_transverse ?? pt.TD ?? pt.td;
-                            transverse = parseTransverseFlag(trRaw);
-
-                            const ppRaw = pt.PP ?? pt.pp ?? pt.POUR_POINT ?? pt.pour_point;
-                            pp = parsePourPointFlag(ppRaw);
-                        }
-
-                        if (elev !== null || Number.isFinite(relElev)) {
-                            points.push({
-                                sgmtIndex,
-                                elev,
-                                relElev,
-                                transverse,
-                                pp
-                            });
-                        }
-                    });
-
-                    points.sort((a, b) => a.sgmtIndex - b.sgmtIndex);
-
-                    return {
-                        streamIndexNo: rawRecord.STREAM_INDEX_NO || rawRecord.stream_index_no || streamIdFallback || '',
-                        riverName: rawRecord.RIVER_NAME || rawRecord.river_name || rawRecord.NAME || '',
-                        points
-                    };
-                }
-
-                function findProfileForFeature(feature, data) {
-                    if (!data) return null;
-                    const candidates = [
-                        feature.get('STREAM_INDEX_NO'),
-                        feature.get('stream_index_no'),
-                        feature.get('STREAM_ID'),
-                        feature.get('stream_id'),
-                        feature.get('MAIN_RIV'),
-                        feature.get('HYRIV_ID'),
-                        feature.get('id')
-                    ].filter(v => v !== undefined && v !== null && String(v).trim() !== '').map(String);
-
-                    let matched = null;
-                    let matchedKey = '';
-
-                    if (Array.isArray(data)) {
-                        for (const item of data) {
-                            const k = String(item.STREAM_INDEX_NO ?? item.stream_index_no ?? item.id ?? '');
-                            if (candidates.includes(k)) {
-                                matched = item;
-                                matchedKey = k;
-                                break;
-                            }
-                        }
-                    } else if (typeof data === 'object') {
-                        for (const cand of candidates) {
-                            if (Object.prototype.hasOwnProperty.call(data, cand)) {
-                                matched = data[cand];
-                                matchedKey = cand;
-                                break;
-                            }
-                        }
-                        if (!matched) {
-                            for (const [k, v] of Object.entries(data)) {
-                                const recId = v && typeof v === 'object' ? String(v.STREAM_INDEX_NO ?? v.stream_index_no ?? '') : '';
-                                if (candidates.includes(k) || (recId && candidates.includes(recId))) {
-                                    matched = v;
-                                    matchedKey = k;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    if (!matched) return null;
-                    const norm = normalizeProfileRecord(matched, matchedKey);
-                    if (!norm.riverName) {
-                        norm.riverName = feature.get('RIVER_NAME') || feature.get('NAME') || feature.get('MAIN_RIV_NAME') || '';
-                    }
-                    return norm;
-                }
-
-                // Profile Canvas Rendering (Per-Segment Bars Scaled to SGMT_INDEX)
-                const profileDrawer = document.getElementById('profile-drawer');
-                const profileTitle = document.getElementById('profile-title');
-                const profileSubtitle = document.getElementById('profile-subtitle');
-                const profileCanvas = document.getElementById('profile-canvas');
-                const profileTooltip = document.getElementById('profile-tooltip');
-                const closeProfileBtn = document.getElementById('close-profile-btn');
-
-                let activeProfileModel = null;
-                let lastHitGeometry = [];
-
-                closeProfileBtn.addEventListener('click', () => {
-                    profileDrawer.style.display = 'none';
-                    profileTooltip.style.display = 'none';
-                });
-
-                function drawLongitudinalProfile(model) {
-                    activeProfileModel = model;
-                    lastHitGeometry = [];
-
-                    const pts = (model && model.points) ? model.points : [];
-                    const titleText = model.riverName || model.streamIndexNo || 'Stream Profile';
-                    profileTitle.textContent = titleText;
-
-                    const transCount = pts.filter(p => p.transverse).length;
-                    const nonTransCount = pts.length - transCount;
-                    const idPart = model.streamIndexNo ? `STREAM_INDEX_NO: ${model.streamIndexNo}` : '';
-                    profileSubtitle.textContent = [idPart, `Transverse: ${transCount}`, `Non-Transverse: ${nonTransCount}`]
-                        .filter(Boolean)
-                        .join(' | ');
-
-                    const wrap = document.getElementById('profile-canvas-wrap');
-                    const cssW = Math.max(300, wrap.clientWidth);
-                    const cssH = Math.max(140, wrap.clientHeight);
-                    const dpr = window.devicePixelRatio || 1;
-                    profileCanvas.width = Math.round(cssW * dpr);
-                    profileCanvas.height = Math.round(cssH * dpr);
-
-                    const ctx = profileCanvas.getContext('2d');
-                    ctx.save();
-                    ctx.scale(dpr, dpr);
-                    ctx.clearRect(0, 0, cssW, cssH);
-
-                    if (!pts.length) {
-                        ctx.fillStyle = '#555';
-                        ctx.font = '12px Segoe UI, sans-serif';
-                        ctx.fillText('No longitudinal profile data available for this feature.', 50, cssH / 2);
-                        ctx.restore();
-                        return;
-                    }
-
-                    const padLeft = 56;
-                    const padRight = 54;
-                    const padTop = 12;
-                    const padBottom = 34;
-                    const plotW = Math.max(40, cssW - padLeft - padRight);
-                    const plotH = Math.max(40, cssH - padTop - padBottom);
-                    const plotBottom = padTop + plotH;
-
-                    let minSgmt = pts[0].sgmtIndex;
-                    let maxSgmt = pts[pts.length - 1].sgmtIndex;
-                    for (const p of pts) {
-                        if (p.sgmtIndex < minSgmt) minSgmt = p.sgmtIndex;
-                        if (p.sgmtIndex > maxSgmt) maxSgmt = p.sgmtIndex;
-                    }
-                    if (maxSgmt === minSgmt) maxSgmt = minSgmt + 1;
-
-                    const elevVals = pts.map(p => p.elev).filter(v => v !== null && Number.isFinite(v));
-                    let minElev = elevVals.length ? Math.min(...elevVals) : 0;
-                    let maxElev = elevVals.length ? Math.max(...elevVals) : 100;
-                    if (maxElev === minElev) maxElev = minElev + 10;
-                    const elevPad = (maxElev - minElev) * 0.05;
-                    minElev -= elevPad;
-                    maxElev += elevPad;
-
-                    const relVals = pts.map(p => p.relElev).filter(v => Number.isFinite(v));
-                    let minRel = relVals.length ? Math.min(0, ...relVals) : 0;
-                    let maxRel = relVals.length ? Math.max(...relVals) : 100;
-                    if (maxRel <= minRel) maxRel = minRel + 10;
-                    const relPad = (maxRel - minRel) * 0.06;
-                    maxRel += relPad;
-
-                    function xFromSgmt(sg) {
-                        return padLeft + ((sg - minSgmt) / (maxSgmt - minSgmt)) * plotW;
-                    }
-                    function yFromElev(el) {
-                        return padTop + (1 - (el - minElev) / (maxElev - minElev)) * plotH;
-                    }
-                    function yFromRel(rl) {
-                        return padTop + (1 - (rl - minRel) / (maxRel - minRel)) * plotH;
-                    }
-
-                    ctx.strokeStyle = '#ececec';
-                    ctx.lineWidth = 1;
-                    const tickCount = 4;
-                    ctx.font = '10px Segoe UI, sans-serif';
-                    ctx.textBaseline = 'middle';
-
-                    for (let i = 0; i <= tickCount; i++) {
-                        const frac = i / tickCount;
-                        const y = padTop + frac * plotH;
-
-                        ctx.beginPath();
-                        ctx.moveTo(padLeft, y);
-                        ctx.lineTo(padLeft + plotW, y);
-                        ctx.stroke();
-
-                        const leftVal = Math.round(maxElev - frac * (maxElev - minElev));
-                        ctx.fillStyle = '#1f78b4';
-                        ctx.textAlign = 'right';
-                        ctx.fillText(leftVal + ' m', padLeft - 6, y);
-
-                        const rightVal = Math.round(maxRel - frac * (maxRel - minRel));
-                        ctx.fillStyle = '#555555';
-                        ctx.textAlign = 'left';
-                        ctx.fillText(rightVal + ' m', padLeft + plotW + 6, y);
-                    }
-
-                    const baseRel = Math.max(0, minRel);
-                    const baseY = yFromRel(baseRel);
-
-                    let medianStep = 1;
-                    if (pts.length > 1) {
-                        const steps = [];
-                        for (let i = 1; i < pts.length; i++) {
-                            const d = pts[i].sgmtIndex - pts[i - 1].sgmtIndex;
-                            if (d > 0) steps.push(d);
-                        }
-                        if (steps.length) {
-                            steps.sort((a, b) => a - b);
-                            medianStep = steps[Math.floor(steps.length / 2)];
-                        }
-                    }
-
-                    for (let i = 0; i < pts.length; i++) {
-                        const p = pts[i];
-                        const cx = xFromSgmt(p.sgmtIndex);
-
-                        const prevSg = i > 0 ? pts[i - 1].sgmtIndex : (p.sgmtIndex - medianStep);
-                        const nextSg = i < pts.length - 1 ? pts[i + 1].sgmtIndex : (p.sgmtIndex + medianStep);
-                        const spanLeft = xFromSgmt((prevSg + p.sgmtIndex) / 2);
-                        const spanRight = xFromSgmt((p.sgmtIndex + nextSg) / 2);
-                        let barW = Math.max(1, Math.abs(spanRight - spanLeft) * 0.92);
-                        if (p.transverse) {
-                            barW = Math.max(barW, 2.5);
-                        }
-                        const barX = cx - barW / 2;
-
-                        const topY = yFromRel(p.relElev);
-                        const rectY = Math.min(baseY, topY);
-                        const rectH = Math.max(1, Math.abs(baseY - topY));
-
-                        if (p.transverse) {
-                            ctx.fillStyle = 'rgba(229, 98, 94, 0.82)';
-                            ctx.strokeStyle = 'rgba(185, 52, 48, 0.9)';
-                        } else {
-                            ctx.fillStyle = 'rgba(165, 159, 154, 0.65)';
-                            ctx.strokeStyle = 'rgba(130, 125, 120, 0.55)';
-                        }
-                        ctx.lineWidth = barW >= 4 ? 0.6 : 0.3;
-                        ctx.fillRect(barX, rectY, barW, rectH);
-                        if (barW >= 2.2) {
-                            ctx.strokeRect(barX, rectY, barW, rectH);
-                        }
-
-                        const elevY = p.elev !== null ? yFromElev(p.elev) : topY;
-                        lastHitGeometry.push({
-                            point: p,
-                            cx,
-                            elevY,
-                            barX,
-                            rectY,
-                            barW,
-                            rectH
-                        });
-                    }
-
-                    for (const item of lastHitGeometry) {
-                        if (item.point.pp) {
-                            ctx.save();
-                            ctx.strokeStyle = 'rgba(227, 26, 28, 0.45)';
-                            ctx.setLineDash([3, 3]);
-                            ctx.lineWidth = 1;
-                            ctx.beginPath();
-                            ctx.moveTo(item.cx, padTop);
-                            ctx.lineTo(item.cx, plotBottom);
-                            ctx.stroke();
-                            ctx.restore();
-
-                            ctx.beginPath();
-                            ctx.arc(item.cx, item.elevY, 4, 0, Math.PI * 2);
-                            ctx.fillStyle = '#e31a1c';
-                            ctx.fill();
-                            ctx.lineWidth = 1.2;
-                            ctx.strokeStyle = '#ffffff';
-                            ctx.stroke();
-                        }
-                    }
-
-                    ctx.beginPath();
-                    let startedLine = false;
-                    for (const item of lastHitGeometry) {
-                        if (item.point.elev === null || !Number.isFinite(item.point.elev)) continue;
-                        if (!startedLine) {
-                            ctx.moveTo(item.cx, item.elevY);
-                            startedLine = true;
-                        } else {
-                            ctx.lineTo(item.cx, item.elevY);
-                        }
-                    }
-                    ctx.strokeStyle = '#1f78b4';
-                    ctx.lineWidth = 2;
-                    ctx.stroke();
-
-                    ctx.fillStyle = '#333';
-                    ctx.font = '10px Segoe UI, sans-serif';
-                    ctx.textBaseline = 'top';
-                    ctx.textAlign = 'left';
-                    ctx.fillText(`SGMT_INDEX ${minSgmt}`, padLeft, plotBottom + 5);
-
-                    ctx.textAlign = 'right';
-                    ctx.fillText(`SGMT_INDEX ${maxSgmt}`, padLeft + plotW, plotBottom + 5);
-
-                    ctx.font = 'bold 11px Segoe UI, sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.fillText('SGMT_INDEX', padLeft + plotW / 2, plotBottom + 18);
-
-                    ctx.restore();
-                }
-
-                profileCanvas.addEventListener('mousemove', function (evt) {
-                    if (!lastHitGeometry.length) return;
-                    const rect = profileCanvas.getBoundingClientRect();
-                    const mx = evt.clientX - rect.left;
-
-                    let closest = null;
-                    let bestDist = Infinity;
-                    for (const item of lastHitGeometry) {
-                        const dx = Math.abs(mx - item.cx);
-                        if (dx < bestDist) {
-                            bestDist = dx;
-                            closest = item;
-                        }
-                    }
-
-                    if (closest && bestDist <= 24) {
-                        const p = closest.point;
-                        profileTooltip.style.display = 'block';
-                        profileTooltip.style.left = (evt.clientX + 12) + 'px';
-                        profileTooltip.style.top = (evt.clientY - 28) + 'px';
-                        profileTooltip.innerHTML =
-                            `<strong>SGMT_INDEX:</strong> ${p.sgmtIndex}<br>` +
-                            `<strong>Elevation:</strong> ${p.elev !== null ? p.elev.toFixed(1) + ' m' : 'N/A'}<br>` +
-                            `<strong>AE-ELEV_DEM:</strong> ${Number.isFinite(p.relElev) ? p.relElev.toFixed(1) + ' m' : 'N/A'}<br>` +
-                            `<strong>Transverse:</strong> ${p.transverse ? 'Yes' : 'No'}` +
-                            (p.pp ? '<br><strong>Pour Point (PP):</strong> Yes' : '');
-                    } else {
-                        profileTooltip.style.display = 'none';
-                    }
-                });
-
-                profileCanvas.addEventListener('mouseleave', () => {
-                    profileTooltip.style.display = 'none';
-                });
-
-                window.addEventListener('resize', () => {
-                    if (profileDrawer.style.display === 'block' && activeProfileModel) {
-                        drawLongitudinalProfile(activeProfileModel);
-                    }
-                });
-
-                // Popup & Deep Link Actions
-                let selectedFeature = null;
-                let selectedCoord = null;
-
-                function buildDeepLink(feature, coord) {
-                    const url = new URL(window.location.href);
-                    const idVal = feature && (feature.get('STREAM_INDEX_NO') || feature.get('MAIN_RIV') || feature.get('HYRIV_ID') || feature.get('NAME'));
-                    if (idVal) url.searchParams.set('stream', String(idVal));
-                    if (coord) {
-                        const lonLat = ol.proj.toLonLat(coord);
-                        url.searchParams.set('lon', lonLat[0].toFixed(4));
-                        url.searchParams.set('lat', lonLat[1].toFixed(4));
-                    }
-                    return url.toString();
-                }
-
-                document.getElementById('popup-deeplink-btn').addEventListener('click', () => {
-                    const link = buildDeepLink(selectedFeature, selectedCoord);
-                    if (navigator.clipboard && navigator.clipboard.writeText) {
-                        navigator.clipboard.writeText(link).then(() => showToast('Deep link copied to clipboard.')).catch(() => showToast(link, 4000));
-                    } else {
-                        showToast(link, 4000);
-                    }
-                });
-
-                document.getElementById('popup-report-btn').addEventListener('click', () => {
-                    const name = selectedFeature ? (selectedFeature.get('NAME') || selectedFeature.get('STREAM_INDEX_NO') || 'Feature') : 'Feature';
-                    const id = selectedFeature ? (selectedFeature.get('STREAM_INDEX_NO') || '') : '';
-                    const subject = encodeURIComponent(`Feedback on ${name}${id ? ' (' + id + ')' : ''}`);
-                    window.open(`mailto:watergaps.feedback@example.org?subject=${subject}`, '_blank');
-                });
-
-                popupCloser.onclick = function () {
-                    popupOverlay.setPosition(undefined);
-                    popupCloser.blur();
-                    return false;
-                };
-
-                function renderInfoCard(feature, coord) {
-                    selectedFeature = feature;
-                    selectedCoord = coord;
-                    const props = feature.getProperties();
-                    const keys = Object.keys(props).filter(k => k !== 'geometry');
-                    let html = '';
-                    for (const k of keys) {
-                        const val = props[k];
-                        if (val !== null && val !== undefined && String(val) !== '') {
-                            html += `<div class="attr-row"><span class="attr-key">${k}:</span> ${val}</div>`;
-                        }
-                    }
-                    popupContent.innerHTML = html || '<div class="attr-row">No attributes available.</div>';
-                    popupOverlay.setPosition(coord);
-                }
-
-                // Map Click Handler
-                map.on('singleclick', async function (evt) {
-                    const hit = map.forEachFeatureAtPixel(evt.pixel, function (feat, lyr) {
-                        if (lyr === highlightLayer) return null;
-                        return feat;
-                    }, { hitTolerance: 6 });
-
-                    highlightSource.clear();
-                    if (!hit) {
-                        popupOverlay.setPosition(undefined);
-                        return;
-                    }
-
-                    highlightSource.addFeature(hit.clone());
-
-                    if (clickMode === 'info' || clickMode === 'both') {
-                        renderInfoCard(hit, evt.coordinate);
-                    } else {
-                        popupOverlay.setPosition(undefined);
-                    }
-
-                    if (clickMode === 'profile' || clickMode === 'both') {
-                        const pData = await ensureProfilesLoaded();
-                        const model = findProfileForFeature(hit, pData);
-                        if (model && model.points.length) {
-                            profileDrawer.style.display = 'block';
-                            drawLongitudinalProfile(model);
-                        } else if (clickMode === 'profile') {
-                            showToast('No longitudinal profile found for this feature.');
-                        }
-                    }
-                });
-
-                // Search Box Logic
-                const searchInput = document.getElementById('search-input');
-                const clearSearchBtn = document.getElementById('clear-search-btn');
-                const searchBtn = document.getElementById('search-btn');
-
-                searchInput.addEventListener('input', () => {
-                    clearSearchBtn.style.display = searchInput.value ? 'inline-block' : 'none';
-                });
-
-                clearSearchBtn.addEventListener('click', () => {
-                    searchInput.value = '';
-                    clearSearchBtn.style.display = 'none';
-                    highlightSource.clear();
-                });
-
-                function runSearch() {
-                    const q = searchInput.value.trim().toLowerCase();
-                    if (!q) return;
-
-                    const allStreamFeatures = [
-                        ...tdReachSource.getFeatures(),
-                        ...watershedExoSource.getFeatures(),
-                        ...watershedEndoSource.getFeatures()
-                    ];
-
-                    const match = allStreamFeatures.find(f => {
-                        const props = f.getProperties();
-                        return Object.keys(props).some(k => {
-                            if (k === 'geometry') return false;
-                            const v = props[k];
-                            return v !== null && v !== undefined && String(v).toLowerCase().includes(q);
-                        });
-                    });
-
-                    if (match) {
-                        highlightSource.clear();
-                        highlightSource.addFeature(match.clone());
-                        const ext = match.getGeometry().getExtent();
-                        map.getView().fit(ext, { padding: [60, 60, 120, 60], maxZoom: 10, duration: 400 });
-                        const center = ol.extent.getCenter(ext);
-                        renderInfoCard(match, center);
-                        return;
-                    }
-
-                    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(searchInput.value.trim())}`)
-                        .then(r => r.json())
-                        .then(results => {
-                            if (results && results.length) {
-                                const lon = parseFloat(results[0].lon);
-                                const lat = parseFloat(results[0].lat);
-                                map.getView().animate({
-                                    center: ol.proj.fromLonLat([lon, lat]),
-                                    zoom: 8,
-                                    duration: 450
-                                });
-                            } else {
-                                showToast('No matching river or location found.');
-                            }
-                        })
-                        .catch(() => showToast('Search request failed.'));
-                }
-
-                searchBtn.addEventListener('click', runSearch);
-                searchInput.addEventListener('keydown', e => {
-                    if (e.key === 'Enter') runSearch();
-                });
-            })();
-        </script>
-    </body>
+      `;
+      L.DomEvent.disableClickPropagation(div);
+      return div;
+    };
+    titleControl.addTo(map);
+
+    const basemaps = {
+      osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"
+      }),
+      esriTopo: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 19,
+        attribution: "Tiles &copy; Esri"
+      }),
+      openTopo: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+        maxZoom: 17,
+        attribution: "&copy; OpenTopoMap"
+      })
+    };
+    basemaps.openTopo.addTo(map);
+
+    map.createPane("paneStreams");
+    map.getPane("paneStreams").style.zIndex = 410;
+
+    map.createPane("paneReach");
+    map.getPane("paneReach").style.zIndex = 425;
+
+    map.createPane("panePoints");
+    map.getPane("panePoints").style.zIndex = 440;
+
+    map.createPane("paneCursor");
+    map.getPane("paneCursor").style.zIndex = 460;
+
+    const layers = {
+      endorheic: L.layerGroup().addTo(map),
+      exorheic: L.layerGroup().addTo(map),
+      tdReach: L.layerGroup().addTo(map),
+      upstreamPts: L.layerGroup().addTo(map),
+      downstreamPts: L.layerGroup().addTo(map),
+      pourPoints: L.layerGroup().addTo(map),
+      cursorLayer: L.layerGroup().addTo(map),
+      searchLayer: L.layerGroup().addTo(map)
+    };
+
+    let profilesData = {};
+    let clickMode = "both";
+    let activeStreamFeature = null;
+    let activeProfilePts = null;
+    let searchMarker = null;
+    let hoverMapMarker = null;
+    let currentPlotLayout = null;
+
+    function showToast(msg, durationMs = 2400) {
+      const el = document.getElementById("statusToast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        el.style.display = "none";
+      }, durationMs);
+    }
+
+    function getStreamKey(props) {
+      if (!props) return null;
+      const candidates = ["STREAM_INDEX_NO", "stream_index_no", "STREAM_ID", "stream_id", "ID"];
+      for (const k of candidates) {
+        if (props[k] !== undefined && props[k] !== null && String(props[k]).trim() !== "") {
+          return String(props[k]).trim();
+        }
+      }
+      return null;
+    }
+
+    function getRiverName(props) {
+      if (!props) return "Stream";
+      for (const k of ["RIVER_NAME", "river_name", "NAME", "name", "RIVER"]) {
+        if (props[k] !== undefined && props[k] !== null && String(props[k]).trim() !== "") {
+          return String(props[k]).trim();
+        }
+      }
+      return getStreamKey(props) || "Stream";
+    }
+
+    function isVisualVerificationOnly(props) {
+      if (!props) return false;
+      const val = String(
+        props.METHOD || props.method || props.VERIFICATION || props.verification ||
+        props.TYPE || props.type || props.SOURCE || props.source || ""
+      ).toLowerCase();
+      return val.includes("visual") && !val.includes("rem");
+    }
+
+    function styleTdReach(feature) {
+      const dashed = isVisualVerificationOnly(feature.properties);
+      return {
+        color: "#e31a1c",
+        weight: dashed ? 2.2 : 2.8,
+        opacity: 0.92,
+        dashArray: dashed ? "6, 5" : null,
+        pane: "paneReach"
+      };
+    }
+
+    function styleExorheic() {
+      return {
+        color: "#1f78b4",
+        weight: 2,
+        opacity: 0.88,
+        pane: "paneStreams"
+      };
+    }
+
+    function styleEndorheic() {
+      return {
+        color: "#845232",
+        weight: 2,
+        opacity: 0.88,
+        pane: "paneStreams"
+      };
+    }
+
+    function openInfoCard(props) {
+      if (!props) return;
+      const table = document.getElementById("infoCardTable");
+      table.innerHTML = "";
+      for (const [key, val] of Object.entries(props)) {
+        if (key === "geometry") continue;
+        const tr = document.createElement("tr");
+        const tdK = document.createElement("td");
+        const tdV = document.createElement("td");
+        tdK.textContent = key;
+        tdV.textContent = val === null || val === undefined ? "" : String(val);
+        tr.appendChild(tdK);
+        tr.appendChild(tdV);
+        table.appendChild(tr);
+      }
+      document.getElementById("infoCard").classList.add("visible");
+    }
+
+    function closeInfoCard() {
+      document.getElementById("infoCard").classList.remove("visible");
+    }
+
+    function openProfileDrawer(feature) {
+      const props = feature.properties || {};
+      const key = getStreamKey(props);
+      const pts = key && profilesData[key] ? profilesData[key] : null;
+
+      activeStreamFeature = feature;
+      activeProfilePts = pts;
+
+      const riverName = getRiverName(props);
+      document.getElementById("profileRiverName").textContent = riverName;
+
+      if (!pts || !pts.length) {
+        document.getElementById("profileMeta").textContent =
+          `STREAM_INDEX_NO: ${key || "N/A"} | No longitudinal profile data available`;
+        document.getElementById("profileHoverReadout").textContent = "";
+        document.getElementById("profileDrawer").classList.add("visible");
+        clearProfileCanvas();
+        clearMapCursorMarker();
+        return;
+      }
+
+      let transCount = 0;
+      let nonTransCount = 0;
+      for (const p of pts) {
+        if (Number(p[3]) === 1) transCount++;
+        else nonTransCount++;
+      }
+
+      document.getElementById("profileMeta").textContent =
+        `STREAM_INDEX_NO: ${key} | Transverse: ${transCount} | Non-Transverse: ${nonTransCount}`;
+      document.getElementById("profileHoverReadout").textContent =
+        "Hover over profile to move position marker along stream on map";
+
+      document.getElementById("profileDrawer").classList.add("visible");
+      requestAnimationFrame(() => drawProfileChart(pts, null));
+    }
+
+    function closeProfileDrawer() {
+      document.getElementById("profileDrawer").classList.remove("visible");
+      activeProfilePts = null;
+      currentPlotLayout = null;
+      clearMapCursorMarker();
+    }
+
+    function clearMapCursorMarker() {
+      if (hoverMapMarker) {
+        layers.cursorLayer.removeLayer(hoverMapMarker);
+        hoverMapMarker = null;
+      }
+    }
+
+    function extractLineRings(geometry) {
+      if (!geometry) return [];
+      if (geometry.type === "LineString") {
+        return [geometry.coordinates];
+      }
+      if (geometry.type === "MultiLineString") {
+        return geometry.coordinates;
+      }
+      if (geometry.type === "GeometryCollection" && Array.isArray(geometry.geometries)) {
+        const rings = [];
+        for (const g of geometry.geometries) {
+          rings.push(...extractLineRings(g));
+        }
+        return rings;
+      }
+      return [];
+    }
+
+    function interpolateCoordinateAlongStream(feature, fraction) {
+      if (!feature || !feature.geometry) return null;
+      const rings = extractLineRings(feature.geometry);
+      if (!rings.length) return null;
+
+      const clampedFrac = Math.max(0, Math.min(1, fraction));
+      const segments = [];
+      let totalPxLen = 0;
+
+      for (const coords of rings) {
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        for (let i = 0; i < coords.length - 1; i++) {
+          const [lon1, lat1] = coords[i];
+          const [lon2, lat2] = coords[i + 1];
+          const p1 = map.latLngToLayerPoint([lat1, lon1]);
+          const p2 = map.latLngToLayerPoint([lat2, lon2]);
+          const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+          if (segLen > 0) {
+            segments.push({ lon1, lat1, lon2, lat2, startLen: totalPxLen, endLen: totalPxLen + segLen, len: segLen });
+            totalPxLen += segLen;
+          }
+        }
+      }
+
+      if (!segments.length || totalPxLen === 0) {
+        const first = rings[0][0];
+        return first ? [first[1], first[0]] : null;
+      }
+
+      const targetDist = clampedFrac * totalPxLen;
+      for (const seg of segments) {
+        if (targetDist >= seg.startLen && targetDist <= seg.endLen) {
+          const t = (targetDist - seg.startLen) / seg.len;
+          const lat = seg.lat1 + t * (seg.lat2 - seg.lat1);
+          const lon = seg.lon1 + t * (seg.lon2 - seg.lon1);
+          return [lat, lon];
+        }
+      }
+
+      const lastSeg = segments[segments.length - 1];
+      return [lastSeg.lat2, lastSeg.lon2];
+    }
+
+    function updateMapCursorFromIndex(ptIdx) {
+      if (!activeStreamFeature || !activeProfilePts || !activeProfilePts.length) return;
+      const showMarker = document.getElementById("chkCursorMarker").checked;
+      if (!showMarker) {
+        clearMapCursorMarker();
+        return;
+      }
+
+      const frac = activeProfilePts.length === 1 ? 0 : ptIdx / (activeProfilePts.length - 1);
+      const latlng = interpolateCoordinateAlongStream(activeStreamFeature, frac);
+      if (!latlng) return;
+
+      if (!hoverMapMarker) {
+        hoverMapMarker = L.circleMarker(latlng, {
+          radius: 7,
+          color: "#111827",
+          weight: 2.5,
+          fillColor: "#f59e0b",
+          fillOpacity: 1,
+          pane: "paneCursor"
+        }).addTo(layers.cursorLayer);
+      } else {
+        hoverMapMarker.setLatLng(latlng);
+      }
+    }
+
+    function clearProfileCanvas() {
+      const canvas = document.getElementById("profileCanvas");
+      const ctx = canvas.getContext("2d");
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+    }
+
+    function drawProfileChart(pts, hoverIdx) {
+      const canvas = document.getElementById("profileCanvas");
+      const ctx = canvas.getContext("2d");
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const padLeft = 56;
+      const padRight = 52;
+      const padTop = 10;
+      const padBottom = 28;
+      const plotW = Math.max(20, rect.width - padLeft - padRight);
+      const plotH = Math.max(20, rect.height - padTop - padBottom);
+
+      const n = pts.length;
+      const sgmts = pts.map(p => Number(p[0]));
+      const elevs = pts.map(p => Number(p[1]));
+      const rels = pts.map(p => Number(p[2]));
+
+      const rawMinElev = Math.min(...elevs);
+      const rawMaxElev = Math.max(...elevs);
+      const elevSpan = Math.max(1, rawMaxElev - rawMinElev);
+      const elevPad = elevSpan * 0.06;
+      const minElev = rawMinElev >= 0 ? Math.max(0, rawMinElev - elevPad) : rawMinElev - elevPad;
+      const maxElev = rawMaxElev + elevPad;
+
+      const rawMinRel = Math.min(0, ...rels);
+      const rawMaxRel = Math.max(1, ...rels);
+      const relSpan = Math.max(1, rawMaxRel - rawMinRel);
+      const minRel = rawMinRel - relSpan * 0.06;
+      const maxRel = rawMaxRel + relSpan * 0.08;
+
+      const xAt = (i) => padLeft + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+      const yElev = (v) => padTop + plotH - ((v - minElev) / (maxElev - minElev)) * plotH;
+      const yRel = (v) => padTop + plotH - ((v - minRel) / (maxRel - minRel)) * plotH;
+
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      const yTicks = 4;
+      for (let t = 0; t <= yTicks; t++) {
+        const frac = t / yTicks;
+        const y = padTop + plotH - frac * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(padLeft + plotW, y);
+        ctx.stroke();
+
+        const lVal = minElev + frac * (maxElev - minElev);
+        ctx.fillStyle = "#1d4ed8";
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${Math.round(lVal)} m`, padLeft - 6, y);
+
+        const rVal = minRel + frac * (maxRel - minRel);
+        ctx.fillStyle = "#4b5563";
+        ctx.textAlign = "left";
+        ctx.fillText(`${Math.round(rVal)} m`, padLeft + plotW + 6, y);
+      }
+
+      const barSlot = n > 1 ? plotW / n : plotW * 0.4;
+      const barW = Math.max(1.5, Math.min(14, barSlot * 0.72));
+      const baseY = yRel(Math.max(0, minRel));
+
+      for (let i = 0; i < n; i++) {
+        const cx = xAt(i);
+        const topY = yRel(rels[i]);
+        const isTrans = Number(pts[i][3]) === 1;
+        ctx.fillStyle = isTrans ? "rgba(239, 106, 106, 0.85)" : "rgba(156, 163, 175, 0.72)";
+        const h = baseY - topY;
+        if (h >= 0) {
+          ctx.fillRect(cx - barW / 2, topY, barW, Math.max(1, h));
+        } else {
+          ctx.fillRect(cx - barW / 2, baseY, barW, Math.max(1, -h));
+        }
+      }
+
+      ctx.strokeStyle = "#1f78b4";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = xAt(i);
+        const y = yElev(elevs[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < n; i++) {
+        if (Number(pts[i][4]) === 1) {
+          const cx = xAt(i);
+          const cy = yElev(elevs[i]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+          ctx.fillStyle = "#e31a1c";
+          ctx.fill();
+          ctx.lineWidth = 1.3;
+          ctx.strokeStyle = "#ffffff";
+          ctx.stroke();
+        }
+      }
+
+      const xTickCount = Math.min(n, 8);
+      ctx.fillStyle = "#374151";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (let k = 0; k < xTickCount; k++) {
+        const idx = xTickCount === 1 ? 0 : Math.round((k / (xTickCount - 1)) * (n - 1));
+        ctx.fillText(String(sgmts[idx]), xAt(idx), padTop + plotH + 5);
+      }
+      ctx.font = "600 11px sans-serif";
+      ctx.fillText("SGMT_INDEX", padLeft + plotW / 2, padTop + plotH + 17);
+
+      if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
+        const hx = xAt(hoverIdx);
+        const hy = yElev(elevs[hoverIdx]);
+
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "#111827";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(hx, padTop);
+        ctx.lineTo(hx, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#111827";
+        ctx.stroke();
+      }
+
+      currentPlotLayout = { padLeft, plotW, n, pts, xAt };
+    }
+
+    const profileCanvas = document.getElementById("profileCanvas");
+    profileCanvas.addEventListener("mousemove", (e) => {
+      if (!currentPlotLayout || !activeProfilePts || !activeProfilePts.length) return;
+      const rect = profileCanvas.getBoundingClientRect();
+      const relX = e.clientX - rect.left;
+      const { padLeft, plotW, n, pts } = currentPlotLayout;
+      const clamped = Math.max(0, Math.min(plotW, relX - padLeft));
+      const idx = n === 1 ? 0 : Math.round((clamped / plotW) * (n - 1));
+      const p = pts[idx];
+      const sgmt = Number(p[0]);
+      const elev = Number(p[1]);
+      const relElev = Number(p[2]);
+      const isTrans = Number(p[3]) === 1;
+      const isPP = Number(p[4]) === 1;
+
+      document.getElementById("profileHoverReadout").textContent =
+        `SGMT_INDEX ${sgmt} | Elev: ${elev.toFixed(1)} m | Rel. Elev: ${relElev.toFixed(1)} m | ${isTrans ? "Transverse" : "Non-Transverse"}${isPP ? " | PP" : ""}`;
+
+      drawProfileChart(activeProfilePts, idx);
+      updateMapCursorFromIndex(idx);
+    });
+
+    profileCanvas.addEventListener("mouseleave", () => {
+      if (!activeProfilePts || !activeProfilePts.length) return;
+      document.getElementById("profileHoverReadout").textContent =
+        "Hover over profile to move position marker along stream on map";
+      drawProfileChart(activeProfilePts, null);
+      clearMapCursorMarker();
+    });
+
+    function handleStreamClick(feature) {
+      if (clickMode === "info") {
+        closeProfileDrawer();
+        openInfoCard(feature.properties);
+      } else if (clickMode === "profile") {
+        closeInfoCard();
+        openProfileDrawer(feature);
+      } else {
+        openInfoCard(feature.properties);
+        openProfileDrawer(feature);
+      }
+    }
+
+    async function loadFlatGeobufLineLayer(url, targetGroup, styleFn) {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const geojson = flatgeobuf.deserialize(new Uint8Array(buf));
+        const layer = L.geoJSON(geojson, {
+          style: styleFn,
+          onEachFeature: (feature, lyr) => {
+            lyr.on("click", (ev) => {
+              L.DomEvent.stopPropagation(ev);
+              handleStreamClick(feature);
+            });
+          }
+        });
+        targetGroup.addLayer(layer);
+        return layer;
+      } catch (err) {
+        console.error("Failed loading line layer:", url, err);
+        return null;
+      }
+    }
+
+    async function loadFlatGeobufPointLayer(url, targetGroup, pointStyle) {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const geojson = flatgeobuf.deserialize(new Uint8Array(buf));
+        const layer = L.geoJSON(geojson, {
+          pointToLayer: (feature, latlng) => L.circleMarker(latlng, pointStyle),
+          onEachFeature: (feature, lyr) => {
+            lyr.on("click", (ev) => {
+              L.DomEvent.stopPropagation(ev);
+              openInfoCard(feature.properties);
+            });
+          }
+        });
+        targetGroup.addLayer(layer);
+        return layer;
+      } catch (err) {
+        console.error("Failed loading point layer:", url, err);
+        return null;
+      }
+    }
+
+    async function loadProfilesJson() {
+      try {
+        const resp = await fetch(ASSETS.profiles);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        profilesData = await resp.json();
+      } catch (err) {
+        console.error("Failed loading stream_profiles.json:", err);
+      }
+    }
+
+    function setSearchMarker(lat, lon, label) {
+      layers.searchLayer.clearLayers();
+      searchMarker = L.circleMarker([lat, lon], {
+        radius: 6.5,
+        color: "#111827",
+        weight: 2,
+        fillColor: "#ffffff",
+        fillOpacity: 1,
+        pane: "paneCursor"
+      }).addTo(layers.searchLayer);
+      if (label) {
+        searchMarker.bindPopup(label);
+      }
+    }
+
+    async function performSearch() {
+      const q = document.getElementById("searchInput").value.trim();
+      if (!q) return;
+
+      const streamMatchKey = Object.keys(profilesData).find(k => k.toLowerCase() === q.toLowerCase());
+      if (streamMatchKey) {
+        let foundLatLng = null;
+        layers.tdReach.eachLayer(grp => {
+          grp.eachLayer(lyr => {
+            if (!foundLatLng && lyr.feature && getStreamKey(lyr.feature.properties) === streamMatchKey) {
+              const b = lyr.getBounds ? lyr.getBounds() : null;
+              if (b && b.isValid()) foundLatLng = b.getCenter();
+            }
+          });
+        });
+        if (foundLatLng) {
+          map.setView(foundLatLng, 10);
+          setSearchMarker(foundLatLng.lat, foundLatLng.lng, streamMatchKey);
+          return;
+        }
+      }
+
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
+        const resp = await fetch(url, { headers: { Accept: "application/json" } });
+        const results = await resp.json();
+        if (Array.isArray(results) && results.length > 0) {
+          const lat = parseFloat(results[0].lat);
+          const lon = parseFloat(results[0].lon);
+          map.setView([lat, lon], 10);
+          setSearchMarker(lat, lon, results[0].display_name);
+        } else {
+          showToast("No matching location found.");
+        }
+      } catch (err) {
+        console.error("Search error:", err);
+        showToast("Search request failed.");
+      }
+    }
+
+    document.getElementById("searchSubmitBtn").addEventListener("click", performSearch);
+    document.getElementById("searchInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") performSearch();
+    });
+    document.getElementById("clearSearchBtn").addEventListener("click", () => {
+      document.getElementById("searchInput").value = "";
+      layers.searchLayer.clearLayers();
+      searchMarker = null;
+    });
+
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        clickMode = btn.dataset.mode;
+      });
+    });
+
+    document.getElementById("layerToggleBtn").addEventListener("click", () => {
+      document.getElementById("layerSwitcher").classList.toggle("collapsed");
+    });
+
+    function syncLayerVisibility() {
+      const overlaysOn = document.getElementById("chkOverlaysGroup").checked;
+      const toggleGroup = (chkId, grp) => {
+        const checked = overlaysOn && document.getElementById(chkId).checked;
+        if (checked) {
+          if (!map.hasLayer(grp)) map.addLayer(grp);
+        } else {
+          if (map.hasLayer(grp)) map.removeLayer(grp);
+        }
+      };
+
+      toggleGroup("chkPourPoints", layers.pourPoints);
+      toggleGroup("chkDownstreamPts", layers.downstreamPts);
+      toggleGroup("chkUpstreamPts", layers.upstreamPts);
+      toggleGroup("chkTdReach", layers.tdReach);
+      toggleGroup("chkExorheic", layers.exorheic);
+      toggleGroup("chkEndorheic", layers.endorheic);
+
+      if (!document.getElementById("chkCursorMarker").checked) {
+        clearMapCursorMarker();
+      }
+    }
+
+    [
+      "chkOverlaysGroup", "chkPourPoints", "chkDownstreamPts",
+      "chkUpstreamPts", "chkTdReach", "chkExorheic", "chkEndorheic",
+      "chkCursorMarker"
+    ].forEach(id => {
+      document.getElementById(id).addEventListener("change", syncLayerVisibility);
+    });
+
+    document.querySelectorAll('input[name="basemap"]').forEach(radio => {
+      radio.addEventListener("change", (e) => {
+        Object.values(basemaps).forEach(bm => {
+          if (map.hasLayer(bm)) map.removeLayer(bm);
+        });
+        if (basemaps[e.target.value]) {
+          basemaps[e.target.value].addTo(map);
+        }
+      });
+    });
+
+    document.getElementById("btnCloseInfoCard").addEventListener("click", closeInfoCard);
+    document.getElementById("btnCloseProfile").addEventListener("click", closeProfileDrawer);
+
+    document.getElementById("btnCopyLink").addEventListener("click", () => {
+      const c = map.getCenter();
+      const z = map.getZoom();
+      const key = activeStreamFeature ? getStreamKey(activeStreamFeature.properties) : "";
+      const url = `${window.location.origin}${window.location.pathname}?lat=${c.lat.toFixed(5)}&lng=${c.lng.toFixed(5)}&z=${z}${key ? `&stream=${encodeURIComponent(key)}` : ""}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      showToast("Deep link copied.");
+    });
+
+    document.getElementById("btnReportIssue").addEventListener("click", () => {
+      showToast("Feedback / issue reporting noted.");
+    });
+
+    document.getElementById("feedbackLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      showToast("Feedback noted.");
+    });
+
+    window.addEventListener("resize", () => {
+      if (activeProfilePts && document.getElementById("profileDrawer").classList.contains("visible")) {
+        drawProfileChart(activeProfilePts, null);
+      }
+    });
+
+    async function initApp() {
+      await loadProfilesJson();
+
+      await Promise.all([
+        loadFlatGeobufLineLayer(ASSETS.endorheic, layers.endorheic, styleEndorheic),
+        loadFlatGeobufLineLayer(ASSETS.exorheic, layers.exorheic, styleExorheic),
+        loadFlatGeobufLineLayer(ASSETS.tdReach, layers.tdReach, styleTdReach),
+        loadFlatGeobufPointLayer(ASSETS.pourPoints, layers.pourPoints, {
+          radius: 4.5,
+          color: "#ffffff",
+          weight: 1.2,
+          fillColor: "#e31a1c",
+          fillOpacity: 0.95,
+          pane: "panePoints"
+        }),
+        loadFlatGeobufPointLayer(ASSETS.downstreamPts, layers.downstreamPts, {
+          radius: 4.5,
+          color: "#ffffff",
+          weight: 1.2,
+          fillColor: "#6a3d9a",
+          fillOpacity: 0.92,
+          pane: "panePoints"
+        }),
+        loadFlatGeobufPointLayer(ASSETS.upstreamPts, layers.upstreamPts, {
+          radius: 4.5,
+          color: "#111827",
+          weight: 1.6,
+          fillColor: "#ffffff",
+          fillOpacity: 0.95,
+          pane: "panePoints"
+        })
+      ]);
+
+      syncLayerVisibility();
+    }
+
+    initApp();
+  </script>
+</body>
 </html>
