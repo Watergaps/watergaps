@@ -573,9 +573,8 @@
           <span>Points upstream of PP</span>
         </label>
 
-        <label class="layer-item">
+        <label class="layer-item" style="font-weight:700; margin-top:4px;">
           <input type="checkbox" id="chkTdReach" checked />
-          <span class="legend-line" style="border-top:3px dashed #e31a1c;"></span>
           <span>TD reach</span>
         </label>
         <div class="sub-legend">
@@ -584,7 +583,7 @@
             <span>REM algorithm+visual verification</span>
           </div>
           <div class="sub-legend-row">
-            <span class="legend-line" style="border-top:2px dashed #e31a1c;"></span>
+            <span class="legend-line" style="border-top:2.5px dashed #e31a1c;"></span>
             <span>Visual verification only</span>
           </div>
         </div>
@@ -669,8 +668,11 @@
     };
 
     const map = L.map("map", {
-      center: [25.5, -106.5],
-      zoom: 6,
+      center: [20, 0],
+      zoom: 2,
+      minZoom: 2,
+      maxZoom: 19,
+      worldCopyJump: true,
       zoomControl: false
     });
 
@@ -774,19 +776,28 @@
 
     function isVisualVerificationOnly(props) {
       if (!props) return false;
-      const val = String(
-        props.METHOD || props.method || props.VERIFICATION || props.verification ||
-        props.TYPE || props.type || props.SOURCE || props.source || ""
-      ).toLowerCase();
-      return val.includes("visual") && !val.includes("rem");
+      const rawMethod =
+        props.ID_METHOD ?? props.id_method ?? props["ID METHOD"] ?? props["id method"] ??
+        props.METHOD ?? props.method ?? props.VERIFICATION ?? props.verification ??
+        props.TYPE ?? props.type ?? props.SOURCE ?? props.source ?? "";
+      const val = String(rawMethod).trim().toLowerCase();
+      if (val) {
+        return val.includes("visual") && !val.includes("rem") && !val.includes("algorithm");
+      }
+      for (const [k, v] of Object.entries(props)) {
+        if (k === "geometry" || v === null || v === undefined) continue;
+        const s = String(v).trim().toLowerCase();
+        if (s.includes("visual verification only")) return true;
+      }
+      return false;
     }
 
     function styleTdReach(feature) {
       const dashed = isVisualVerificationOnly(feature.properties);
       return {
         color: "#e31a1c",
-        weight: dashed ? 2.2 : 2.8,
-        opacity: 0.92,
+        weight: dashed ? 2.4 : 2.8,
+        opacity: 0.94,
         dashArray: dashed ? "6, 5" : null,
         pane: "paneReach"
       };
@@ -832,12 +843,38 @@
       document.getElementById("infoCard").classList.remove("visible");
     }
 
+    function findFullStreamFeatureByKey(streamKey) {
+      if (!streamKey) return null;
+      let matched = null;
+      const candidateGroups = [layers.exorheic, layers.endorheic];
+      for (const grp of candidateGroups) {
+        if (matched) break;
+        grp.eachLayer(fgbLayer => {
+          if (matched || !fgbLayer || typeof fgbLayer.eachLayer !== "function") return;
+          fgbLayer.eachLayer(lyr => {
+            if (matched || !lyr || !lyr.feature) return;
+            const k = getStreamKey(lyr.feature.properties);
+            if (k && k === streamKey) {
+              matched = lyr.feature;
+            }
+          });
+        });
+      }
+      return matched;
+    }
+
+    function resolveGeometrySourceFeature(clickedFeature) {
+      const key = getStreamKey(clickedFeature?.properties);
+      const fullStream = findFullStreamFeatureByKey(key);
+      return fullStream || clickedFeature;
+    }
+
     function openProfileDrawer(feature) {
       const props = feature.properties || {};
       const key = getStreamKey(props);
       const pts = key && profilesData[key] ? profilesData[key] : null;
 
-      activeStreamFeature = feature;
+      activeStreamFeature = resolveGeometrySourceFeature(feature);
       activeProfilePts = pts;
 
       const riverName = getRiverName(props);
