@@ -248,7 +248,7 @@
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
       padding: 8px 10px;
       width: 268px;
-      max-height: 310px;
+      max-height: 340px;
       overflow-y: auto;
       font-size: 12px;
       color: #1f2937;
@@ -292,15 +292,9 @@
       flex-shrink: 0;
     }
     .sub-legend {
-      margin-left: 20px;
+      margin-left: 16px;
       font-size: 11.5px;
       color: #334155;
-    }
-    .sub-legend-row {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 2px 0;
     }
 
     .info-card-popup {
@@ -542,12 +536,6 @@
     <div class="layer-panel-row">
       <button type="button" id="layerToggleBtn" class="layer-toggle-btn" title="Toggle layers &amp; legend">&#9776;</button>
       <div id="layerSwitcher" class="layer-switcher">
-        <label class="layer-item">
-          <input type="checkbox" id="chkCursorMarker" checked />
-          <span class="legend-dot" style="background:#f59e0b;border:2px solid #111827;"></span>
-          <span>Profile Cursor Position</span>
-        </label>
-
         <div class="layer-group-header">
           <label class="layer-item" style="font-weight:700;">
             <input type="checkbox" id="chkOverlaysGroup" checked />
@@ -573,19 +561,20 @@
           <span>Points upstream of PP</span>
         </label>
 
-        <label class="layer-item" style="font-weight:700; margin-top:4px;">
-          <input type="checkbox" id="chkTdReach" checked />
+        <div class="layer-item" style="font-weight:700; margin-top:4px; cursor:default;">
           <span>TD reach</span>
-        </label>
+        </div>
         <div class="sub-legend">
-          <div class="sub-legend-row">
+          <label class="layer-item">
+            <input type="checkbox" id="chkTdReachRem" checked />
             <span class="legend-line" style="border-top:2.5px solid #e31a1c;"></span>
             <span>REM algorithm+visual verification</span>
-          </div>
-          <div class="sub-legend-row">
+          </label>
+          <label class="layer-item">
+            <input type="checkbox" id="chkTdReachVisual" checked />
             <span class="legend-line" style="border-top:2.5px dashed #e31a1c;"></span>
             <span>Visual verification only</span>
-          </div>
+          </label>
         </div>
 
         <label class="layer-item">
@@ -727,13 +716,16 @@
     const layers = {
       endorheic: L.layerGroup().addTo(map),
       exorheic: L.layerGroup().addTo(map),
-      tdReach: L.layerGroup().addTo(map),
+      tdReachRem: L.layerGroup().addTo(map),
+      tdReachVisual: L.layerGroup().addTo(map),
       upstreamPts: L.layerGroup().addTo(map),
       downstreamPts: L.layerGroup().addTo(map),
       pourPoints: L.layerGroup().addTo(map),
       cursorLayer: L.layerGroup().addTo(map),
       searchLayer: L.layerGroup().addTo(map)
     };
+
+    const pointLayersList = [layers.pourPoints, layers.downstreamPts, layers.upstreamPts];
 
     let profilesData = {};
     let clickMode = "both";
@@ -742,6 +734,32 @@
     let searchMarker = null;
     let hoverMapMarker = null;
     let currentPlotLayout = null;
+
+    function getZoomScaledPointStyle(zoom) {
+      if (zoom <= 3) return { radius: 1.8, weight: 0.7 };
+      if (zoom <= 5) return { radius: 2.5, weight: 0.9 };
+      if (zoom <= 7) return { radius: 3.5, weight: 1.1 };
+      return { radius: 4.5, weight: 1.4 };
+    }
+
+    function updatePointMarkerSizes() {
+      const z = map.getZoom();
+      const { radius, weight } = getZoomScaledPointStyle(z);
+      pointLayersList.forEach(group => {
+        group.eachLayer(fgbLayer => {
+          if (!fgbLayer || typeof fgbLayer.eachLayer !== "function") return;
+          fgbLayer.eachLayer(marker => {
+            if (typeof marker.setRadius === "function") {
+              marker.setRadius(radius);
+              const isUpstream = group === layers.upstreamPts;
+              marker.setStyle({ weight: isUpstream ? weight + 0.3 : weight });
+            }
+          });
+        });
+      });
+    }
+
+    map.on("zoomend", updatePointMarkerSizes);
 
     function showToast(msg, durationMs = 2400) {
       const el = document.getElementById("statusToast");
@@ -792,13 +810,22 @@
       return false;
     }
 
-    function styleTdReach(feature) {
-      const dashed = isVisualVerificationOnly(feature.properties);
+    function styleTdReachRem() {
       return {
         color: "#e31a1c",
-        weight: dashed ? 2.4 : 2.8,
+        weight: 2.8,
         opacity: 0.94,
-        dashArray: dashed ? "6, 5" : null,
+        dashArray: null,
+        pane: "paneReach"
+      };
+    }
+
+    function styleTdReachVisual() {
+      return {
+        color: "#e31a1c",
+        weight: 2.4,
+        opacity: 0.94,
+        dashArray: "6, 5",
         pane: "paneReach"
       };
     }
@@ -979,11 +1006,6 @@
 
     function updateMapCursorFromIndex(ptIdx) {
       if (!activeStreamFeature || !activeProfilePts || !activeProfilePts.length) return;
-      const showMarker = document.getElementById("chkCursorMarker").checked;
-      if (!showMarker) {
-        clearMapCursorMarker();
-        return;
-      }
 
       const frac = activeProfilePts.length === 1 ? 0 : ptIdx / (activeProfilePts.length - 1);
       const latlng = interpolateCoordinateAlongStream(activeStreamFeature, frac);
@@ -1226,6 +1248,49 @@
       }
     }
 
+    async function loadTdReachLayers(url) {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const geojson = flatgeobuf.deserialize(new Uint8Array(buf));
+
+        const remFeatures = [];
+        const visualFeatures = [];
+
+        for (const f of geojson.features || []) {
+          if (isVisualVerificationOnly(f.properties)) {
+            visualFeatures.push(f);
+          } else {
+            remFeatures.push(f);
+          }
+        }
+
+        const bindClick = (feature, lyr) => {
+          lyr.on("click", (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            handleStreamClick(feature);
+          });
+        };
+
+        layers.tdReachRem.addLayer(
+          L.geoJSON({ type: "FeatureCollection", features: remFeatures }, {
+            style: styleTdReachRem,
+            onEachFeature: bindClick
+          })
+        );
+
+        layers.tdReachVisual.addLayer(
+          L.geoJSON({ type: "FeatureCollection", features: visualFeatures }, {
+            style: styleTdReachVisual,
+            onEachFeature: bindClick
+          })
+        );
+      } catch (err) {
+        console.error("Failed loading TD reach layer:", url, err);
+      }
+    }
+
     async function loadFlatGeobufPointLayer(url, targetGroup, pointStyle) {
       try {
         const resp = await fetch(url);
@@ -1281,12 +1346,14 @@
       const streamMatchKey = Object.keys(profilesData).find(k => k.toLowerCase() === q.toLowerCase());
       if (streamMatchKey) {
         let foundLatLng = null;
-        layers.tdReach.eachLayer(grp => {
-          grp.eachLayer(lyr => {
-            if (!foundLatLng && lyr.feature && getStreamKey(lyr.feature.properties) === streamMatchKey) {
-              const b = lyr.getBounds ? lyr.getBounds() : null;
-              if (b && b.isValid()) foundLatLng = b.getCenter();
-            }
+        [layers.tdReachRem, layers.tdReachVisual].forEach(reachGrp => {
+          reachGrp.eachLayer(grp => {
+            grp.eachLayer(lyr => {
+              if (!foundLatLng && lyr.feature && getStreamKey(lyr.feature.properties) === streamMatchKey) {
+                const b = lyr.getBounds ? lyr.getBounds() : null;
+                if (b && b.isValid()) foundLatLng = b.getCenter();
+              }
+            });
           });
         });
         if (foundLatLng) {
@@ -1350,19 +1417,16 @@
       toggleGroup("chkPourPoints", layers.pourPoints);
       toggleGroup("chkDownstreamPts", layers.downstreamPts);
       toggleGroup("chkUpstreamPts", layers.upstreamPts);
-      toggleGroup("chkTdReach", layers.tdReach);
+      toggleGroup("chkTdReachRem", layers.tdReachRem);
+      toggleGroup("chkTdReachVisual", layers.tdReachVisual);
       toggleGroup("chkExorheic", layers.exorheic);
       toggleGroup("chkEndorheic", layers.endorheic);
-
-      if (!document.getElementById("chkCursorMarker").checked) {
-        clearMapCursorMarker();
-      }
     }
 
     [
       "chkOverlaysGroup", "chkPourPoints", "chkDownstreamPts",
-      "chkUpstreamPts", "chkTdReach", "chkExorheic", "chkEndorheic",
-      "chkCursorMarker"
+      "chkUpstreamPts", "chkTdReachRem", "chkTdReachVisual",
+      "chkExorheic", "chkEndorheic"
     ].forEach(id => {
       document.getElementById(id).addEventListener("change", syncLayerVisibility);
     });
@@ -1408,30 +1472,32 @@
     async function initApp() {
       await loadProfilesJson();
 
+      const initialScale = getZoomScaledPointStyle(map.getZoom());
+
       await Promise.all([
         loadFlatGeobufLineLayer(ASSETS.endorheic, layers.endorheic, styleEndorheic),
         loadFlatGeobufLineLayer(ASSETS.exorheic, layers.exorheic, styleExorheic),
-        loadFlatGeobufLineLayer(ASSETS.tdReach, layers.tdReach, styleTdReach),
+        loadTdReachLayers(ASSETS.tdReach),
         loadFlatGeobufPointLayer(ASSETS.pourPoints, layers.pourPoints, {
-          radius: 4.5,
+          radius: initialScale.radius,
           color: "#ffffff",
-          weight: 1.2,
+          weight: initialScale.weight,
           fillColor: "#e31a1c",
           fillOpacity: 0.95,
           pane: "panePoints"
         }),
         loadFlatGeobufPointLayer(ASSETS.downstreamPts, layers.downstreamPts, {
-          radius: 4.5,
+          radius: initialScale.radius,
           color: "#ffffff",
-          weight: 1.2,
+          weight: initialScale.weight,
           fillColor: "#6a3d9a",
           fillOpacity: 0.92,
           pane: "panePoints"
         }),
         loadFlatGeobufPointLayer(ASSETS.upstreamPts, layers.upstreamPts, {
-          radius: 4.5,
+          radius: initialScale.radius,
           color: "#111827",
-          weight: 1.6,
+          weight: initialScale.weight + 0.3,
           fillColor: "#ffffff",
           fillOpacity: 0.95,
           pane: "panePoints"
@@ -1439,6 +1505,7 @@
       ]);
 
       syncLayerVisibility();
+      updatePointMarkerSizes();
     }
 
     initApp();
