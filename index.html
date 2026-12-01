@@ -1332,4 +1332,111 @@
     });
 
     function syncLayerVisibility() {
-      const overlaysOn = document
+      const overlaysOn = document.getElementById("chkOverlaysGroup").checked;
+      const toggleGroup = (chkId, grp) => {
+        const checked = overlaysOn && document.getElementById(chkId).checked;
+        if (checked) {
+          if (!map.hasLayer(grp)) map.addLayer(grp);
+        } else {
+          if (map.hasLayer(grp)) map.removeLayer(grp);
+        }
+      };
+
+      toggleGroup("chkPourPoints", layers.pourPoints);
+      toggleGroup("chkDownstreamPts", layers.downstreamPts);
+      toggleGroup("chkUpstreamPts", layers.upstreamPts);
+      toggleGroup("chkTdReach", layers.tdReach);
+      toggleGroup("chkExorheic", layers.exorheic);
+      toggleGroup("chkEndorheic", layers.endorheic);
+
+      if (!document.getElementById("chkCursorMarker").checked) {
+        clearMapCursorMarker();
+      }
+    }
+
+    [
+      "chkOverlaysGroup", "chkPourPoints", "chkDownstreamPts",
+      "chkUpstreamPts", "chkTdReach", "chkExorheic", "chkEndorheic",
+      "chkCursorMarker"
+    ].forEach(id => {
+      document.getElementById(id).addEventListener("change", syncLayerVisibility);
+    });
+
+    document.querySelectorAll('input[name="basemap"]').forEach(radio => {
+      radio.addEventListener("change", (e) => {
+        Object.values(basemaps).forEach(bm => {
+          if (map.hasLayer(bm)) map.removeLayer(bm);
+        });
+        if (basemaps[e.target.value]) {
+          basemaps[e.target.value].addTo(map);
+        }
+      });
+    });
+
+    document.getElementById("btnCloseInfoCard").addEventListener("click", closeInfoCard);
+    document.getElementById("btnCloseProfile").addEventListener("click", closeProfileDrawer);
+
+    document.getElementById("btnCopyLink").addEventListener("click", () => {
+      const c = map.getCenter();
+      const z = map.getZoom();
+      const key = activeStreamFeature ? getStreamKey(activeStreamFeature.properties) : "";
+      const url = `${window.location.origin}${window.location.pathname}?lat=${c.lat.toFixed(5)}&lng=${c.lng.toFixed(5)}&z=${z}${key ? `&stream=${encodeURIComponent(key)}` : ""}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      showToast("Deep link copied.");
+    });
+
+    document.getElementById("btnReportIssue").addEventListener("click", () => {
+      showToast("Feedback / issue reporting noted.");
+    });
+
+    document.getElementById("feedbackLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      showToast("Feedback noted.");
+    });
+
+    window.addEventListener("resize", () => {
+      if (activeProfilePts && document.getElementById("profileDrawer").classList.contains("visible")) {
+        drawProfileChart(activeProfilePts, null);
+      }
+    });
+
+    async function initApp() {
+      await loadProfilesJson();
+
+      await Promise.all([
+        loadFlatGeobufLineLayer(ASSETS.endorheic, layers.endorheic, styleEndorheic),
+        loadFlatGeobufLineLayer(ASSETS.exorheic, layers.exorheic, styleExorheic),
+        loadFlatGeobufLineLayer(ASSETS.tdReach, layers.tdReach, styleTdReach),
+        loadFlatGeobufPointLayer(ASSETS.pourPoints, layers.pourPoints, {
+          radius: 4.5,
+          color: "#ffffff",
+          weight: 1.2,
+          fillColor: "#e31a1c",
+          fillOpacity: 0.95,
+          pane: "panePoints"
+        }),
+        loadFlatGeobufPointLayer(ASSETS.downstreamPts, layers.downstreamPts, {
+          radius: 4.5,
+          color: "#ffffff",
+          weight: 1.2,
+          fillColor: "#6a3d9a",
+          fillOpacity: 0.92,
+          pane: "panePoints"
+        }),
+        loadFlatGeobufPointLayer(ASSETS.upstreamPts, layers.upstreamPts, {
+          radius: 4.5,
+          color: "#111827",
+          weight: 1.6,
+          fillColor: "#ffffff",
+          fillOpacity: 0.95,
+          pane: "panePoints"
+        })
+      ]);
+
+      syncLayerVisibility();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
