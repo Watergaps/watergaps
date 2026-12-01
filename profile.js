@@ -125,8 +125,7 @@
   #wgp-review .rv-row:empty { display:none; }
   #wgp-review button.ghost { border-color:transparent; background:none; color:#257de0; padding:2px 4px; }
   #wgp-review .kbdhelp { color:#666; cursor:help; border-bottom:1px dotted #999; }
-  #wgp-review #wgp-rv-save { display:inline-flex; gap:4px; align-items:center; }
-  #wgp-review #wgp-rv-save button { padding:1px 6px; }
+  #wgp-review #wgp-rv-save { border-top:1px dashed #e3e6ea; padding-top:4px; }
   #wgp-review .k { color:#666; }
   #wgp-review .sp { flex:1; }
   #wgp-review button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 7px; font-size:11px; cursor:pointer; }
@@ -152,6 +151,10 @@
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
   #wgp .tools button:hover { background:#f2f2f2; }
   #wgp .tools button.on { background:#257de0; color:#fff; border-color:#257de0; }
+  #wgp-resize { position:absolute; left:0; right:0; top:-4px; height:8px; cursor:ns-resize; z-index:2; }
+  #wgp-resize:hover { background:linear-gradient(#257de0, #257de0) center/60px 3px no-repeat; }
+  #wgp.compact #wgp-legend, #wgp.compact .wgp-full, #wgp.compact #wgp-xs-title, #wgp.compact #wgp-xs, #wgp.compact #wgp-foot { display:none !important; }
+  #wgp #wgp-compact.on { background:#eef4fc; border-color:#257de0; }
   #wgp .custom { font-size:10px; font-weight:600; color:#a15c00; background:#fff3e0; border-radius:8px; padding:0 6px; }
   #wgp #wgp-set-btn.on { background:#eef4fc; border-color:#257de0; }
   #wgp .tools kbd { font:10px ui-monospace, monospace; border:1px solid currentColor; border-radius:3px; padding:0 3px; margin-left:3px; opacity:.7; }
@@ -184,9 +187,11 @@
 
   var root = document.createElement('div'); root.id = 'wgp';
   root.innerHTML = `
+    <div id="wgp-resize" title="Drag to resize the tray"></div>
     <header>
       <span class="wgp-nav" title="Step through the river list ( [ and ] keys )"><button id="wgp-prev" title="Previous river in the list ( [ )">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list ( ] )">▶</button><button id="wgp-listbtn" title="Show the list of processed rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
+      <button id="wgp-compact" title="Compact tray: just the profile, the lake controls and your review (key C)">▭ Compact</button>
       <button id="wgp-share" title="Copy a link to this river with the current plug, lake and water level">🔗 Copy link</button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
@@ -227,20 +232,21 @@
           <span class="sp"></span>
           <button id="wgp-set-reset" title="Back to the default detection settings">Reset to defaults</button>
         </div>
-        <div class="tools" id="wgp-lake-row" style="border-top:1px dashed #eee;padding-top:2px">
+        <div class="tools wrap" id="wgp-lake-row" style="border-top:1px dashed #eee;padding-top:2px">
           <!-- Controls first and the caption after them at a fixed height, so a longer
                caption never moves the slider out from under the mouse. -->
           <label title="Water level above the river at the plug. Starts just below the spill level (the green mark), where the lake would overflow around the plug">Water level
             <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
           <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
+          <label title="How see-through the lake is on the map">Opacity <input type="range" id="wgp-lake-op" min="0.15" max="1" step="0.05" value="1" style="width:60px"></label>
           <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates (releases a zoom lock). Press again for the river's full view">🔍 Close-up<kbd>Z</kbd></button>
           <button id="wgp-lake-pick" title="Record the plugged point as this TD's pour point" style="border-color:#2e8b57;color:#1e6b40;font-weight:600;white-space:nowrap">Pick plugged point</button>
         </div>
         <!-- The lake's stats on their own line, so they never move the controls above. -->
         <div class="tools" id="wgp-lake-stats"><span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span></div>
         <svg id="wgp-prof" style="flex:1"></svg>
-        <div id="wgp-strips" style="display:contents">
+        <div id="wgp-strips" class="wgp-full" style="display:contents">
           <div class="cap">Spill depth (m) <span class="wgp-i" title="How high water would rise behind a plug at each point before it found a way around. Top of the scale = more than shown; dashed = no way around within the search window.">ⓘ</span></div>
           <svg id="wgp-sd" style="height:54px;flex:none"></svg>
           <div class="cap">Lake area (km²) <span class="wgp-i" title="Area of the lake just below the spill level at each point; orange = qualifies as a basin outlet.">ⓘ</span></div>
@@ -250,8 +256,7 @@
       </div>
       <div class="side">
         <div id="wgp-review">
-          <div class="rv-top"><b>Your review</b><span id="wgp-rv-state" class="rv-st"></span><span id="wgp-rv-prog" class="k"></span>
-            <span class="sp"></span><span id="wgp-rv-save"></span></div>
+          <div class="rv-top"><b>Your review</b><span id="wgp-rv-state" class="rv-st"></span><span class="sp"></span><span id="wgp-rv-prog" class="k"></span></div>
           <div class="rv-row">
             <button class="rv" data-rv="published" title="The published pour point is right (0 selects it, Space picks it; Shift+Enter records it and goes to the next river)"></button>
             <button class="rv" data-rv="prediction" title="Record the predicted pour point as this river's pour point"></button>
@@ -263,10 +268,11 @@
             <button id="wgp-rv-done" class="rv" title="Go to the next unreviewed river (Enter). This river keeps its picks; with none it stays unreviewed.">Done → next<kbd>⏎</kbd></button>
             <span class="sp"></span>
             <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
-            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · ← → previous / next candidate along the river · L lock the zoom (or just zoom the map yourself; only pans from then on, this river) · Z close-up on/off · [ ] step through the list">⌨ keys</span>
+            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · ← → previous / next candidate along the river · L lock the zoom (or just zoom the map yourself; only pans from then on, this river) · Z close-up on/off · C compact tray · [ ] step through the list">⌨ keys</span>
           </div>
           <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
+          <div class="rv-row" id="wgp-rv-save"></div>
           <input type="file" id="wgp-rv-file" accept=".json,application/json" style="display:none">
         </div>
         <div id="wgp-outlets" class="hide"></div>
@@ -1058,7 +1064,7 @@
       return '<tr class="' + (near(o.s) ? 'picked' : '') + (hl ? ' hl' : '') + '" data-rank="' + (r + 1) + '" style="cursor:pointer" title="Select #' + (r + 1) + ' (key ' + (r + 1) + ')"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
         '<td class="n k" title="' + Math.abs(dpp).toFixed(1) + ' km ' + (dpp >= 0 ? 'downstream' : 'upstream') + ' of the published pour point">' + (dpp >= 0 ? '+' : '−') + Math.abs(dpp).toFixed(1) + '</td>' +
         '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
-        '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict">◆ predicted <span class="wgp-i">ⓘ</span></span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
+        '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict" title="Predicted pour point">◆</span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
         '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
         (near(o.s) ? 'Picked: click to remove' : 'Add to your picks (you can pick several)') + '">' + (near(o.s) ? '✓ Picked' : 'Pick') + '</button></td></tr>';
     }).join('');
@@ -1218,10 +1224,10 @@
       : '';
     var u = unsaved(), stale = u.n && (u.n >= 10 || Date.now() - (u.since || 0) > 864e5);
     document.getElementById('wgp-rv-save').innerHTML =
-      '<button data-act="download" title="Download every pick and note made in this browser as a JSON file (' + countPicks() + ' picks)">⬇ ' + countPicks() + '</button>' +
-      '<span class="unsaved' + (stale ? ' stale' : '') + '" title="Picks and notes are saved in this browser; ' +
-      (u.n ? u.n + ' change' + (u.n > 1 ? 's' : '') + ' not downloaded yet' : 'everything is downloaded') + '">' + (u.n ? (stale ? '⚠ ' : '') + u.n : '✓') + '</span>' +
-      '<button data-act="load" class="ghost" title="Load a downloaded picks file (adds its picks and notes to this browser)">⋯</button>';
+      '<button data-act="download" title="Save every pick and note made in this browser to a file (to keep, send, or load in another browser)">⬇ Export picks (' + countPicks() + ')</button>' +
+      '<span class="unsaved' + (stale ? ' stale' : '') + '" title="Picks and notes are saved in this browser as you go; export them to keep a copy outside it">' +
+      (u.n ? (stale ? '⚠ ' : '') + u.n + ' change' + (u.n > 1 ? 's' : '') + ' not exported' : '✓ all exported') + '</span>' +
+      '<span class="sp"></span><button data-act="load" title="Load an exported picks file: adds its picks and notes to this browser">⤒ Import picks…</button>';
     renderProgress();
   }
   // "312 of 2,464 reviewed" over the river list as filtered by search and region.
@@ -1513,7 +1519,7 @@
         cx.putImageData(img, 0, 0);
         var g = G.g, ext = [g.x0, g.y1 - G.h * g.res_m, g.x0 + G.w * g.res_m, g.y1];
         var src = new ol.source.ImageStatic({ url: c.toDataURL(), imageExtent: ext, projection: G.code });
-        if (!lake.layer) { lake.layer = new ol.layer.Image({ source: src, zIndex: 99980 }); map.addLayer(lake.layer); }
+        if (!lake.layer) { lake.layer = new ol.layer.Image({ source: src, zIndex: 99980, opacity: window.wgpLakeOpacity() }); map.addLayer(lake.layer); }
         else lake.layer.setSource(src);
         // plug disc on the map
         var poly = ol.geom.Polygon.circular([D.lon[kStation], D.lat[kStation]], +spillKey(), 72).transform('EPSG:4326', 'EPSG:3857');
@@ -1621,6 +1627,42 @@
     });
   }
   seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
+  // ---- tray layout: drag to resize (remembered), compact mode (C), lake opacity
+  (function () {
+    var KEY = 'wgp-layout', st = {};
+    try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+    var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+    var apply = function () {
+      root.classList.toggle('compact', !!st.compact);
+      document.getElementById('wgp-compact').classList.toggle('on', !!st.compact);
+      var h = st.compact ? (st.hCompact || 240) : st.h;
+      root.style.height = h ? h + 'px' : '';
+      root.style.minHeight = st.compact ? '180px' : '';
+    };
+    apply();
+    window.wgpToggleCompact = function () { st.compact = !st.compact; save(); apply(); };
+    document.getElementById('wgp-compact').addEventListener('click', window.wgpToggleCompact);
+    var drag = null;
+    document.getElementById('wgp-resize').addEventListener('mousedown', function (e) {
+      drag = { y: e.clientY, h: root.getBoundingClientRect().height }; e.preventDefault();
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (!drag) return;
+      var h = Math.max(st.compact ? 180 : 260, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY)));
+      root.style.height = h + 'px';
+    });
+    window.addEventListener('mouseup', function () {
+      if (!drag) return;
+      drag = null;
+      var h = Math.round(root.getBoundingClientRect().height);
+      if (st.compact) st.hCompact = h; else st.h = h;
+      save();
+    });
+    var op = document.getElementById('wgp-lake-op');
+    op.value = st.opacity || 1;
+    op.addEventListener('input', function () { st.opacity = +op.value; save(); if (lake.layer) lake.layer.setOpacity(st.opacity); });
+    window.wgpLakeOpacity = function () { return st.opacity || 1; };
+  })();
   var scaleBar = null;
   (function () {
     var b = document.createElement('button'); b.id = 'wgp-lock'; b.style.display = 'none';
@@ -2060,6 +2102,7 @@
     else if (k === 'n' || k === 'N') { ev.preventDefault(); timelineNext(); }
     else if (k === 'p' || k === 'P') { ev.preventDefault(); goReviewed(1); }
     else if (k === 'z' || k === 'Z') { ev.preventDefault(); closeUp(mapMode !== 'close'); }
+    else if (k === 'c' || k === 'C') { ev.preventDefault(); window.wgpToggleCompact(); }
     else if (k === 'ArrowRight' || k === 'ArrowLeft') { ev.preventDefault(); stepAlong(k === 'ArrowRight' ? 1 : -1); }
     else if (k === 'l' || k === 'L') {
       ev.preventDefault();
