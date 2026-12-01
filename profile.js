@@ -159,6 +159,8 @@
   #wgp-resize:hover { background:linear-gradient(#257de0, #257de0) center/60px 3px no-repeat; }
   #wgp.tight .wgp-full { display:none !important; }
   #wgp.tighter #wgp-legend { display:none !important; }
+  #wgp-tt { position:fixed; z-index:100002; display:none; max-width:340px; background:#222; color:#fff; font:11.5px/1.4 'Segoe UI',Tahoma,sans-serif;
+    padding:6px 9px; border-radius:5px; box-shadow:0 2px 8px rgba(0,0,0,.25); pointer-events:none; white-space:pre-line; }
   #wgp .custom { font-size:10px; font-weight:600; color:#a15c00; background:#fff3e0; border-radius:8px; padding:0 6px; }
   #wgp #wgp-set-btn.on { background:#eef4fc; border-color:#257de0; }
   #wgp .tools kbd { font:10px ui-monospace, monospace; border:1px solid currentColor; border-radius:3px; padding:0 3px; margin-left:3px; opacity:.7; }
@@ -249,7 +251,6 @@
         <div class="tools" id="wgp-lake-stats"><span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span></div>
         <svg id="wgp-prof" style="flex:1 1 auto;min-height:120px"></svg>
         <div id="wgp-strips" class="wgp-full" style="display:contents">
-          <svg id="wgp-sd" style="height:40px;flex:none;margin-top:2px"></svg>
           <svg id="wgp-la" style="height:32px;flex:none;margin-top:2px"></svg>
         </div>
         <div class="tip" id="wgp-tip"></div>
@@ -485,7 +486,7 @@
     var view = map.getView(), c = map.getPixelFromCoordinate(view.getCenter());
     view.animate({ center: map.getCoordinateFromPixel([c[0], c[1] + dy]), duration: 300 });
   }
-  function clearSvgs() { ['wgp-prof', 'wgp-xs', 'wgp-sd', 'wgp-la'].forEach(function (k) { document.getElementById(k).innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
+  function clearSvgs() { ['wgp-prof', 'wgp-xs', 'wgp-sd', 'wgp-la'].forEach(function (k) { var e = document.getElementById(k); if (e) e.innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
 
   // Our map features carry the TD reach's attributes, so a click on them opens
   // the same info box as a click on the red TD reach line.
@@ -940,7 +941,9 @@
     lastQ = Q; buildCands(Q);
     renderOutlets(Q);
     renderReview(); syncBack();
-    drawSpillTrack(Q, cap);
+    // The spill-depth strip is gone: the profile's spill-level band (bed + spill depth)
+    // shows the same thing. drawSpillTrack stays for a possible toggle.
+    trackCross = [];
     drawLakeTrack(Q);
     hoverLayer(svg, base);
     // First draw of this TD: a reviewed river opens on its highest-ranked pick (a picked
@@ -967,7 +970,7 @@
     requestAnimationFrame(function () {
       var t = el('text', { x: M.l + 4, y: 10, style: 'font-size:10px;fill:#444;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px;cursor:help' }, svg);
       t.textContent = text + ' ⓘ';
-      el('title', {}, t).textContent = help;
+      t.setAttribute('data-tip', help);
     });
   }
   function drawSpillTrack(Q, cap) {
@@ -1330,6 +1333,18 @@
   (function () {
     var box = document.getElementById('wgp-review');
     document.getElementById('wgp-rv-done').addEventListener('click', doneRiver);
+    document.querySelector('#wgp-review .kbdhelp').title = [
+      'Keys',
+      '0 · published pour point;  1–9 · outlet with that rank',
+      '↓ ↑ · step through the candidates by rank',
+      '← → · previous / next candidate along the river',
+      'Space · pick the selected candidate;  Delete · remove that pick',
+      'Enter · next unreviewed river (picks nothing)',
+      'Shift+Enter · published is right, next river',
+      'N / P · next / previous river (your reviews, then unreviewed)',
+      'L · lock the zoom (zooming the map yourself does too)',
+      'Z · close-up on / off',
+      '[ ] · step through the river list'].join('\n');
     document.getElementById('wgp-rv-note-btn').addEventListener('click', function () {
       var row = document.getElementById('wgp-rv-note-row'), open = row.style.display === 'none';
       row.style.display = open ? '' : 'none';
@@ -1675,6 +1690,36 @@
     op.addEventListener('input', function () { st.opacity = +op.value; save(); if (lake.layer) lake.layer.setOpacity(st.opacity); });
     window.wgpLakeOpacity = function () { return st.opacity || 1; };
   })();
+  // ---- hover tips: one JavaScript tooltip instead of the browser's. Any element in the
+  // tray, the river list or the map badges with a title (or data-tip) gets it; the title
+  // is moved to data-tip on first hover so the browser's own tooltip never shows.
+  (function () {
+    var tt = document.createElement('div'); tt.id = 'wgp-tt'; document.body.appendChild(tt);
+    var cur = null, timer = 0, lastXY = [0, 0];
+    var scope = function (el) { return el && el.closest && el.closest('#wgp, #wgp-rl, #wgp-rl-open, #wgp-explain, .popup-actions'); };
+    var place = function () {
+      var x = lastXY[0] + 14, y = lastXY[1] + 18, w = tt.offsetWidth, h = tt.offsetHeight;
+      if (x + w > window.innerWidth - 8) x = Math.max(8, lastXY[0] - w - 10);
+      if (y + h > window.innerHeight - 8) y = Math.max(8, lastXY[1] - h - 12);
+      tt.style.left = x + 'px'; tt.style.top = y + 'px';
+    };
+    var hide = function () { clearTimeout(timer); cur = null; tt.style.display = 'none'; };
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('[title], [data-tip]') : null;
+      if (!el || !scope(el) || el.closest('.wgp-help')) { if (cur && !(el && el === cur)) hide(); return; }
+      if (el.hasAttribute('title')) { el.setAttribute('data-tip', el.getAttribute('title')); el.removeAttribute('title'); }
+      if (el === cur) return;
+      hide(); cur = el; lastXY = [e.clientX, e.clientY];
+      timer = setTimeout(function () {
+        if (cur !== el || !el.getAttribute('data-tip')) return;
+        tt.textContent = el.getAttribute('data-tip'); tt.style.display = 'block'; place();
+      }, 350);
+    });
+    document.addEventListener('mousemove', function (e) { if (cur) { lastXY = [e.clientX, e.clientY]; if (tt.style.display === 'block') place(); } });
+    document.addEventListener('mouseout', function (e) { if (cur && (!e.relatedTarget || !cur.contains(e.relatedTarget))) hide(); });
+    document.addEventListener('mousedown', hide, true);
+    document.addEventListener('keydown', hide, true);
+  })();
   var scaleBar = null;
   (function () {
     var b = document.createElement('button'); b.id = 'wgp-lock'; b.style.display = 'none';
@@ -1793,7 +1838,7 @@
   // The profile is the main chart: when the tray is too short for it (at least 120 px),
   // the two strips under it go first, then the legend.
   (function () {
-    var main = root.querySelector('.main'), prof = document.getElementById('wgp-prof'), STRIPS = 140;
+    var main = root.querySelector('.main'), prof = document.getElementById('wgp-prof'), STRIPS = 36;
     new ResizeObserver(function () {
       if (!root.classList.contains('open')) return;
       // how tall everything would be with the profile at its 120 px minimum and the
