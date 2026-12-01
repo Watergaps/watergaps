@@ -70,3 +70,29 @@ def test_a_lower_way_out_far_away_wins():
     Z, row, col = basin(saddle_m=40)
     o = run(Z, row, col, hi0=80.0)            # the finer window only saw a way out at 80 m
     assert abs(o["level"] - 40) <= 1.0 and not o["capped"]
+
+
+def test_escape_into_a_lowland_next_door():
+    # No sea: a notch at 40 m in the basin's north rim leads down to a lowland at
+    # -50 m (well below the river below the plug, at 5 m) that drains elsewhere.
+    # Water that gets there is no longer held: the lake spills at the notch, not at
+    # the plateau.
+    Z, row, col = basin()
+    Z[0:6, :] = -50                           # the lowland
+    Z[6:19, 50] = 30                          # a valley down from the notch
+    Z[19, 50] = 40                            # the notch
+    bp = BigParams(sea_km2=1e9)               # too small to be sea: only the new rule applies
+    o = _outlet(Z, _sea(Z, RES, bp), row, col, 100, 500, RES, float(Z[50, 100]), None, bp)
+    assert abs(o["level"] - 40) <= 1.0
+    assert not o["edge"] and 45 < o["area"] < 55
+    # without the rule (no ground counts as low) the lake would fill to the plateau
+    o = _outlet(Z, _sea(Z, RES, bp), row, col, 100, 500, RES, float(Z[50, 100]), None, BigParams(sea_km2=1e9, low_escape_m=1e9))
+    assert abs(o["level"] - 100) <= 1.0
+
+
+def test_closed_hollow_is_not_an_escape():
+    # A pit far below the river below the plug, inside the basin, is closed: water
+    # fills it as part of the lake, which still fills to the plateau.
+    Z, row, col = basin()
+    Z[30:33, 30:33] = -80
+    assert abs(run(Z, row, col)["level"] - 100) <= 1.0

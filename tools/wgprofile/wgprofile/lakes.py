@@ -164,7 +164,8 @@ def summarize(prof: dict, out: Path) -> dict | None:
             flags += "s"
         v = None
         if bo:
-            v = bo.get("vol_km3")
+            # an unbounded pass-3 result is no lake: its volume is just what fills the window
+            v = bo.get("vol_km3") if bo.get("status") == "bounded" else None
             if bo.get("res_m", 0) >= 90:
                 flags += "c"
         elif not unbounded and d and d > 2 and fine is not None:

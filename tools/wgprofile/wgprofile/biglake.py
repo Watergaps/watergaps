@@ -5,7 +5,13 @@ until the lake is bounded, on a coarser grid as it grows.
 The rule is the flood test's (spill.py): the spill level is the lowest water level
 at which the river just upstream of the plug connects to the river just
 downstream of it, without crossing the plug. Here water that reaches the sea has
-also escaped (it gets back to the river below the plug, or is lost for good). The
+also escaped (it gets back to the river below the plug, or is lost for good), and so
+has water that reaches open low ground: ground more than ``low_escape_m`` below the
+river just downstream of the plug that leads on, without crossing the plug, to the
+edge of the window or the sea. That water has tipped over into lower land that
+drains away somewhere else (a lowland next to a plateau), so it is no longer held
+behind the plug. Closed hollows (pits, quarries, karst basins, lakes) don't count:
+water fills them as part of the lake. The
 window grows (``BigParams.halves_m``) until every outlet's lake just below its
 spill level stays inside the window, or the largest window is reached (status
 "unbounded": a basin bigger than that).
@@ -43,6 +49,7 @@ class BigParams:
     max_cells: int = 4000                           # grid side at most this many cells (sets the resolution)
     min_res_m: float = 90
     sea_km2: float = 25                             # sea = connected area at <= 1 m at least this big
+    low_escape_m: float = 10                        # escaped: the lake reaches open ground this far below the river just downstream
     precision_m: float = 1.0
 
 
@@ -186,9 +193,11 @@ def _sea(Z: np.ndarray, res: float, bp: BigParams) -> np.ndarray:
     return big[lab]
 
 
-def _outlet(Z, sea, row, col, k_station, r_m, res, bed, hi0, bp: BigParams):
+def _outlet(Z, sea, row, col, k_station, r_m, res, bed, hi0, bp: BigParams, beds=None):
     """Spill level for a plug at station k_station on this grid: returns dict or None
-    (not testable). hi0 = the wider pass's level: the search starts below it."""
+    (not testable). hi0 = the wider pass's level: the search starts below it.
+    beds: the profile's river bed per station (30 m DEM), for the height of the river
+    just downstream of the plug; without it, that is read from this (coarser) grid."""
     sp = SpillParams(res_m=res)
     ku, kd = seed_stations(row, col, k_station, r_m, sp)
     if ku is None or kd is None:
@@ -208,9 +217,16 @@ def _outlet(Z, sea, row, col, k_station, r_m, res, bed, hi0, bp: BigParams):
         lab, _ = ndimage.label(m)
         return lab, lab == lab[su]
 
+    # Open low ground: well below the river just downstream, and leading on (not
+    # through the plug) to the window's edge or the sea.
+    z_down = float(beds[kd]) if beds is not None else float(Z[box(sd)].min())
+    low_lab, _ = ndimage.label((Z < z_down - bp.low_escape_m) & ~plug)
+    open_ids = np.unique(np.concatenate([low_lab[0], low_lab[-1], low_lab[:, 0], low_lab[:, -1], low_lab[sea]]))
+    low = np.isin(low_lab, open_ids[open_ids > 0])
+
     def escapes(level):
         lab, lk = lake(level)
-        return lab[su] == lab[sd] or bool((lk & sea).any())
+        return lab[su] == lab[sd] or bool((lk & sea).any()) or bool((lk & low).any())
 
     lo = max(float(Z[box(su)].min()), float(Z[box(sd)].min()))
     if escapes(lo):
@@ -271,7 +287,8 @@ def _measure(prof, Z, sea, row, col, geo, k, r, bp):
     i = s["i"][k]
     bed = prof["bed"][i]
     d = s["depth"][str(r)][k]
-    o = _outlet(Z, sea, row, col, i, r, geo["res_m"], bed, None if d == s["no_escape"] else bed + d, bp)
+    o = _outlet(Z, sea, row, col, i, r, geo["res_m"], bed, None if d == s["no_escape"] else bed + d, bp,
+                beds=prof["bed"])
     if o is None or o.get("area") is None:
         return None
     return {**o, "res_m": geo["res_m"]}

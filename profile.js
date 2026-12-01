@@ -1101,7 +1101,7 @@
       var dpp = o.s - D.pp.s_km;
       return '<tr class="' + (near(o.s) ? 'picked' : '') + (hl ? ' hl' : '') + '" data-rank="' + (r + 1) + '" style="cursor:pointer" title="Select #' + (r + 1) + ' (key ' + (r + 1) + ')"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
         '<td class="n k" title="' + Math.abs(dpp).toFixed(1) + ' km ' + (dpp >= 0 ? 'downstream' : 'upstream') + ' of the published pour point">' + (dpp >= 0 ? '+' : '−') + Math.abs(dpp).toFixed(1) + '</td>' +
-        '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
+        '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (bigOpen(o.k) ? '<span data-tip="No closed basin within the largest search area: probably no lake">–</span>' : o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0) + ' km²') + '</td>' +
         '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict" title="Predicted pour point">◆</span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
         '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
         (near(o.s) ? 'Picked: click to remove' : 'Add to your picks (you can pick several)') + '">' + (near(o.s) ? '✓ Picked' : 'Pick') + '</button></td></tr>';
@@ -1462,6 +1462,7 @@
     for (var j = 0; j < b.outlets.length; j++) if (b.outlets[j].k === k && String(b.outlets[j].r) === spillKey()) return b.outlets[j];
     return null;
   }
+  function bigOpen(k) { var o = bigOutlet(k); return !!(o && o.status !== 'bounded'); }
   function gridFor(k) { return bigOutlet(k) ? D.spill.big.grid : D.spill.grid; }
   function loadGrid(g) {
     g = g || D.spill.grid;
@@ -1594,7 +1595,12 @@
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ, big = bigOutlet(lake.k);
         document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level) + ' · ' + fmt(level) + ' asl';
         var chip = function (cls, label, val) { return '<span class="wgp-chip ' + cls + '">' + (label ? label + ' ' : '') + '<b>' + val + '</b></span>'; };
+        // A pass-3 result that never closed: the water reached the edge of the largest
+        // window searched, so it most likely gets away (e.g. down into a lowland next
+        // door). Draw where it goes, but don't present it as a lake.
+        var open = big && big.status !== 'bounded';
         var status = res.reached ? chip('warn', '', '⚠ escapes around the plug')
+          : open ? '<span class="wgp-chip warn" data-tip="Even the largest search area (±' + Math.round(big.win_m / 1000) + ' km) has no closed basin: the water reaches its edge, so it most likely gets away (for example down into a lowland next door). The blue area only shows where it spreads.">⚠ no closed basin within ±' + Math.round(big.win_m / 1000) + ' km: probably no lake</span>'
           : res.edge ? chip('warn', '', '⚠ reaches the edge of the terrain grid (may be bigger)')
           : chip('ok', '', '✓ held behind the plug');
         info.innerHTML =
@@ -1602,9 +1608,9 @@
             (cand.list[cand.i] && cand.list[cand.i].kind === 'published' && Math.abs(D.s_km[kStation] - D.pp.s_km) > 0.05
               ? ' <span class="k" style="font-weight:400" title="The flood test runs once per km: the published pour point (km ' + D.pp.s_km.toFixed(1) + ') is plugged at the nearest test point">≈ published ' + D.pp.s_km.toFixed(1) + '</span>' : '')) +
           chip('', 'Spill', lake.spillAbove == null ? 'not within the window' : '+' + fmt(lake.spillAbove)) +
-          chip('', 'Lake', area.toFixed(area < 10 ? 1 : 0) + ' km²') +
-          chip('', 'Depth', res.cells ? fmt(depth) : '–') +
-          chip('', 'Volume', res.cells ? fmtVol(res.vol) : '–') + status +
+          chip('', 'Lake', open ? '–' : area.toFixed(area < 10 ? 1 : 0) + ' km²') +
+          chip('', 'Depth', res.cells && !open ? fmt(depth) : '–') +
+          chip('', 'Volume', res.cells && !open ? fmtVol(res.vol) : '–') + status +
           (big ? '<span class="wgp-chip note">large-lake grid: ' + Math.round(g.res_m) + ' m cells, ±' + Math.round(big.win_m / 1000) + ' km, Copernicus</span>' : '');
         info.title = 'Plug at km ' + D.s_km[kStation].toFixed(1) + ' (' + (+spillKey() / 1000) + ' km disc) · spill level ' +
           (lake.spillAbove == null ? 'not reached within the search window' : '+' + fmt(lake.spillAbove)) + ' · water level +' + fmt(lake.level) +
