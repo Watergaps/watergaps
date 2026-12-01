@@ -70,6 +70,7 @@
   #wgp-rl .row:hover { background:#f5f8fc; }
   #wgp-rl .row .lk { color:#222; font-weight:600; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   #wgp-rl .row .lk2 { grid-column:1 / span 2; color:#555; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+  #wgp-rl .row .est { color:#8a8f98; }
   #wgp-rl .row .fl { display:inline-block; margin-left:3px; padding:0 4px; border-radius:7px; background:#fdf1e7; color:#9a4a12; font-size:9.5px; font-weight:600; line-height:13px; }
   #wgp-rl .row.cur { background:#e6effa; box-shadow:inset 3px 0 0 #257de0; }
   #wgp-rl .row .nm { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1944,10 +1945,8 @@
       RL.st.region = /^(c|b|r):/.test(q.get('area') || '') ? q.get('area') : '';
       RL.st.status = q.get('status') || '';
       RL.st.sort = q.get('sort') || 'name';
-      RL.st.lakes = q.get('lakes') === 'all' ? '' : 'ok';
       var st = document.getElementById('wgp-rl-status'), so = document.getElementById('wgp-rl-sort');
       if (st) st.value = RL.st.status; if (so) so.value = RL.st.sort;
-      lakeCtl();
       var t = setInterval(function () {   // once the map is there (the list shifts it over)
         if (typeof map === 'undefined' || !map.getView) return;
         clearInterval(t); showList(true);
@@ -1971,7 +1970,6 @@
       if (RL.st.region) st.area = RL.st.region;
       if (RL.st.status) st.status = RL.st.status;
       if (RL.st.sort && RL.st.sort !== 'name') st.sort = RL.st.sort;
-      if (LAKE_SORT[RL.st.sort] && RL.st.lakes !== 'ok') st.lakes = 'all';
     }
     st.h = Math.round(root.getBoundingClientRect().height);
     if (ft) st.u = 'ft';
@@ -2038,8 +2036,8 @@
   // with search, filters and sorting. ◀ ▶ in the drawer (and the [ ] keys) step
   // through the list as currently filtered and sorted.
   var CONT = { AF: 'Africa', AS: 'Asia', EU: 'Europe', NA: 'North America', SA: 'South America', OC: 'Oceania', AN: 'Antarctica', AU: 'Australia', 'AU-WPAC': 'Australia & W. Pacific' };
-  var RL = { rows: null, loading: null, shown: [], st: { q: '', region: '', status: '', sort: 'name', lakes: 'ok' } };
-  try { var saved = JSON.parse(localStorage.getItem('wgp-list') || 'null'); if (saved) RL.st = Object.assign(RL.st, saved, { q: '' }); } catch (e) {}
+  var RL = { rows: null, loading: null, shown: [], st: { q: '', region: '', status: '', sort: 'name' } };
+  try { var saved = JSON.parse(localStorage.getItem('wgp-list') || 'null'); if (saved) { delete saved.lakes; RL.st = Object.assign(RL.st, saved, { q: '' }); } } catch (e) {}
   var rl = document.createElement('div'); rl.id = 'wgp-rl';
   rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
     '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river, basin (e.g. Mangoky) or TD id…">' +
@@ -2049,7 +2047,7 @@
     '<select id="wgp-rl-sort" title="Sort"><option value="name">Sort: name</option><option value="region">Sort: region</option>' +
     '<option value="recent">Sort: recently reviewed</option><option value="km">Sort: length</option><option value="ns">Sort: north → south</option><option value="we">Sort: west → east</option>' +
     '<optgroup label="Biggest lake first" id="wgp-rl-lakesorts"><option value="la">Sort: lake area</option><option value="ld">Sort: lake depth</option><option value="lv">Sort: lake volume</option></optgroup></select>' +
-    '<select id="wgp-rl-lakes" title="Which lakes count when sorting by lake" style="display:none"><option value="ok">Reliable lakes</option><option value="">All lakes</option></select></div>' +
+    '</div>' +
     '<div class="ctl" id="wgp-rl-drawhint" style="display:none"><span style="flex:1 1 auto">✏ Click on the map to outline the region; <b>double-click</b> to finish.</span><button id="wgp-rl-drawcancel" class="mini">Cancel (Esc)</button></div>' +
     '<div class="ctl" id="wgp-rl-saverow" style="display:none"><span class="k" style="flex:1 1 100%">Name the region you drew:</span>' +
     '<input id="wgp-rl-regname" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Region name, e.g. Western Madagascar" style="flex:1 1 auto">' +
@@ -2102,7 +2100,7 @@
       if (st.status === 'todo' && rv !== 'todo') return false;
       if (st.status === 'done' && rv === 'todo') return false;
       if ((st.status === 'confirmed' || st.status === 'corrected') && rv !== st.status) return false;
-      if (LAKE_SORT[st.sort]) { r._lk = bestLake(r, st.sort, st.lakes === 'ok'); if (!r._lk) return false; }
+      if (LAKE_SORT[st.sort]) { r._lk = bestLake(r, st.sort); if (!r._lk) return false; }
       return true;
     });
     // Latest pick time per river ('' = not reviewed: those go last, by name).
@@ -2123,28 +2121,35 @@
   }
   // ---- lakes (lakes.json, from wgprofile.lakes): each river's top candidates ("c") and
   // published pour point ("p") with spill depth d (m), lake area a (km²), volume v (km³)
-  // and quality flags. Sorting by lake ranks rivers by their biggest such lake; "Reliable
-  // lakes" leaves out the flagged ones (a volume sort also those whose volume is a bound).
+  // and quality flags. Sorting by lake ranks rivers by their biggest such lake, flagged
+  // or not: the numbers carry ≥ (a minimum) or ~ (rough) where the flags say so.
   var LAKE_SORT = { la: 'a', ld: 'd', lv: 'v' };
+  // Lake flags: what each says about the numbers (not about the pour point).
   var LAKE_FLAG = {
-    e: ['open', 'The lake never closes or reaches the edge of the terrain searched: area and volume are lower bounds'],
-    w: ['reservoir', 'The river just upstream crosses an existing lake or reservoir (Copernicus records only its water surface): the real depth and volume are larger'],
-    s: ['shallow', 'Under 15 m deep: within the noise of a surface model (forest canopy, buildings)'],
-    c: ['coarse', 'Measured on a coarse grid (90 m or more): depth ±10–30 m'],
-    x: ['leaks', 'On the page\'s terrain the lake leaks around the plug: the volume is at the highest level that holds, a lower bound'],
+    e: ['open', 'The lake never closes, or reaches the edge of the terrain searched: area, depth and volume are at least what is shown'],
+    w: ['reservoir', 'The river just upstream crosses an existing lake or reservoir, and Copernicus records only its water surface: depth and volume are measured from that surface, so the real ones are larger. The area is fine'],
+    s: ['shallow', 'Under 15 m deep: depth and volume are within the noise of a surface model (forest canopy, buildings). The area is fine'],
+    c: ['coarse', 'Measured on a coarse grid (90 m cells or more): all three numbers are rough, depth ±10–30 m'],
+    x: ['leaks', 'On the page\'s terrain the lake gets around the plug: the volume is at the highest level that holds, so at least what is shown'],
   };
-  function bestLake(r, sort, reliable) {
+  // Per number: flags that make it only a minimum (≥), or rough (~).
+  var LAKE_MIN = { a: /e/, d: /[ew]/, v: /[ewx]/ }, LAKE_ROUGH = { a: /c/, d: /[sc]/, v: /[sc]/ };
+  function bestLake(r, sort) {
     if (!r.lakes) return null;
-    var key = LAKE_SORT[sort], bad = reliable ? (key === 'v' ? /[ewsx]/ : /[ews]/) : null, best = null;
+    var key = LAKE_SORT[sort], best = null;
     r.lakes.c.concat(r.lakes.p ? [Object.assign({ pub: true }, r.lakes.p)] : []).forEach(function (l) {
-      if (l[key] == null || (bad && bad.test(l.f))) return;
+      if (l[key] == null) return;
       if (!best || l[key] > best[key]) best = l;
     });
     return best;
   }
   function fmtN(x) { return x >= 100 ? Math.round(x).toLocaleString() : x >= 10 ? x.toFixed(1) : x >= 1 ? x.toFixed(2) : x.toFixed(3); }
   function lakeCells(l, sort) {
-    var parts = { a: fmtN(l.a) + ' km²', d: l.d + ' m deep', v: l.v == null ? '' : fmtN(l.v) + ' km³' }, key = LAKE_SORT[sort];
+    var mark = function (k, s) {
+      var q = LAKE_MIN[k].test(l.f) ? '≥' : LAKE_ROUGH[k].test(l.f) ? '~' : '';
+      return q ? '<span class="est" data-tip="' + (q === '≥' ? 'At least this: see the flags' : 'Rough: see the flags') + '">' + q + s + '</span>' : s;
+    };
+    var parts = { a: mark('a', fmtN(l.a) + ' km²'), d: l.d == null ? '' : mark('d', l.d + ' m deep'), v: l.v == null ? '' : mark('v', fmtN(l.v) + ' km³') }, key = LAKE_SORT[sort];
     var rest = ['a', 'd', 'v'].filter(function (k) { return k !== key && parts[k]; }).map(function (k) { return parts[k]; });
     var flags = l.f.split('').map(function (f) { var t = LAKE_FLAG[f]; return t ? '<span class="fl" title="' + esc(t[1]) + '">' + t[0] + '</span>' : ''; }).join('');
     return ['<span class="lk" title="' + (l.pub ? 'At the published pour point' : 'Candidate pour point') + ' at km ' + l.km + '">' + parts[key] + '</span>',
@@ -2367,7 +2372,7 @@
     var id = new URLSearchParams(location.search).get('td');
     if (id && manifest && manifest[id]) { hidePopup(); open(id, linkState()); } else if (!id) close();
   });
-  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, status: RL.st.status, sort: RL.st.sort, lakes: RL.st.lakes })); } catch (e) {} }
+  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
   document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
   document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
@@ -2384,16 +2389,11 @@
   });
   var rlQ = document.getElementById('wgp-rl-q');
   rlQ.addEventListener('input', function () { RL.st.q = rlQ.value; renderList(); syncList(); });
-  ['status', 'sort', 'lakes'].forEach(function (k) {
+  ['status', 'sort'].forEach(function (k) {
     var el = document.getElementById('wgp-rl-' + k);
     el.value = RL.st[k];
-    el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); lakeCtl(); renderList(); syncList(); });
+    el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); renderList(); syncList(); });
   });
-  function lakeCtl() {   // the reliability filter only matters when sorting by lake
-    document.getElementById('wgp-rl-lakes').style.display = LAKE_SORT[RL.st.sort] ? '' : 'none';
-    document.getElementById('wgp-rl-lakes').value = RL.st.lakes;
-  }
-  lakeCtl();
   document.getElementById('wgp-rl-region').addEventListener('change', function (e) { chooseArea(e.target.value); });
   document.getElementById('wgp-rl-regcancel').addEventListener('click', cancelDraw);
   document.getElementById('wgp-rl-drawcancel').addEventListener('click', cancelDraw);
