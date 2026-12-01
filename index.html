@@ -872,23 +872,18 @@
     function openProfileDrawer(feature) {
       const props = feature.properties || {};
       const key = getStreamKey(props);
-      const pts = key && profilesData[key] ? profilesData[key] : null;
+      const pts = key && Array.isArray(profilesData[key]) ? profilesData[key] : null;
+
+      if (!pts || !pts.length) {
+        closeProfileDrawer();
+        return;
+      }
 
       activeStreamFeature = resolveGeometrySourceFeature(feature);
       activeProfilePts = pts;
 
       const riverName = getRiverName(props);
       document.getElementById("profileRiverName").textContent = riverName;
-
-      if (!pts || !pts.length) {
-        document.getElementById("profileMeta").textContent =
-          `STREAM_INDEX_NO: ${key || "N/A"} | No longitudinal profile data available`;
-        document.getElementById("profileHoverReadout").textContent = "";
-        document.getElementById("profileDrawer").classList.add("visible");
-        clearProfileCanvas();
-        clearMapCursorMarker();
-        return;
-      }
 
       let transCount = 0;
       let nonTransCount = 0;
@@ -908,6 +903,7 @@
 
     function closeProfileDrawer() {
       document.getElementById("profileDrawer").classList.remove("visible");
+      activeStreamFeature = null;
       activeProfilePts = null;
       currentPlotLayout = null;
       clearMapCursorMarker();
@@ -1005,17 +1001,6 @@
       } else {
         hoverMapMarker.setLatLng(latlng);
       }
-    }
-
-    function clearProfileCanvas() {
-      const canvas = document.getElementById("profileCanvas");
-      const ctx = canvas.getContext("2d");
-      const rect = canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, rect.width, rect.height);
     }
 
     function drawProfileChart(pts, hoverIdx) {
