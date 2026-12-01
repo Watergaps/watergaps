@@ -207,7 +207,7 @@
             <input type="range" id="wgp-plug" min="0" max="4" step="1" value="0"></label><b id="wgp-plug-v">0.5 km</b>
           <button id="wgp-set-btn" title="How basin outlets are detected and the prediction matched (thresholds)">⚙ Detection</button><span id="wgp-set-badge" class="custom" title="The detection settings differ from the defaults" style="display:none">custom</span>
           <span id="wgp-flags" style="color:#666"></span>
-          <span id="wgp-ppstatus" style="font-weight:600"></span><span class="wgp-help wgp-i" data-help="predict">ⓘ How is this predicted?</span>
+          <span id="wgp-ppstatus" style="font-weight:600"></span><span class="wgp-help wgp-i" data-help="predict" title="How is this predicted?">ⓘ</span>
           <span class="sp"></span>
           <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
         </div>
@@ -244,16 +244,13 @@
           <button id="wgp-lake-hide">Hide lake</button>
           <label title="How see-through the lake is on the map">Opacity <input type="range" id="wgp-lake-op" min="0.15" max="1" step="0.05" value="1" style="width:60px"></label>
           <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates (releases a zoom lock). Press again for the river's full view">🔍 Close-up<kbd>Z</kbd></button>
-          <button id="wgp-lake-pick" title="Record the plugged point as this TD's pour point" style="border-color:#2e8b57;color:#1e6b40;font-weight:600;white-space:nowrap">Pick plugged point</button>
         </div>
         <!-- The lake's stats on their own line, so they never move the controls above. -->
         <div class="tools" id="wgp-lake-stats"><span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span></div>
         <svg id="wgp-prof" style="flex:1 1 auto;min-height:120px"></svg>
         <div id="wgp-strips" class="wgp-full" style="display:contents">
-          <div class="cap">Spill depth (m) <span class="wgp-i" title="How high water would rise behind a plug at each point before it found a way around. Top of the scale = more than shown; dashed = no way around within the search window.">ⓘ</span></div>
-          <svg id="wgp-sd" style="height:54px;flex:none"></svg>
-          <div class="cap">Lake area (km²) <span class="wgp-i" title="Area of the lake just below the spill level at each point; orange = qualifies as a basin outlet.">ⓘ</span></div>
-          <svg id="wgp-la" style="height:44px;flex:none"></svg>
+          <svg id="wgp-sd" style="height:40px;flex:none;margin-top:2px"></svg>
+          <svg id="wgp-la" style="height:32px;flex:none;margin-top:2px"></svg>
         </div>
         <div class="tip" id="wgp-tip"></div>
       </div>
@@ -965,6 +962,14 @@
     }
   }
 
+  // A strip's name inside its top-left corner (drawn last so it sits over the bars).
+  function stripLabel(svg, text, help) {
+    requestAnimationFrame(function () {
+      var t = el('text', { x: M.l + 4, y: 10, style: 'font-size:10px;fill:#444;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px;cursor:help' }, svg);
+      t.textContent = text + ' ⓘ';
+      el('title', {}, t).textContent = help;
+    });
+  }
   function drawSpillTrack(Q, cap) {
     trackCross = [];
     var svg = document.getElementById('wgp-sd'); svg.innerHTML = '';
@@ -972,6 +977,7 @@
     var fy = function (v) { return m.t + (1 - Math.min(v, cap) / cap) * (base - m.t); };
     el('line', { x1: M.l, x2: W - M.r, y1: base, y2: base, stroke: V('--grid') }, svg);
     el('text', { x: M.l - 6, y: m.t + 8, 'text-anchor': 'end' }, svg).textContent = Math.round(conv(cap)) + (ft ? ' ft' : ' m');
+    stripLabel(svg, 'Spill depth', 'How high water would rise behind a plug at each point before it found a way around. Top of the scale = more than shown; dashed = no way around within the search window.');
     el('text', { x: M.l - 6, y: base, 'text-anchor': 'end' }, svg).textContent = '0';
     var cpv = el('clipPath', { id: 'wgp-sd-clip' }, el('defs', {}, svg));
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: h }, cpv);
@@ -1363,6 +1369,7 @@
     el('line', { x1: M.l, x2: W - M.r, y1: base, y2: base, stroke: V('--grid') }, svg);
     el('text', { x: M.l - 6, y: m.t + 8, 'text-anchor': 'end' }, svg).textContent = Math.round(cap) + ' km²';
     el('text', { x: M.l - 6, y: base, 'text-anchor': 'end' }, svg).textContent = '0';
+    stripLabel(svg, 'Lake area', 'Area of the lake just below the spill level at each point; orange = qualifies as a basin outlet.');
     var cpv = el('clipPath', { id: 'wgp-la-clip' }, el('defs', {}, svg));
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: h }, cpv);
     var gg = el('g', { 'clip-path': 'url(#wgp-la-clip)' }, svg);
@@ -1767,10 +1774,6 @@
       if (act === 'lake') setPlug(k, null);
       else if (act === 'pick') togglePick(makePick('outlet #' + b.dataset.rank, k));
 
-    });
-    q('wgp-lake-pick').addEventListener('click', function () {
-      if (!D || lake.k == null) { q('wgp-lake-info').textContent = 'Click the chart first to plug the river at the point you want to pick.'; return; }
-      decide('plugged');   // same as "Use plugged point" in the review panel
     });
     q('wgp-closeup').addEventListener('click', function () { closeUp(mapMode !== 'close'); });
     q('wgp-lake-hide').addEventListener('click', function () {
