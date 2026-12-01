@@ -153,8 +153,8 @@
   #wgp .tools button.on { background:#257de0; color:#fff; border-color:#257de0; }
   #wgp-resize { position:absolute; left:0; right:0; top:-4px; height:8px; cursor:ns-resize; z-index:2; }
   #wgp-resize:hover { background:linear-gradient(#257de0, #257de0) center/60px 3px no-repeat; }
-  #wgp.compact #wgp-legend, #wgp.compact .wgp-full, #wgp.compact #wgp-xs-title, #wgp.compact #wgp-xs, #wgp.compact #wgp-foot { display:none !important; }
-  #wgp #wgp-compact.on { background:#eef4fc; border-color:#257de0; }
+  #wgp.tight .wgp-full { display:none !important; }
+  #wgp.tighter #wgp-legend { display:none !important; }
   #wgp .custom { font-size:10px; font-weight:600; color:#a15c00; background:#fff3e0; border-radius:8px; padding:0 6px; }
   #wgp #wgp-set-btn.on { background:#eef4fc; border-color:#257de0; }
   #wgp .tools kbd { font:10px ui-monospace, monospace; border:1px solid currentColor; border-radius:3px; padding:0 3px; margin-left:3px; opacity:.7; }
@@ -191,7 +191,6 @@
     <header>
       <span class="wgp-nav" title="Step through the river list ( [ and ] keys )"><button id="wgp-prev" title="Previous river in the list ( [ )">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list ( ] )">▶</button><button id="wgp-listbtn" title="Show the list of processed rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
-      <button id="wgp-compact" title="Compact tray: just the profile, the lake controls and your review (key C)">▭ Compact</button>
       <button id="wgp-share" title="Copy a link to this river with the current plug, lake and water level">🔗 Copy link</button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
@@ -245,7 +244,7 @@
         </div>
         <!-- The lake's stats on their own line, so they never move the controls above. -->
         <div class="tools" id="wgp-lake-stats"><span id="wgp-lake-info">Click the chart to plug the river there and see the lake that backs up behind it.</span></div>
-        <svg id="wgp-prof" style="flex:1"></svg>
+        <svg id="wgp-prof" style="flex:1 1 auto;min-height:120px"></svg>
         <div id="wgp-strips" class="wgp-full" style="display:contents">
           <div class="cap">Spill depth (m) <span class="wgp-i" title="How high water would rise behind a plug at each point before it found a way around. Top of the scale = more than shown; dashed = no way around within the search window.">ⓘ</span></div>
           <svg id="wgp-sd" style="height:54px;flex:none"></svg>
@@ -268,7 +267,7 @@
             <button id="wgp-rv-done" class="rv" title="Go to the next unreviewed river (Enter). This river keeps its picks; with none it stays unreviewed.">Done → next<kbd>⏎</kbd></button>
             <span class="sp"></span>
             <button id="wgp-rv-note-btn" class="ghost" title="Add a note for this river (saved with your picks)">✎ note</button>
-            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · ← → previous / next candidate along the river · L lock the zoom (or just zoom the map yourself; only pans from then on, this river) · Z close-up on/off · C compact tray · [ ] step through the list">⌨ keys</span>
+            <span class="kbdhelp" title="Keys: 0 published pour point, 1–9 outlet with that rank (or ↓ ↑ to step through them) · Space pick · Delete remove that pick · Enter next unreviewed river (picks nothing; with no picks this one stays unreviewed) · Shift+Enter published is right → next · N / P next / previous · ← → previous / next candidate along the river · L lock the zoom (or just zoom the map yourself; only pans from then on, this river) · Z close-up on/off · [ ] step through the list">⌨ keys</span>
           </div>
           <div class="rv-row" id="wgp-rv-note-row" style="display:none"><input type="text" id="wgp-rv-note" placeholder="Note for this river (saved with your picks)"></div>
           <div class="rv-row" id="wgp-rv-picks"></div>
@@ -1627,35 +1626,26 @@
     });
   }
   seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
-  // ---- tray layout: drag to resize (remembered), compact mode (C), lake opacity
+  // ---- tray layout: drag the top edge to resize (remembered); lake opacity
   (function () {
     var KEY = 'wgp-layout', st = {};
     try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
     var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
-    var apply = function () {
-      root.classList.toggle('compact', !!st.compact);
-      document.getElementById('wgp-compact').classList.toggle('on', !!st.compact);
-      var h = st.compact ? (st.hCompact || 240) : st.h;
-      root.style.height = h ? h + 'px' : '';
-      root.style.minHeight = st.compact ? '180px' : '';
-    };
-    apply();
-    window.wgpToggleCompact = function () { st.compact = !st.compact; save(); apply(); };
-    document.getElementById('wgp-compact').addEventListener('click', window.wgpToggleCompact);
+    if (st.h) root.style.height = st.h + 'px';
     var drag = null;
     document.getElementById('wgp-resize').addEventListener('mousedown', function (e) {
       drag = { y: e.clientY, h: root.getBoundingClientRect().height }; e.preventDefault();
     });
     window.addEventListener('mousemove', function (e) {
       if (!drag) return;
-      var h = Math.max(st.compact ? 180 : 260, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY)));
+      var h = Math.max(260, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY)));
       root.style.height = h + 'px';
     });
     window.addEventListener('mouseup', function () {
       if (!drag) return;
       drag = null;
       var h = Math.round(root.getBoundingClientRect().height);
-      if (st.compact) st.hCompact = h; else st.h = h;
+      st.h = h;
       save();
     });
     var op = document.getElementById('wgp-lake-op');
@@ -1782,6 +1772,22 @@
     cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(function () { if (D) drawAll(); });
   }).observe(document.getElementById('wgp-prof'));
+  // The profile is the main chart: when the tray is too short for it (at least 120 px),
+  // the two strips under it go first, then the legend.
+  (function () {
+    var main = root.querySelector('.main'), prof = document.getElementById('wgp-prof'), STRIPS = 140;
+    new ResizeObserver(function () {
+      if (!root.classList.contains('open')) return;
+      // how tall everything would be with the profile at its 120 px minimum and the
+      // strips and legend shown; hide the strips, then the legend, until it fits
+      var tight = root.classList.contains('tight'), tighter = root.classList.contains('tighter'), LEGEND = 22;
+      var need = main.scrollHeight - Math.max(0, prof.getBoundingClientRect().height - 120) +
+        (tight ? STRIPS : 0) + (tighter ? LEGEND : 0), room = main.clientHeight + 2;
+      var level = need <= room ? 0 : need - STRIPS <= room ? 1 : 2;
+      root.classList.toggle('tight', level >= 1);
+      root.classList.toggle('tighter', level >= 2);
+    }).observe(main);
+  })();
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && D) close(); });
 
   // ------------------------------------------------------------ deep links
@@ -2102,7 +2108,6 @@
     else if (k === 'n' || k === 'N') { ev.preventDefault(); timelineNext(); }
     else if (k === 'p' || k === 'P') { ev.preventDefault(); goReviewed(1); }
     else if (k === 'z' || k === 'Z') { ev.preventDefault(); closeUp(mapMode !== 'close'); }
-    else if (k === 'c' || k === 'C') { ev.preventDefault(); window.wgpToggleCompact(); }
     else if (k === 'ArrowRight' || k === 'ArrowLeft') { ev.preventDefault(); stepAlong(k === 'ArrowRight' ? 1 : -1); }
     else if (k === 'l' || k === 'L') {
       ev.preventDefault();
