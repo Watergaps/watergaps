@@ -388,7 +388,7 @@
       left: 12px;
       right: 12px;
       bottom: 12px;
-      height: 315px;
+      height: 325px;
       background: rgba(255, 255, 255, 0.98);
       border: 1px solid #94a3b8;
       border-radius: 6px;
@@ -638,12 +638,12 @@
 
       <div class="profile-legend-center">
         <div class="profile-legend-line">
-          <span class="leg-item"><span class="leg-swatch-line"></span>River Elevation (Left Axis, m)</span>
+          <span class="leg-item"><span class="leg-swatch-line"></span>River Elevation</span>
           <span class="leg-item"><span class="leg-swatch-dot"></span>Pour Point (PP, on River Line)</span>
         </div>
         <div class="profile-legend-line">
-          <span class="leg-item"><span class="leg-swatch-box" style="background:#ef6a6a;"></span>Transverse Relative Elev. (Right Axis, m)</span>
-          <span class="leg-item"><span class="leg-swatch-box" style="background:#9ca3af;"></span>Non-Transverse Relative Elev. (Right Axis, m)</span>
+          <span class="leg-item"><span class="leg-swatch-box" style="background:#ef6a6a;"></span>Transverse Relative Elev.</span>
+          <span class="leg-item"><span class="leg-swatch-box" style="background:#9ca3af;"></span>Non-Transverse Relative Elev.</span>
         </div>
       </div>
 
@@ -1015,9 +1015,9 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, rect.width, rect.height);
 
-      const padLeft = 56;
-      const padRight = 52;
-      const padTop = 10;
+      const padLeft = 58;
+      const padRight = 58;
+      const padTop = 24;
       const padBottom = 28;
       const plotW = Math.max(20, rect.width - padLeft - padRight);
       const plotH = Math.max(20, rect.height - padTop - padBottom);
@@ -1027,6 +1027,13 @@
       const elevs = pts.map(p => Number(p[1]));
       const rels = pts.map(p => Number(p[2]));
 
+      // Left axis: Relative Elevation; Right axis: River Elevation
+      const rawMinRel = Math.min(0, ...rels);
+      const rawMaxRel = Math.max(1, ...rels);
+      const relSpan = Math.max(1, rawMaxRel - rawMinRel);
+      const minRel = rawMinRel - relSpan * 0.06;
+      const maxRel = rawMaxRel + relSpan * 0.08;
+
       const rawMinElev = Math.min(...elevs);
       const rawMaxElev = Math.max(...elevs);
       const elevSpan = Math.max(1, rawMaxElev - rawMinElev);
@@ -1034,15 +1041,20 @@
       const minElev = rawMinElev >= 0 ? Math.max(0, rawMinElev - elevPad) : rawMinElev - elevPad;
       const maxElev = rawMaxElev + elevPad;
 
-      const rawMinRel = Math.min(0, ...rels);
-      const rawMaxRel = Math.max(1, ...rels);
-      const relSpan = Math.max(1, rawMaxRel - rawMinRel);
-      const minRel = rawMinRel - relSpan * 0.06;
-      const maxRel = rawMaxRel + relSpan * 0.08;
-
       const xAt = (i) => padLeft + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-      const yElev = (v) => padTop + plotH - ((v - minElev) / (maxElev - minElev)) * plotH;
       const yRel = (v) => padTop + plotH - ((v - minRel) / (maxRel - minRel)) * plotH;
+      const yElev = (v) => padTop + plotH - ((v - minElev) / (maxElev - minElev)) * plotH;
+
+      // Titles directly above each vertical axis
+      ctx.font = "600 11px sans-serif";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = "#4b5563";
+      ctx.textAlign = "left";
+      ctx.fillText("Relative Elev. (m)", 4, padTop - 6);
+
+      ctx.fillStyle = "#1d4ed8";
+      ctx.textAlign = "right";
+      ctx.fillText("River Elev. (m)", rect.width - 4, padTop - 6);
 
       ctx.strokeStyle = "#e2e8f0";
       ctx.lineWidth = 1;
@@ -1055,15 +1067,15 @@
         ctx.lineTo(padLeft + plotW, y);
         ctx.stroke();
 
-        const lVal = minElev + frac * (maxElev - minElev);
-        ctx.fillStyle = "#1d4ed8";
+        const lVal = minRel + frac * (maxRel - minRel);
+        ctx.fillStyle = "#4b5563";
         ctx.font = "11px sans-serif";
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
         ctx.fillText(`${Math.round(lVal)} m`, padLeft - 6, y);
 
-        const rVal = minRel + frac * (maxRel - minRel);
-        ctx.fillStyle = "#4b5563";
+        const rVal = minElev + frac * (maxElev - minElev);
+        ctx.fillStyle = "#1d4ed8";
         ctx.textAlign = "left";
         ctx.fillText(`${Math.round(rVal)} m`, padLeft + plotW + 6, y);
       }
