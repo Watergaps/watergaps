@@ -1898,7 +1898,7 @@
   // ?td=<TD_INDEX_NO> centres the map on that TD's pour point, opens its popup,
   // and opens its profile when there is one. Works for every TD, profile or not.
   // The plug and the UI state a link can carry (see shareLink).
-  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'status', 'sort', 'lakes', 'h', 'u'];
+  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'rg', 'status', 'sort', 'lakes', 'h', 'u'];
   function tdLink(id, st) {
     var q = new URLSearchParams(location.search);
     q.set('td', id);
@@ -1943,6 +1943,7 @@
       // the sender's filters for this visit (saved only if you change them). A drawn region
       // only exists in the browser that drew it; elsewhere it falls back to all rivers.
       RL.st.region = /^(c|b|r):/.test(q.get('area') || '') ? q.get('area') : '';
+      if (/^r:/.test(RL.st.region) && q.get('rg')) RL.st.region = importRegion(RL.st.region.slice(2), q.get('rg'));
       RL.st.status = q.get('status') || '';
       RL.st.sort = q.get('sort') || 'name';
       var st = document.getElementById('wgp-rl-status'), so = document.getElementById('wgp-rl-sort');
@@ -1968,6 +1969,7 @@
     if (rl.classList.contains('open')) {
       st.list = 1;
       if (RL.st.region) st.area = RL.st.region;
+      var rg = regionParam(RL.st.region); if (rg) st.rg = rg;
       if (RL.st.status) st.status = RL.st.status;
       if (RL.st.sort && RL.st.sort !== 'name') st.sort = RL.st.sort;
     }
@@ -2042,6 +2044,7 @@
   rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
     '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river, basin (e.g. Mangoky) or TD id…">' +
     '<select id="wgp-rl-region" title="Area: which rivers you are working on"></select>' +
+    '<button id="wgp-rl-regshare" class="mini" title="Copy a link to this region (its name and shape), to share it" style="display:none">🔗</button>' +
     '<button id="wgp-rl-regdel" class="mini" title="Delete this saved region" style="display:none">✕</button>' +
     '<select id="wgp-rl-status" title="Your review"><option value="">All</option><option value="todo">Not reviewed</option><option value="done">Reviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option></select>' +
     '<select id="wgp-rl-sort" title="Sort"><option value="name">Sort: name</option><option value="region">Sort: region</option>' +
@@ -2160,6 +2163,43 @@
   // 'c:<continent>', 'b:<basin>' (search covers basins now)
   // or 'r:<saved region>'; saved regions are shapes drawn on the map (lon/lat polygon
   // plus its bounding box), kept in this browser and in exported picks.
+  // A region's shape in a link (rg=): its corners in thousandths of a degree (~100 m),
+  // lon,lat of the first, then each next one as the change from the one before.
+  function encodePoly(poly) {
+    var out = [], px = 0, py = 0;
+    poly.forEach(function (c) { var x = Math.round(c[0] * 1000), y = Math.round(c[1] * 1000); out.push(x - px, y - py); px = x; py = y; });
+    return out.join(',');
+  }
+  function decodePoly(s) {
+    var v = String(s).split(',').map(Number), poly = [], x = 0, y = 0;
+    if (v.length < 6 || v.length % 2 || v.some(function (n) { return !isFinite(n); })) return null;
+    for (var i = 0; i < v.length; i += 2) { x += v[i]; y += v[i + 1]; poly.push([x / 1000, y / 1000]); }
+    return poly;
+  }
+  function regionParam(area) {
+    if (!/^r:/.test(area || '')) return null;
+    var g = getRegions().filter(function (x) { return x.name === area.slice(2); })[0];
+    return g && g.poly ? encodePoly(g.poly) : null;
+  }
+  function addRegion(name, poly) {
+    var lons = poly.map(function (c) { return c[0]; }), lats = poly.map(function (c) { return c[1]; });
+    var regs = getRegions().filter(function (g) { return g.name !== name; });
+    regs.push({ name: name, poly: poly, bbox: [Math.min.apply(null, lons), Math.min.apply(null, lats), Math.max.apply(null, lons), Math.max.apply(null, lats)] });
+    regs.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    putRegions(regs);
+  }
+  // A region from a link: kept in this browser's regions under its name. If you already
+  // have a different shape by that name, the shared one is kept as "<name> (shared)".
+  // Returns the area to show ('r:<name>'), or '' when the shape can't be read.
+  function importRegion(name, rg) {
+    var poly = decodePoly(rg); if (!poly) return '';
+    var mine = getRegions(), same = function (n) { return mine.some(function (g) { return g.name === n && g.poly && encodePoly(g.poly) === rg; }); };
+    var taken = function (n) { return mine.some(function (g) { return g.name === n; }); };
+    var n = name, i = 1;
+    while (taken(n) && !same(n)) n = name + ' (shared' + (i++ > 1 ? ' ' + i : '') + ')';
+    if (!same(n)) { addRegion(n, poly); setTimeout(function () { toast('Added the region “' + n + '” from the link to your regions.'); }, 1500); }
+    return 'r:' + n;
+  }
   function getRegions() { try { return JSON.parse(localStorage.getItem('wgp-regions') || '[]'); } catch (e) { return []; } }
   function putRegions(a) { try { localStorage.setItem('wgp-regions', JSON.stringify(a)); } catch (e) {} }
   function inBox(r, b) { return !!b && r.lon >= b[0] && r.lon <= b[2] && r.lat >= b[1] && r.lat <= b[3]; }
@@ -2259,6 +2299,7 @@
     sel.value = cur;
     if (sel.value !== cur) { RL.st.region = ''; sel.value = ''; }
     document.getElementById('wgp-rl-regdel').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
+    document.getElementById('wgp-rl-regshare').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
   }
   function chooseArea(v) {
     var sel = document.getElementById('wgp-rl-region');
@@ -2409,16 +2450,24 @@
   }, 200);
   var saveRegion = function () {
     var name = document.getElementById('wgp-rl-regname').value.trim(); if (!name || !drawnPoly) return;
-    var lons = drawnPoly.map(function (c) { return c[0]; }), lats = drawnPoly.map(function (c) { return c[1]; });
-    var regs = getRegions().filter(function (g) { return g.name !== name; });
-    regs.push({ name: name, poly: drawnPoly, bbox: [Math.min.apply(null, lons), Math.min.apply(null, lats), Math.max.apply(null, lons), Math.max.apply(null, lats)] });
-    regs.sort(function (a, b) { return a.name.localeCompare(b.name); }); drawnPoly = null;
-    putRegions(regs);
+    addRegion(name, drawnPoly); drawnPoly = null;
     document.getElementById('wgp-rl-saverow').style.display = 'none'; document.getElementById('wgp-rl-regname').value = '';
     chooseArea('r:' + name);
   };
   document.getElementById('wgp-rl-regsave').addEventListener('click', saveRegion);
   document.getElementById('wgp-rl-regname').addEventListener('keydown', function (e) { if (e.key === 'Enter') saveRegion(); if (e.key === 'Escape') document.getElementById('wgp-rl-regcancel').click(); });
+  document.getElementById('wgp-rl-regshare').addEventListener('click', function () {
+    var rg = regionParam(RL.st.region); if (!rg) return;
+    var q = new URLSearchParams(); q.set('list', '1'); q.set('area', RL.st.region); q.set('rg', rg);
+    var url = location.origin + location.pathname + '?' + q.toString().replace(/\+/g, '%20'), btn = this;
+    var done = function () { toast('Copied a link to the region “' + RL.st.region.slice(2) + '”: whoever opens it gets the region in their list.'); };
+    var manual = function () {
+      var inp = document.getElementById('wgp-rl-regurl');
+      if (!inp) { inp = document.createElement('input'); inp.id = 'wgp-rl-regurl'; inp.readOnly = true; inp.style.cssText = 'width:100%;font-size:11px;margin-top:4px'; btn.parentNode.insertAdjacentElement('afterend', inp); }
+      inp.value = url; inp.select();
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(done, manual); else manual();
+  });
   document.getElementById('wgp-rl-regdel').addEventListener('click', function () {
     if (!/^r:/.test(RL.st.region)) return;
     var name = RL.st.region.slice(2);
