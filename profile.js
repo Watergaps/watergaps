@@ -50,8 +50,9 @@
   #wgp .wgp-nav #wgp-pos { min-width:54px; text-align:center; color:var(--t2); font-size:11px; }
   #wgp-rl-open { position:absolute; left:8px; top:170px; z-index:2990; border:1px solid #bbb; background:#fff; border-radius:4px;
     padding:5px 9px; font:600 12px 'Segoe UI',Tahoma,sans-serif; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.2); }
-  #wgp-rl { position:absolute; left:8px; top:170px; width:360px; z-index:2995; background:#fff; border:1px solid #ccc; border-radius:4px;
-    box-shadow:0 2px 10px rgba(0,0,0,.2); display:none; flex-direction:column; font:12px 'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; color:#191919; }
+  #wgp-rl { position:fixed; left:0; top:0; bottom:0; width:360px; z-index:2995; background:#fff; border-right:1px solid #ccc;
+    box-shadow:2px 0 8px rgba(0,0,0,.12); display:none; flex-direction:column; font:12px 'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; color:#191919; }
+  #wgp-rl .rows { flex:1 1 auto; min-height:0; overflow-y:auto; }
   #wgp-rl.open { display:flex; }
   #wgp-rl .hd { display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid #eee; }
   #wgp-rl .hd b { font-size:13px; } #wgp-rl .hd .sp { flex:1; }
@@ -70,10 +71,11 @@
   #wgp-rl .row .km { color:#555; text-align:right; } #wgp-rl .row .dm { color:#999; font-size:10px; text-align:right; }
   #wgp-rl .row .pk { grid-row:1 / span 2; grid-column:3; align-self:center; color:#1e6b40; font-weight:700; min-width:26px; text-align:right; }
   #wgp-rl .foot { padding:5px 8px; color:#777; font-size:11px; border-top:1px solid #eee; }
-  #wgp header { display:flex; align-items:center; gap:14px; padding:6px 12px; border-bottom:1px solid #eee; font-size:12px; flex-wrap:wrap; }
-  #wgp header h2 { margin:0; font-size:14px; font-weight:600; }
-  #wgp header .sub { color:var(--t2); font-size:11px; }
-  #wgp header .sp { flex:1; }
+  #wgp header { display:flex; align-items:center; gap:14px; padding:6px 12px; border-bottom:1px solid #eee; font-size:12px; flex-wrap:nowrap; }
+  #wgp header > * { flex-shrink:0; }
+  #wgp header h2 { margin:0; font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:80px; flex-shrink:1; }
+  #wgp header .sub { color:var(--t2); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex-shrink:100; }
+  #wgp header .sp { flex:1 1 0; min-width:0; }
   #wgp .seg { display:inline-flex; border:1px solid #ccc; border-radius:3px; overflow:hidden; }
   #wgp .seg button { border:0; background:#fff; padding:3px 8px; font-size:11px; cursor:pointer; color:#333; }
   #wgp .seg button.on { background:#444; color:#fff; }
@@ -399,9 +401,16 @@
 
   // ------------------------------------------------------------ open/close
   var seq = 0, currentId = null, openedAt = 0;  // latest request wins if clicks outrun the network
+  // While the tray is open the arrow keys step through candidates: the map's own
+  // arrow-key panning (active when the map has focus) would pan it at the same time.
+  function mapArrowKeys(on) {
+    if (typeof map === 'undefined' || !map.getInteractions) return;
+    map.getInteractions().forEach(function (i) { if (i instanceof ol.interaction.KeyboardPan) i.setActive(on); });
+  }
   function open(id, st) {
     var entry = manifest && manifest[id];
     if (!entry) return;
+    mapArrowKeys(false);
     var my = ++seq; currentId = id;
     restore = st && st.km != null ? st : null; pinS = null;
     ensureMapLayer();
@@ -454,6 +463,7 @@
   }
   function close() {
     seq++; currentId = null; restore = pinS = null;
+    mapArrowKeys(true);
     root.classList.remove('open'); if (typeof syncList === 'function') syncList(); if (mapSrc) mapSrc.clear(); if (markSrc) markSrc.clear(); hoverDot = hoverXs = null; D = null;
     clearLake();
     var pop = document.getElementById('popup'); if (pop) pop.style.maxHeight = '';
@@ -1910,7 +1920,7 @@
   var rlBtn = document.createElement('button'); rlBtn.id = 'wgp-rl-open'; rlBtn.textContent = '☰ Rivers';
   rlBtn.title = 'List the rivers with elevation profiles';
   var host = document.getElementById('map') || document.body;
-  host.appendChild(rl); host.appendChild(rlBtn);
+  document.body.appendChild(rl); host.appendChild(rlBtn);   // the list is a docked column beside the map
   manifestReady.then(function () {
     var n = Object.keys(manifest || {}).length;
     if (!n) rlBtn.style.display = 'none'; else rlBtn.textContent = '☰ Rivers (' + n + ')';
@@ -2104,25 +2114,35 @@
     var cur = rl.querySelector('.row.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
     fitListHeight();
   }
-  function fitListHeight() {
-    if (!rl.classList.contains('open')) return;
-    var hostR = host.getBoundingClientRect(), top = rl.getBoundingClientRect().top - hostR.top;
-    var bottom = root.classList.contains('open') ? root.getBoundingClientRect().top - hostR.top : hostR.height;
-    var hgt = Math.max(160, bottom - top - 10);
-    rl.style.maxHeight = hgt + 'px';
-    rl.querySelector('.foot').style.display = hgt < 320 ? 'none' : '';   // short: rows matter more than the hint
+  function fitListHeight() {   // the docked column runs to the bottom of the window
+    var foot = rl.querySelector('.foot'); if (foot) foot.style.display = window.innerHeight < 600 ? 'none' : '';
   }
+
+  // The river list is a column docked on the left, below the title box; the map (and the
+  // tray inside it) moves over to make room, so nothing on the map is ever under the list.
+  var RL_W = 360;
   function showList(on) {
     rl.classList.toggle('open', on); rlBtn.style.display = on ? 'none' : '';
+    var tb = document.getElementById('title-box');
+    rl.style.top = (tb ? Math.round(tb.getBoundingClientRect().bottom + 8) : 0) + 'px';
+    var mapEl = document.getElementById('map');
+    if (mapEl) {
+      if (on) { mapEl.style.position = 'absolute'; mapEl.style.left = RL_W + 'px'; mapEl.style.top = '0'; mapEl.style.width = 'calc(100% - ' + RL_W + 'px)'; }
+      else { mapEl.style.position = ''; mapEl.style.left = ''; mapEl.style.top = ''; mapEl.style.width = ''; }
+      if (typeof map !== 'undefined' && map.updateSize) {
+        var c = map.getView().getCenter();
+        map.updateSize();
+        // keep the same place in the middle of the (now narrower or wider) map
+        if (c) map.getView().setCenter(c);
+      }
+    }
     if (on) loadRivers().then(renderList);
     placeMapBadges();
   }
   // The scale bar and the zoom-lock badge sit above the tray's left end, or to the
   // right of the river list when it is open (they were hidden under it).
-  function placeMapBadges() {
-    var left = 56;
-    if (rl.classList.contains('open')) left = Math.round(rl.getBoundingClientRect().right - root.getBoundingClientRect().left + 12);
-    ['wgp-scale', 'wgp-lock'].forEach(function (id) { var e = document.getElementById(id); if (e) e.style.left = left + 'px'; });
+  function placeMapBadges() {   // the list no longer covers the map: always the tray's left end
+    ['wgp-scale', 'wgp-lock'].forEach(function (id) { var e = document.getElementById(id); if (e) e.style.left = '56px'; });
   }
   // Keep the ◀ n / N ▶ counter and the highlighted row in step with the open river.
   function syncList() {
