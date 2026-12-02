@@ -17,6 +17,9 @@ published pour point, each with
                 volume are measured from that surface: the real ones are larger
              s  shallow (< 15 m): within forest-canopy and DEM noise
              c  measured on a coarse grid (pass 3, >= 90 m cells): depth +-10-30 m
+             g  the search area includes terrain Copernicus withholds (Armenia,
+                Azerbaijan), read as sea: water may seem to escape there, so the
+                spill level, area, depth and volume may all be too low
              x  on the page's terrain (coarser than the spill search's) the lake at
                 the default level leaks around the plug: the volume is at the
                 highest level that stays behind it, a lower bound
@@ -41,6 +44,7 @@ from pyproj import Transformer
 from scipy import ndimage
 
 from .biglake import _stretches
+from .dem import touches_withheld
 from .net import write_atomic
 from .spill import SpillParams, seed_stations
 
@@ -60,6 +64,17 @@ def _rowcol(prof, g):
     tr = Transformer.from_crs("EPSG:4326", f"EPSG:{g['epsg']}", always_xy=True)
     x, y = tr.transform(np.asarray(prof["lon"]), np.asarray(prof["lat"]))
     return np.round((g["y1"] - y) / g["res_m"]).astype(int), np.round((x - g["x0"]) / g["res_m"]).astype(int)
+
+
+def _withheld(g: dict) -> bool:
+    """Whether a terrain grid (UTM, as stored in a profile) covers withheld terrain."""
+    to_ll = Transformer.from_crs(f"EPSG:{g['epsg']}", "EPSG:4326", always_xy=True)
+    x0, y1, w, h, res = g["x0"], g["y1"], g["w"], g["h"], g["res_m"]
+    e = np.linspace(0, 1, 33)
+    xs = np.concatenate([x0 + e * w * res, x0 + w * res + 0 * e, x0 + e * w * res, x0 + 0 * e])
+    ys = np.concatenate([y1 + 0 * e, y1 - e * h * res, y1 - h * res + 0 * e, y1 - e * h * res])
+    lon, lat = to_ll.transform(xs, ys)
+    return touches_withheld(min(lon), min(lat), max(lon), max(lat))
 
 
 def _volume(Z, row, col, i, r_m, res, level):
@@ -142,6 +157,7 @@ def summarize(prof: dict, out: Path) -> dict | None:
         kp = min(range(len(s["i"])), key=lambda k: abs(skm[s["i"][k]] - pp["s_km"]))
     big = {o["k"]: o for o in ((s.get("big") or {}).get("outlets") or []) if int(o["r"]) == r}
     grids = {}
+    gap = any(_withheld(g) for g in (s.get("grid"), (s.get("big") or {}).get("grid")) if g)
 
     def grid(g):
         if g["file"] not in grids:
@@ -172,6 +188,8 @@ def summarize(prof: dict, out: Path) -> dict | None:
             v, leaked = _volume(*fine, i, r, g["res_m"], prof["bed"][i] + d - 2)
             if leaked:
                 flags += "x"
+        if gap:
+            flags += "g"
         return {"km": round(skm[i], 1), "d": None if unbounded else d, "a": a,
                 "v": None if v is None else round(v, 3 if v < 10 else 1), "f": flags}
 

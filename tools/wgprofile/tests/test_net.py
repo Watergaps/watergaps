@@ -100,3 +100,72 @@ def test_gives_up_after_max_attempts(server, tmp_path):
 def test_an_existing_file_is_kept(server, tmp_path):
     (tmp_path / "f.bin").write_bytes(b"done")
     assert net.download(server.url + "/f", tmp_path / "f.bin").read_bytes() == b"done" and server.gets == 0
+
+
+# ---- surviving an outage
+def test_tiles_are_retried_with_growing_waits_until_the_network_is_back(monkeypatch):
+    from wgprofile import cli
+    waits = []
+    monkeypatch.setattr(cli.time, "sleep", waits.append)
+
+    class Store:
+        rounds = 0
+
+        def fetch_many(self, names, workers):
+            self.rounds += 1
+            if self.rounds < 4:                                   # down for three rounds
+                return {n: "ConnectionError: no route" for n in names}
+            return {"gone": "NotFound: gone"} if "gone" in names else {}
+    s = Store()
+    assert cli.fetch_with_patience(s, ["a", "b", "gone"], 3) == []    # all in, and "gone" doesn't exist
+    assert waits == list(cli.TILE_WAITS_S[:3])
+
+
+def test_tiles_still_missing_after_all_the_waits_are_returned(monkeypatch):
+    from wgprofile import cli
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+
+    class Down:
+        def fetch_many(self, names, workers):
+            return {n: "ConnectionError: down" for n in names}
+    assert cli.fetch_with_patience(Down(), ["a"], 3) == ["a"]
+
+
+def test_retry_backs_off_then_gives_up_but_not_on_not_found(monkeypatch):
+    monkeypatch.setattr(net, "_sleep_backoff", lambda *a, **k: None)
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise net.requests.ConnectionError("blip")
+        return "ok"
+    assert net.retry(flaky, "x", log=lambda *a: None) == "ok" and len(calls) == 3
+    with pytest.raises(net.requests.ConnectionError):
+        net.retry(lambda: (_ for _ in ()).throw(net.requests.ConnectionError("down")), "x", attempts=2, log=lambda *a: None)
+    with pytest.raises(net.NotFound):
+        net.retry(lambda: (_ for _ in ()).throw(net.NotFound("x")), "x", log=lambda *a: None)
+
+
+def test_tile_head_must_be_200_before_downloading(monkeypatch, tmp_path):
+    from wgprofile import dem
+    monkeypatch.setattr(net, "_sleep_backoff", lambda *a, **k: None)
+    answers = iter([503, 503, 404])
+
+    class R:
+        def __init__(self, code):
+            self.status_code, self.headers = code, {}
+    monkeypatch.setattr(dem.requests, "head", lambda *a, **k: R(next(answers)))
+    with pytest.raises(net.NotFound):                     # 503 twice is retried, then the 404 is final
+        dem.TileStore(tmp_path, log=lambda *a: None).fetch("Copernicus_DSM_COG_10_N45_00_E006_00_DEM")
+
+
+def test_write_atomic_cleans_up_a_failed_write(tmp_path, monkeypatch):
+    p = tmp_path / "x.json"
+    net.write_atomic(p, "one")
+    real = net.os.replace
+    monkeypatch.setattr(net.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError(28, "No space left")))
+    with pytest.raises(OSError):
+        net.write_atomic(p, "two")
+    monkeypatch.setattr(net.os, "replace", real)
+    assert p.read_text() == "one" and [f.name for f in tmp_path.iterdir()] == ["x.json"]   # no .tmp left

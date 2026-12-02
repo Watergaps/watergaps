@@ -1,5 +1,6 @@
 """cli: push order, and what a compute pass records for each outcome."""
 import json
+import sys
 
 import pytest
 
@@ -106,3 +107,59 @@ def test_a_failed_wider_window_keeps_the_normal_profile(tmp_path, monkeypatch):
     ok, err, _ = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=True)
     st = cli._get_status(out, "td_1")
     assert err == 1 and st["status"] == "ok" and st["wide"] == "pending"      # retried next run
+
+
+# ---- permanent errors
+def test_a_permanent_error_is_not_retried_until_the_inputs_change(tmp_path, monkeypatch):
+    from wgprofile.profile import inputs_hash
+    out, data = tmp_path / "out", tmp_path / "data"
+    data.mkdir(parents=True)
+    rec = {"slug": "td_1", "id": "TD 1", "status": "ok", "dem": "cop30", "coords": [[45.0, -17.0], [45.1, -17.1]],
+           "pp": {"lon": 45.05, "lat": -17.05}, "checkpoints": [], "meta": {}}
+    write_atomic(out / ".state" / "td_1.json", json.dumps({"id": "TD 1", "status": "error", "permanent": True,
+                                                         "hash": inputs_hash(rec), "reason": "NoDemData: 100%"}))
+    ran = []
+    monkeypatch.setattr(cli, "_run_pass", lambda d, o, todo, w, wide: ran.append([r["slug"] for r in todo]) or (0, 0, set()))
+    monkeypatch.setattr(cli, "_big_pass", lambda *a: 0)
+    assert cli.stage_calc(data, out, [rec], 1) == (0, 0) and ran == [[]]      # skipped, not a failure
+    moved = {**rec, "coords": [[45.0, -17.0], [45.2, -17.1]]}                # new inputs: try again
+    cli.stage_calc(data, out, [moved], 1)
+    assert ran[-1] == ["td_1"]
+
+
+def test_a_permanent_error_does_not_fail_the_run(tmp_path, monkeypatch):
+    (ok, err, _), st, _ = _pass(tmp_path, monkeypatch, None, {"id": "TD 1", "slug": "td_1", "status": "error",
+                                                              "reason": "NoDemData: 100% of the river has no DEM data",
+                                                              "permanent": True, "hash": "h"})
+    assert err == 0 and st["permanent"] and st["hash"] == "h"
+
+
+# ---- one run at a time
+def test_a_second_run_on_the_same_data_is_refused(tmp_path):
+    with cli.RunLock(tmp_path):
+        with pytest.raises(SystemExit) as e:
+            with cli.RunLock(tmp_path):
+                pass
+        assert "another wgprofile run" in str(e.value.code)
+    assert not (tmp_path / "wgprofile.lock").exists()            # released
+
+
+def test_a_lock_left_by_a_dead_run_is_taken_over(tmp_path):
+    (tmp_path / "wgprofile.lock").write_text(json.dumps({"pid": 2 ** 22 + 12345, "host": cli._host()}))
+    with cli.RunLock(tmp_path):
+        assert json.loads((tmp_path / "wgprofile.lock").read_text())["pid"] == cli.os.getpid()
+
+
+def test_a_lock_from_another_machine_is_left_alone(tmp_path):
+    (tmp_path / "wgprofile.lock").write_text(json.dumps({"pid": 1, "host": "other-pc"}))
+    with pytest.raises(SystemExit) as e:
+        with cli.RunLock(tmp_path):
+            pass
+    assert "other-pc" in str(e.value.code)
+
+
+def test_the_lock_is_released_when_a_run_fails(tmp_path):
+    with pytest.raises(SystemExit):
+        with cli.RunLock(tmp_path):
+            sys.exit(2)
+    assert not (tmp_path / "wgprofile.lock").exists()

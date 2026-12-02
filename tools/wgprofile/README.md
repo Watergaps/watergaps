@@ -30,6 +30,10 @@ wgprofile push r2:<bucket>/profiles/v1           # rclone remote; see below
 - **Profiles** are written atomically. Each records a hash of its inputs and is recomputed only when its inputs change.
 - **Failures** go to `data/failures.jsonl`. `run` exits with code 2 if anything failed, so just run it again.
 - **Sleep:** the computer is kept awake while `run` works (`caffeinate` on macOS, `SetThreadExecutionState` on Windows).
+- **Network outages:** tile downloads that keep failing are retried with growing waits for about 48 minutes before the run moves on; each request also retries on its own.
+- **One run at a time:** `run` holds `<data>/wgprofile.lock`. A second run on the same data refuses to start; a lock left by a run that died is taken over.
+- **Permanent errors** (no DEM data along the river, e.g. where Copernicus withholds Armenia and Azerbaijan) are not retried until the TD's inputs change and don't make `run` exit with 2. `status` lists errors by kind, permanent and to retry, and the wider-window and large-lake passes.
+- **Workers:** by default one per spare core, but at most one per 3 GB of memory; a worker that dies (out of memory) only costs its own TD.
 
 Options:
 - `--data DIR` puts the cache (DEM tiles, state) somewhere else, e.g. an external SSD.

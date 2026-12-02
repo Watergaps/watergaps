@@ -190,3 +190,9 @@ test('floodLake: above a low way round, the water reaches the river below the pl
   assert.equal(C.floodLake(grid(30), 45, 60, 500, 25).reached, false);
   assert.equal(C.floodLake(grid(30), 45, 60, 500, 35).reached, true);
 });
+
+test('a terrain gap makes every lake number a minimum', () => {
+  const [main, line] = C.lakeCells({ km: 5, a: 120, d: 60, v: 3.2, f: 'g' }, 'la');
+  assert.ok(main.includes('≥120 km²') && line.includes('≥60 m deep') && line.includes('≥3.20 km³'));
+  assert.ok(line.includes('>terrain gap<'));
+});

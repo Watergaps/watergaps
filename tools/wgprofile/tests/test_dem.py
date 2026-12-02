@@ -58,3 +58,25 @@ def test_missing_tile_reads_as_no_data(tmp_path):
     m = Mosaic(st, 0.5, 0.2, 1.5, 0.8)
     z = m.sample(np.array([0.5, 1.5]), np.array([0.5, 0.5]))
     assert np.isfinite(z[0]) and np.isnan(z[1])
+
+
+def test_tile_bounds_cover_the_whole_flood_test_grid():
+    """Far north and near the edge of a UTM zone, the flood test's square grid reaches
+    well beyond a buffer in degrees around the river: the tiles must cover all of it."""
+    import numpy as np
+    from pyproj import Transformer
+    from wgprofile.lines import bounds_with_buffer, utm_epsg
+    from wgprofile.profile import corridor_m, tile_bounds, tiles_buffer_m
+    from wgprofile.spill import SpillParams
+    coords = [[176.6, 66.1], [176.9, 66.3]]                      # 66 N, 2.4 degrees east of the zone's meridian
+    rec = {"coords": coords, "epsg": utm_epsg(*coords[0])}
+    sp = SpillParams()
+    to_utm = Transformer.from_crs(4326, rec["epsg"], always_xy=True)
+    x, y = to_utm.transform(*np.array(coords).T)
+    pad = sp.win_m + 2000 + corridor_m()        # as build_grid, around a traced river up to corridor_m away
+    X, Y = np.meshgrid(np.linspace(min(x) - pad, max(x) + pad, 50), np.linspace(min(y) - pad, max(y) + pad, 50))
+    lon, lat = Transformer.from_crs(rec["epsg"], 4326, always_xy=True).transform(X.ravel(), Y.ravel())
+    b = tile_bounds(rec)
+    assert b[0] <= lon.min() and b[1] <= lat.min() and b[2] >= lon.max() and b[3] >= lat.max()
+    old = bounds_with_buffer(coords, tiles_buffer_m())              # the degree buffer used before
+    assert old[0] > lon.min() or old[2] < lon.max()                 # ... fell short here

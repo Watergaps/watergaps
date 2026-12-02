@@ -109,17 +109,45 @@ def download(url: str, dest: Path, *, verify: Callable[[Path], None] | None = No
         except (requests.RequestException, OSError) as e:
             last = e
             log(f"  retry {attempt + 1}/{max_attempts} {dest.name}: {type(e).__name__}: {str(e)[:100]}")
-            _sleep_backoff(attempt)
+            if attempt < max_attempts - 1:          # no point waiting after the last try
+                _sleep_backoff(attempt)
     raise RuntimeError(f"giving up on {url}: {last}")
 
 
 def write_atomic(path: Path, data: bytes | str) -> None:
-    """Write a file so a crash never leaves it half-written."""
+    """Write a file so a crash never leaves it half-written. The temporary file is this
+    process and thread's own (two writers never share one), and is removed if the write
+    fails (e.g. a full disk). On Windows, a virus scanner or the indexer can hold the
+    destination for a moment: the final rename is retried briefly."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
-        f.write(data.encode() if isinstance(data, str) else data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data.encode() if isinstance(data, str) else data)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.2 * (attempt + 1))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def retry(fn: Callable, what: str, attempts: int = 6, log=print):
+    """fn() with backoff on network errors (requests errors, OSError); NotFound is final."""
+    for attempt in range(attempts):
+        try:
+            return fn()
+        except NotFound:
+            raise
+        except (requests.RequestException, OSError) as e:
+            if attempt == attempts - 1:
+                raise
+            log(f"  retry {attempt + 1}/{attempts} {what}: {type(e).__name__}: {str(e)[:100]}")
+            _sleep_backoff(attempt)

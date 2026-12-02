@@ -35,7 +35,7 @@ def _profile(tmp_path, depths, areas, edge=0, big=None):
     n = len(depths)
     s = {"i": list(range(90, 90 + n)), "radii_m": [500], "auto_plug_m": 500, "no_escape": 9999,
          "depth": {"500": depths}, "lake_km2": {"500": areas}, "edge": {"500": [edge] * n},
-         "grid": {"file": "terrain/t.png", "x0": x0, "y1": y1, "res_m": RES, "epsg": epsg,
+         "grid": {"file": "terrain/t.png", "x0": x0, "y1": y1, "res_m": RES, "epsg": epsg, "w": 200, "h": 200,
                   "z_offset": SpillParams().z_offset}}
     if big:
         s["big"] = {"outlets": big}
@@ -65,3 +65,17 @@ def test_flags(tmp_path):
     big[0]["status"] = "unbounded"
     top = summarize(_profile(tmp_path, depths, areas, big=big), tmp_path)["c"][0]
     assert top["v"] is None and "e" in top["f"]
+
+
+def test_terrain_gap_flag_near_withheld_terrain():
+    from wgprofile.dem import touches_withheld
+    from wgprofile.lakes import _withheld
+    assert touches_withheld(44.5, 40.2, 44.6, 40.3)          # Yerevan
+    assert not touches_withheld(41.0, 41.5, 41.5, 42.0)      # Batumi, Georgia
+    # a 60 km grid centred in north-east Turkey reaches Armenia; one in central Turkey doesn't
+    from pyproj import Transformer
+    to_utm = Transformer.from_crs(4326, 32638, always_xy=True)
+    for (lon, lat), expect in (((43.3, 40.5), True), ((35.0, 39.0), False)):
+        x, y = to_utm.transform(lon, lat) if lon > 42 else Transformer.from_crs(4326, 32636, always_xy=True).transform(lon, lat)
+        g = {"epsg": 32638 if lon > 42 else 32636, "x0": x - 30000, "y1": y + 30000, "w": 1000, "h": 1000, "res_m": 60}
+        assert _withheld(g) is expect

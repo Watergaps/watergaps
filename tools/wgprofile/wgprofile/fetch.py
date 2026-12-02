@@ -1,6 +1,7 @@
 """Stage 1: fetch the site's published FlatGeobuf layers from R2."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import quote
 
@@ -33,8 +34,14 @@ def fetch_layers(data: Path, refresh: bool = False, log=print) -> dict[str, Path
     for key, name in LAYERS.items():
         dest = layer_path(data, key)
         if refresh and dest.exists():
-            dest.unlink()
-        if not dest.exists():
+            # Download the new copy beside the old one and swap only when it is complete
+            # and readable: a failed refresh keeps the layers we have.
+            new = dest.with_name(dest.name + ".new")
+            new.unlink(missing_ok=True)
+            log(f"refreshing {name}")
+            download(R2_BASE + quote(name), new, verify=_verify_fgb, log=log)
+            os.replace(new, dest)
+        elif not dest.exists():
             log(f"fetching {name}")
         out[key] = download(R2_BASE + quote(name), dest, verify=_verify_fgb, log=log)
     return out

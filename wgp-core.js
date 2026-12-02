@@ -226,9 +226,10 @@
     s: ['shallow', 'Under 15 m deep: depth and volume are within the noise of a surface model (forest canopy, buildings). The area is fine'],
     c: ['coarse', 'Measured on a coarse grid (90 m cells or more): all three numbers are rough, depth ±10–30 m'],
     x: ['leaks', 'On the page\'s terrain the lake gets around the plug: the volume is at the highest level that holds, so at least what is shown'],
+    g: ['terrain gap', 'The search area includes terrain Copernicus withholds (Armenia, Azerbaijan), which reads as sea: water may seem to escape there, so the spill level, area, depth and volume may all be too low'],
   };
   // Per number: flags that make it only a minimum (≥), or rough (~).
-  var LAKE_MIN = { a: /e/, d: /[ew]/, v: /[ewx]/ }, LAKE_ROUGH = { a: /c/, d: /[sc]/, v: /[sc]/ };
+  var LAKE_MIN = { a: /[eg]/, d: /[ewg]/, v: /[ewxg]/ }, LAKE_ROUGH = { a: /c/, d: /[sc]/, v: /[sc]/ };
   // A river's biggest lake by the sorted number (candidates and the published one).
   function bestLake(r, sort) {
     if (!r.lakes) return null;

@@ -25,13 +25,31 @@ from rasterio.windows import from_bounds
 from affine import Affine
 from scipy.ndimage import map_coordinates
 
-from .net import UA, TIMEOUT, NotFound, download, write_atomic
+from .net import UA, TIMEOUT, NotFound, download, retry, write_atomic
 
 
 def _cells(lon0, lat0, lon1, lat1):
     for la in range(math.floor(lat0), math.floor(lat1) + 1):
         for lo in range(math.floor(lon0), math.floor(lon1) + 1):
             yield la, lo
+
+
+# 1-degree cells (lat, lon of the south-west corner) whose Copernicus GLO-30 tiles are
+# withheld from the public release (Armenia, Azerbaijan; GLO-90 withholds them too).
+# They are absent from tileList.txt like all-sea tiles, so a Mosaic reads them as sea:
+# water in the flood test "escapes" there. Rivers whose search area touches one are
+# flagged (lakes.py, flag "g"); a river inside one has no DEM at all (NoDemData).
+WITHHELD_COP30 = frozenset([
+    (38, 45), (38, 46), (38, 48), (38, 49),
+    (39, 44), (39, 45), (39, 46), (39, 47), (39, 48), (39, 49),
+    (40, 43), (40, 44), (40, 45), (40, 46), (40, 47), (40, 48), (40, 49), (40, 50),
+    (41, 43), (41, 44), (41, 45), (41, 46), (41, 47), (41, 48), (41, 49),
+])
+
+
+def touches_withheld(lon0, lat0, lon1, lat1) -> bool:
+    """Whether a lon/lat box overlaps a withheld Copernicus cell."""
+    return any(la + 1 > lat0 and la < lat1 and lo + 1 > lon0 and lo < lon1 for la, lo in WITHHELD_COP30)
 
 
 class TileStore:
@@ -78,9 +96,16 @@ class TileStore:
     def fetch(self, name: str) -> Path:
         url = self.url(name)
         # S3's ETag for a single-part upload is the file's MD5: a real checksum.
-        h = requests.head(url, headers={"User-Agent": UA}, timeout=TIMEOUT)
-        if h.status_code in (403, 404):
-            raise NotFound(name)
+        def head():
+            r = requests.head(url, headers={"User-Agent": UA}, timeout=TIMEOUT)
+            if r.status_code in (403, 404):
+                raise NotFound(name)
+            # Anything but 200 (a 5xx, a proxy page) has no trustworthy size or checksum:
+            # retry rather than download unverified.
+            if r.status_code != 200:
+                raise requests.HTTPError(f"HEAD {name}: HTTP {r.status_code}")
+            return r
+        h = retry(head, f"HEAD {name}", log=self.log)
         etag = h.headers.get("ETag", "").strip('"')
         size = int(h.headers.get("Content-Length", 0))
 
@@ -154,8 +179,11 @@ class USGS3DEPStore(TileStore):
                     params = {"list-type": "2", "prefix": self.PREFIX, "delimiter": "/", "max-keys": "1000"}
                     if tok:
                         params["continuation-token"] = tok
-                    r = requests.get(self.BASE, params=params, headers={"User-Agent": UA}, timeout=TIMEOUT)
-                    r.raise_for_status()
+                    def page(params=params):
+                        r = requests.get(self.BASE, params=params, headers={"User-Agent": UA}, timeout=TIMEOUT)
+                        r.raise_for_status()
+                        return r
+                    r = retry(page, "3DEP tile list", log=self.log)
                     names += re.findall(re.escape(self.PREFIX) + r"([^<]+)/</Prefix>", r.text)
                     m = re.search(r"<NextContinuationToken>([^<]+)<", r.text)
                     if not m:

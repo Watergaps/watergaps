@@ -46,9 +46,37 @@ class Params:
 P = Params()
 
 
+
+
+class NoDemData(ValueError):
+    """The DEM has no data along the river (e.g. Copernicus withholds Armenia and
+    Azerbaijan). Permanent for these inputs: retrying can't help until they change."""
+
 def corridor_m() -> float:
     """How far from the river line the DEM must reach (cross-sections)."""
     return P.half_width_m + 1500
+
+
+def tile_bounds(rec: dict, wide: bool = False) -> tuple[float, float, float, float]:
+    """lon0, lat0, lon1, lat1 the DEM tiles must cover for this river: the flood test's
+    UTM grid square (spill.build_grid: the river +- the search window), grown by how far
+    the traced river may stray from the dataset's line, then mapped back to degrees
+    along its edges. A buffer in degrees around the line falls short of that square
+    towards the pole and away from the zone's central meridian (where the square is
+    turned against north), so tiles it needs went undownloaded."""
+    sp = SpillParams()
+    pad = (sp.wide_win_m if wide else sp.win_m) + 2000 + corridor_m()
+    to_utm = Transformer.from_crs(4326, rec["epsg"], always_xy=True)
+    to_ll = Transformer.from_crs(rec["epsg"], 4326, always_xy=True)
+    a = np.asarray(rec["coords"], float)
+    x, y = to_utm.transform(a[:, 0], a[:, 1])
+    x0, x1, y0, y1 = min(x) - pad, max(x) + pad, min(y) - pad, max(y) + pad
+    e = np.linspace(0, 1, 65)
+    ex = np.concatenate([x0 + e * (x1 - x0), x1 + 0 * e, x1 - e * (x1 - x0), x0 + 0 * e])
+    ey = np.concatenate([y0 + 0 * e, y0 + e * (y1 - y0), y1 + 0 * e, y1 - e * (y1 - y0)])
+    lon, lat = to_ll.transform(ex, ey)
+    m = 0.01                                 # a little slack for the bilinear edge
+    return float(np.min(lon)) - m, float(np.min(lat)) - m, float(np.max(lon)) + m, float(np.max(lat)) + m
 
 
 def tiles_buffer_m(wide: bool = False) -> float:
@@ -143,7 +171,7 @@ def compute(line_rec: dict, store, wide: bool = False) -> dict:
     with np.errstate(all="ignore"):
         bed_raw = np.nanmin(sample(xy[:, 0:1] + dx, xy[:, 1:2] + dy), axis=1)
     if np.isnan(bed_raw).mean() > 0.2:
-        raise ValueError(f"{np.isnan(bed_raw).mean():.0%} of the river has no DEM data")
+        raise NoDemData(f"{np.isnan(bed_raw).mean():.0%} of the river has no DEM data")
     bed = np.fmin.accumulate(np.where(np.isnan(bed_raw), np.inf, bed_raw))
     bed[np.isinf(bed)] = np.nan
 

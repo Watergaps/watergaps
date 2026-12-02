@@ -90,15 +90,15 @@ def stage_lines(data: Path, out: Path, bbox, dem_mode: str, continents=None):
     """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus).
     ``continents``: keep only TDs whose CONTINENT is in this set."""
     from .dem import stores
-    from .lines import bounds_with_buffer, build_lines, write_line
-    from .profile import tiles_buffer_m as corridor_m
+    from .lines import build_lines, write_line
+    from .profile import tile_bounds
     st = stores(data, log=log)
     recs = build_lines(data, bbox, log=log)
     if continents:
         recs = [r for r in recs if (r.get("meta") or {}).get("CONTINENT") in continents]
     for r in recs:
         if r["status"] == "ok":
-            b = bounds_with_buffer(r["coords"], corridor_m())
+            b = tile_bounds(r)
             if dem_mode == "cop30":
                 r["dem"] = "cop30"
             elif st["3dep"].covers(b):
@@ -128,14 +128,13 @@ def _record_skip(out: Path, r: dict):
 
 def needed_tiles(stores_, recs):
     """{dem key: [tile names]} for the selected TDs."""
-    from .lines import bounds_with_buffer
-    from .profile import tiles_buffer_m as corridor_m
+    from .profile import tile_bounds
     need = {}
     for r in recs:
         if r["status"] != "ok":
             continue
         store = stores_[r["dem"]]
-        b = bounds_with_buffer(r["coords"], corridor_m())
+        b = tile_bounds(r)
         need.setdefault(r["dem"], set()).update(
             n for n in store.tiles_for_bounds(*b) if n in store.existing())
     return {k: sorted(v) for k, v in need.items()}
@@ -177,8 +176,12 @@ def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False)
             res["wide"] = "pending"
         return res
     except Exception as e:
-        return {"id": rec["id"], "slug": rec["slug"], "status": "error",
-                "reason": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+        from .profile import NoDemData
+        res = {"id": rec["id"], "slug": rec["slug"], "status": "error",
+               "reason": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+        if isinstance(e, NoDemData):         # can't succeed until the inputs change
+            res.update(permanent=True, hash=inputs_hash(rec))
+        return res
 
 
 def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
@@ -190,17 +193,22 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
     Pass 3 (biglake.py): after the wider window, top outlets whose lakes still reach
     its edge get a growing, coarser window until the lake is bounded (state "big")."""
     from .profile import inputs_hash
-    todo, wide_todo = [], []
+    todo, wide_todo, known = [], [], 0
     for r in recs:
         if r["status"] != "ok":
             continue
         st = _get_status(out, r["slug"])
-        fresh = (st and st.get("status") == "ok" and st.get("hash") == inputs_hash(r)
+        h = inputs_hash(r)
+        fresh = (st and st.get("status") == "ok" and st.get("hash") == h
                  and (out / "profiles" / f"{r['slug']}.json").exists())
-        if force or not fresh:
+        if not force and st and st.get("status") == "error" and st.get("permanent") and st.get("hash") == h:
+            known += 1                        # a permanent error, inputs unchanged: don't retry
+        elif force or not fresh:
             todo.append(r)
         elif st.get("wide") == "pending":
             wide_todo.append(r)
+    if known:
+        log(f"compute: {known} TDs skipped: permanent errors with unchanged inputs (see `status`)")
     log(f"compute: {len(todo)} profiles to (re)compute, {workers} workers")
     ok, err, pending = _run_pass(data, out, todo, workers, wide=False)
     wide_todo += [r for r in todo if r["slug"] in pending]
@@ -311,13 +319,12 @@ def _big_pass(data: Path, out: Path, recs, workers: int) -> int:
 def _fetch_wide_tiles(data: Path, recs) -> list:
     """Download the DEM tiles the wider window needs; return the TDs that have them all."""
     from .dem import stores
-    from .lines import bounds_with_buffer
-    from .profile import tiles_buffer_m
+    from .profile import tile_bounds
     st = stores(data, log=log)
     ready = []
     for r in recs:
         store = st[r["dem"]]
-        names = [n for n in store.tiles_for_bounds(*bounds_with_buffer(r["coords"], tiles_buffer_m(wide=True)))
+        names = [n for n in store.tiles_for_bounds(*tile_bounds(r, wide=True))
                  if n in store.existing()]
         missing = [n for n in names if not store.have(n)]
         if missing:
@@ -342,8 +349,11 @@ def _run_pass(data: Path, out: Path, todo, workers: int, wide: bool):
         if res["status"] != "ok":
             with open(data / "failures.jsonl", "a") as fh:
                 fh.write(json.dumps({**res, "wide": wide, "t": time.time()}) + "\n")
-            err += 1
-            log(f"  [{k}/{len(todo)}] ERROR {tag}{res['id']}: {res['reason'][:150]}")
+            if res.get("permanent"):         # not retried, and not a failed run
+                log(f"  [{k}/{len(todo)}] ERROR {tag}{res['id']} (permanent for these inputs): {res['reason'][:130]}")
+            else:
+                err += 1
+                log(f"  [{k}/{len(todo)}] ERROR {tag}{res['id']}: {res['reason'][:150]}")
             if wide and prev.get("status") == "ok":
                 continue   # keep the normal profile (still "wide": "pending": retried next run)
             # Keep serving the last good profile until a recompute succeeds.
@@ -451,7 +461,96 @@ def cmd_plan(a):
           f"(~{gb * 8000 / 25 / 3600:.1f} h at 25 Mbps, ~{gb * 8000 / 100 / 3600:.1f} h at 100 Mbps)")
 
 
+def _alive(pid: int) -> bool:
+    """Whether a process with this id is running (on this machine)."""
+    if sys.platform == "win32":
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(h)
+        return code.value == 259                                        # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+class RunLock:
+    """One run at a time per data directory: two runs would write the same state,
+    tiles and profiles. A lock left by a run that died (its process is gone) is taken
+    over."""
+
+    def __init__(self, data: Path):
+        self.path = Path(data) / "wgprofile.lock"
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    held = json.loads(self.path.read_text())
+                except (OSError, ValueError):
+                    held = {}
+                pid = held.get("pid")
+                if isinstance(pid, int) and held.get("host") == _host() and _alive(pid):
+                    sys.exit(f"another wgprofile run (pid {pid}, since {held.get('since', '?')}) is using "
+                             f"{self.path.parent}; wait for it, or stop it first")
+                if isinstance(pid, int) and held.get("host") not in (None, _host()):
+                    sys.exit(f"{self.path} is held by a run on {held['host']} (pid {pid}); if that run is "
+                             f"gone, delete the file")
+                self.path.unlink(missing_ok=True)       # left by a run that died
+                continue
+            with os.fdopen(fd, "w") as f:
+                json.dump({"pid": os.getpid(), "host": _host(), "since": time.strftime("%Y-%m-%d %H:%M")}, f)
+            return self
+        sys.exit(f"could not take {self.path}")
+
+    def __exit__(self, *exc):
+        self.path.unlink(missing_ok=True)
+
+
+def _host() -> str:
+    import socket
+    return socket.gethostname()
+
+
+# Waits between download rounds when tiles keep failing: a network outage of up to
+# about 48 minutes costs only that time, not the night's work for those TDs.
+TILE_WAITS_S = (60, 120, 300, 600, 900, 900)
+
+
+def fetch_with_patience(store, missing: list, workers: int) -> list:
+    """Download ``missing`` tiles; while some fail, wait and try again (TILE_WAITS_S).
+    Returns the tiles still missing. A tile that doesn't exist (404) is not retried."""
+    from .net import NotFound
+    for wait in (0,) + TILE_WAITS_S:
+        if not missing:
+            break
+        if wait:
+            log(f"  {len(missing)} tiles failed (network down?); trying again in {wait // 60} min")
+            time.sleep(wait)
+        errors = store.fetch_many(missing, workers=workers)
+        missing = [n for n, e in errors.items() if not e.startswith(NotFound.__name__)]
+        gone = [n for n, e in errors.items() if e.startswith(NotFound.__name__)]
+        if gone:
+            log(f"  {len(gone)} tiles are not on the server: {', '.join(gone[:3])}{' ...' if len(gone) > 3 else ''}")
+    return missing
+
+
 def cmd_run(a):
+    with RunLock(a.data):
+        _run(a)
+
+
+def _run(a):
     from .dem import stores
     from .fetch import fetch_layers
     keep_awake()
@@ -476,14 +575,7 @@ def cmd_run(a):
         store = st[key]
         missing = [t for t in tiles if not store.have(t)]
         log(f"  {key}: {len(tiles)} needed, {len(missing)} to download")
-        for rnd in range(3):  # a few passes so transient failures clear in one run
-            errors = store.fetch_many(missing, workers=a.dl_workers) if missing else {}
-            missing = list(errors)
-            if not missing:
-                break
-            log(f"  {len(missing)} tiles failed; retry pass {rnd + 2} in 60 s")
-            time.sleep(60)
-        missing_all += missing
+        missing_all += fetch_with_patience(store, missing, a.dl_workers)
     missing = missing_all
     if missing:
         log(f"  {len(missing)} tiles still missing; their TDs will error and retry next run")
@@ -508,12 +600,23 @@ def cmd_status(a):
     sts = [json.loads(p.read_text()) for p in (a.out / ".state").glob("*.json")]
     c = Counter(s["status"] for s in sts)
     print(f"profiles in {a.out}: {dict(c)}  by DEM: {dict(Counter(s.get('dem') for s in sts if s['status'] == 'ok'))}")
+    ok = [s for s in sts if s["status"] == "ok"]
+    print(f"  wider window pending: {sum(s.get('wide') == 'pending' for s in ok)}   "
+          f"large-lake pass: {dict(Counter(s.get('big') for s in ok if s.get('wide') == 'done'))}")
     for d in ("dem", "dem3dep"):
         tiles = list((a.data / d).glob("*.tif"))
         parts = list((a.data / d).glob("*.part"))
         print(f"{d}: {len(tiles)} tiles ({sum(t.stat().st_size for t in tiles) / 1e9:.1f} GB), {len(parts)} partial")
-    for s in [s for s in sts if s["status"] != "ok"][:20]:
-        print(f"  {s['status']:5} {s['id']}: {s.get('reason', '')[:120]}")
+    errs = [s for s in sts if s["status"] == "error"]
+    for title, group in (("permanent (not retried until the inputs change)", [s for s in errs if s.get("permanent")]),
+                         ("retried next run", [s for s in errs if not s.get("permanent")])):
+        if not group:
+            continue
+        print(f"errors, {title}: {len(group)}")
+        kinds = Counter(s.get("reason", "").split(":")[0] for s in group)
+        for kind, n in kinds.most_common():
+            ex = next(s for s in group if s.get("reason", "").split(":")[0] == kind)
+            print(f"  {n:5} {kind}  e.g. {ex['id']}: {ex.get('reason', '')[len(kind) + 2:][:90]}")
 
 
 # The page reads these to find everything else, so they go up last: a manifest that
