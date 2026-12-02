@@ -703,6 +703,11 @@ def cmd_push(a):
     if not man.exists():
         sys.exit(f"{man} not found: nothing to publish (is --out right?)")
     local = len(json.loads(man.read_text())["profiles"])
+    og = a.out / "og.json"
+    if og.exists():   # the share pages carry these addresses: say which, before they go out
+        o = json.loads(og.read_text())
+        log(f"link previews: share pages open {o.get('site')} (images at {o.get('images')}); "
+            "to change, run again with --site and --public-url")
     published = _published_count(a.remote)
     if published and local < 0.9 * published and not a.allow_shrink:
         sys.exit(f"{a.out} lists {local:,} profiles but {a.remote} has {published:,}: pushing would delete the "

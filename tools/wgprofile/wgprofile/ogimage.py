@@ -250,8 +250,11 @@ PAGE = """<!doctype html>
 // People go on to the map; link-preview crawlers stay to read the tags above. Some run
 // this script (iMessage loads the page in WebKit, identifying as facebookexternalhit /
 // Twitterbot), so they are recognised by their user agent.
+// Opened from a local copy (a developer's server), it stays there: the map at its root.
+var t = {target};
+if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) t = location.origin + '/' + t.slice(t.indexOf('?'));
 if (!{crawlers}.test(navigator.userAgent))
-  location.replace({target} + (location.search ? '&' + location.search.slice(1) : '') + location.hash);
+  location.replace(t + (location.search ? '&' + location.search.slice(1) : '') + location.hash);
 </script>
 <noscript><meta http-equiv="refresh" content="0; url={target_attr}"></noscript>
 </head><body><p><a href="{target_attr}">Open {title_body} on the map</a></p></body></html>

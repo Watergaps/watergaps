@@ -1,5 +1,6 @@
 """Link previews: the lake drawn and quoted must be held behind the plug."""
 import numpy as np
+import pytest
 from pyproj import Transformer
 
 from wgprofile.ogimage import _lake
@@ -61,7 +62,7 @@ def test_share_page_escapes_names_and_ids():
     pg = page(river, "a_b", "https://example.org/map/", "https://example.org/data/og/a_b.jpg", M)
     script = pg[pg.index("<script>") + 8:pg.index("</script>")]
     assert "</script" not in script.lower() and "<script" not in script.lower()   # can't break out
-    target = _json.loads(_re.search(r'location\.replace\(("[^"]*")', script).group(1).replace("\\u003c", "<"))
+    target = _json.loads(_re.search(r'var t = ("[^"]*")', script).group(1).replace("\\u003c", "<"))
     assert target == "https://example.org/map/?td=a%26b%23c%20%3C%2Fscript%3E%3Cscript%3Ealert%281%29%2F%2F"
     assert 'content="&quot;Q&quot; &lt;x&gt; River: elevation profile"' in pg
 
@@ -107,3 +108,22 @@ def test_preview_step_survives_a_missing_profile(tmp_path):
     assert write_previews(out, tmp_path / "data", "https://e.org/", "https://e.org/d/", workers=1,
                           ids=["TD 1", "TD 9"], log=lambda *a: None) == 0
     assert _json.loads((out / "og.json").read_text())["pages"] == []
+
+
+def _redirect(pg, host, search=""):
+    """Run a share page's script in Node with a fake location: where it sends people."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    script = pg[pg.index("<script>") + 8:pg.index("</script>")]
+    js = ("var out=null, location={hostname:%s, origin:%s, search:%s, hash:'', replace:function(u){out=u;}};"
+          "var navigator={userAgent:'Mozilla/5.0 Safari'};" % (_json.dumps(host), _json.dumps("http://" + host + ":8770"),
+                                                                _json.dumps(search)) + script + ";console.log(out)")
+    return subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_a_share_page_opens_the_site_it_was_made_for_but_stays_local_on_a_local_server():
+    pg = page({"id": "1 - 1 - 1 - Poss TD", "name": "R", "cont": "EU"}, "s", "https://maps.example.org/", "https://x/og/s.jpg", M)
+    assert _redirect(pg, "pub-1.r2.dev", "?km=29") == "https://maps.example.org/?td=1%20-%201%20-%201%20-%20Poss%20TD&km=29"
+    assert _redirect(pg, "127.0.0.1", "?km=29") == "http://127.0.0.1:8770/?td=1%20-%201%20-%201%20-%20Poss%20TD&km=29"
