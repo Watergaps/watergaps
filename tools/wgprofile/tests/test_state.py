@@ -55,3 +55,20 @@ def test_manifest_and_river_list(tmp_path):
     assert rivers["TD 1"] == {"id": "TD 1", "main": "Ranobe", "basin": "Mangoky", "cont": "AF",
                               "lon": 44.5, "lat": -17.5, "km": 52.4, "dem": "cop30"}   # no null name
     assert rivers["TD 2"]["osm_name"] == "Ranobe Creek"
+
+
+def test_a_skip_never_unpublishes_a_profile(tmp_path):
+    import json
+    from wgprofile.cli import _get_status, _record_skip, write_manifest
+    out, data = tmp_path / "out", tmp_path / "data"
+    prof = {"id": "TD 1", "meta": {}, "pp": {"lon": 0, "lat": 0}, "s_km": [0, 1], "dem_key": "cop30"}
+    write_atomic(out / "profiles" / "td_1.json", json.dumps(prof))
+    write_atomic(out / ".state" / "td_1.json", json.dumps({"id": "TD 1", "status": "ok", "hash": "abc"}))
+    # e.g. `run --dem 3dep` over a TD outside 3DEP: skipped this run
+    _record_skip(out, {"slug": "td_1", "id": "TD 1", "status": "skip", "reason": "outside USGS 3DEP coverage"})
+    st = _get_status(out, "td_1")
+    assert st["status"] == "ok" and st["hash"] == "abc" and st["skipped"] == "outside USGS 3DEP coverage"
+    assert write_manifest(data, out) == 1                               # still published
+    # a TD never computed is recorded as skipped
+    _record_skip(out, {"slug": "td_2", "id": "TD 2", "status": "skip", "reason": "no TD reach line"})
+    assert _get_status(out, "td_2") == {"id": "TD 2", "status": "skip", "reason": "no TD reach line", "t": _get_status(out, "td_2")["t"]}

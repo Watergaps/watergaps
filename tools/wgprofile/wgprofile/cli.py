@@ -31,6 +31,37 @@ from .net import write_atomic
 HERE = Path(__file__).resolve().parent.parent
 
 
+GB_PER_WORKER = 3        # a worker's peak: wide-window terrain, flood test, 10 m routing
+
+
+def total_ram_gb() -> float | None:
+    """Installed memory, or None if it can't be read."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = MS(); m.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return m.ullTotalPhys / 1e9
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
+    except Exception:
+        return None
+
+
+def default_workers() -> int:
+    """One worker per spare core, but no more than memory allows (GB_PER_WORKER each,
+    leaving some for the system): too many workers swap, or one is killed for memory."""
+    cores = max(1, (os.cpu_count() or 2) - 1)
+    ram = total_ram_gb()
+    return max(1, min(cores, int((ram - 2) // GB_PER_WORKER))) if ram else min(cores, 4)
+
+
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
@@ -79,8 +110,20 @@ def stage_lines(data: Path, out: Path, bbox, dem_mode: str, continents=None):
         if r["status"] == "ok":
             write_line(data, r)
         else:
-            _set_status(out, r["slug"], {"id": r["id"], "status": r["status"], "reason": r["reason"]})
+            _record_skip(out, r)
     return recs
+
+
+def _record_skip(out: Path, r: dict):
+    """A skip this run (e.g. --dem 3dep outside its coverage, or a line that can't be
+    built after a layer refresh) must not unpublish a profile already made: a good state
+    is kept as it is, only noting why this run skipped the TD."""
+    prev = _get_status(out, r["slug"]) or {}
+    if prev.get("status") == "ok" or prev.get("last_ok_hash"):
+        if prev.get("skipped") != r["reason"]:
+            _set_status(out, r["slug"], {**prev, "skipped": r["reason"]})
+    else:
+        _set_status(out, r["slug"], {"id": r["id"], "status": r["status"], "reason": r["reason"]})
 
 
 def needed_tiles(stores_, recs):
@@ -114,10 +157,11 @@ def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False)
     after that pass, else absent."""
     from .dem import stores
     from .profile import compute, inputs_hash
-    rec = json.loads(Path(line_path).read_text())
-    rec["dem"] = dem  # this run's choice; line files are shared between runs
+    rec = {"slug": Path(line_path).stem, "id": Path(line_path).stem}   # until the line file is read
     t0 = time.time()
     try:
+        rec = json.loads(Path(line_path).read_text())
+        rec["dem"] = dem  # this run's choice; line files are shared between runs
         prof = compute(rec, stores(Path(data), log=lambda *a: None)[rec["dem"]], wide=wide)
         prof["inputs_hash"] = inputs_hash(rec)
         png = prof.pop("_terrain_png", None)
@@ -170,6 +214,39 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
     return ok, err
 
 
+def _pool_results(fn, jobs, workers: int):
+    """Run fn(*args) for each (args, ident) in jobs in worker processes; yield each result
+    as it completes. A worker that dies (out of memory, a crash in native code) breaks the
+    whole pool; then the jobs that were in flight are rerun one at a time, each in a pool
+    of its own, so only the one that kills its worker is reported, as an error result
+    (ident + status "error"), and the rest go on in a fresh full pool. Never raises
+    BrokenProcessPool."""
+    from concurrent.futures.process import BrokenProcessPool
+    died = "worker process died (out of memory, or a crash in native code)"
+    pending = list(jobs)
+    while pending:
+        done = set()
+        try:
+            with ProcessPoolExecutor(max_workers=workers) as ex:
+                futs = {ex.submit(fn, *args): i for i, (args, _) in enumerate(pending)}
+                for f in as_completed(futs):
+                    res = f.result()
+                    done.add(futs[f])
+                    yield res
+            return
+        except BrokenProcessPool:
+            rest = [j for i, j in enumerate(pending) if i not in done]
+            # Jobs run in submission order, so the one that died is among the first few left.
+            suspects, pending = rest[:2 * workers], rest[2 * workers:]
+            log(f"  a worker process died; rerunning the {len(suspects)} TDs that were in flight one at a time")
+            for args, ident in suspects:
+                try:
+                    with ProcessPoolExecutor(max_workers=1) as one:
+                        yield one.submit(fn, *args).result()
+                except BrokenProcessPool:
+                    yield {**ident, "status": "error", "reason": died}
+
+
 def _big_one(slug: str, data: str, out: str) -> dict:
     """Worker process: pass 3 for one profile. Never raises."""
     from .biglake import big_lakes
@@ -210,26 +287,24 @@ def _big_pass(data: Path, out: Path, recs, workers: int) -> int:
     log(f"compute: {len(todo)} profiles have top outlets whose lakes are bigger than the wider window; "
         f"growing the window ({n} workers)")
     err = 0
-    with ProcessPoolExecutor(max_workers=n) as ex:
-        futs = [ex.submit(_big_one, r["slug"], str(data), str(out)) for r in todo]
-        for k, f in enumerate(as_completed(futs), 1):
-            res = f.result()
-            st = _get_status(out, res["slug"]) or {}
-            if res["status"] != "ok":
-                err += 1
-                with open(data / "failures.jsonl", "a") as fh:
-                    fh.write(json.dumps({**res, "big": True, "t": time.time()}) + "\n")
-                _set_status(out, res["slug"], {**st, "big": "error"})
-                log(f"  [{k}/{len(todo)}] ERROR big {res['slug']}: {res['reason'][:150]}")
-                continue
-            upd = {**st, "big": res["big"]}
-            if res.get("summary"):
-                upd["summary"] = res["summary"]
-            _set_status(out, res["slug"], upd)
-            desc = ", ".join(f"km {o['k']}: {o['status']} +{o['depth']} m, {o['lake_km2']:,.0f} km², "
-                             f"{o['vol_km3']:,.0f} km³ (±{o['win_m'] / 1000:.0f} km at {o['res_m']:.0f} m)"
-                             for o in res.get("outlets", []))
-            log(f"  [{k}/{len(todo)}] ok    big {res['slug']} ({res.get('secs', 0)}s) {desc}")
+    jobs = [((r["slug"], str(data), str(out)), {"slug": r["slug"], "id": r.get("id")}) for r in todo]
+    for k, res in enumerate(_pool_results(_big_one, jobs, n), 1):
+        st = _get_status(out, res["slug"]) or {}
+        if res["status"] != "ok":
+            err += 1
+            with open(data / "failures.jsonl", "a") as fh:
+                fh.write(json.dumps({**res, "big": True, "t": time.time()}) + "\n")
+            _set_status(out, res["slug"], {**st, "big": "error"})
+            log(f"  [{k}/{len(todo)}] ERROR big {res['slug']}: {res['reason'][:150]}")
+            continue
+        upd = {**st, "big": res["big"]}
+        if res.get("summary"):
+            upd["summary"] = res["summary"]
+        _set_status(out, res["slug"], upd)
+        desc = ", ".join(f"km {o['k']}: {o['status']} +{o['depth']} m, {o['lake_km2']:,.0f} km², "
+                         f"{o['vol_km3']:,.0f} km³ (±{o['win_m'] / 1000:.0f} km at {o['res_m']:.0f} m)"
+                         for o in res.get("outlets", []))
+        log(f"  [{k}/{len(todo)}] ok    big {res['slug']} ({res.get('secs', 0)}s) {desc}")
     return err
 
 
@@ -260,34 +335,32 @@ def _run_pass(data: Path, out: Path, todo, workers: int, wide: bool):
     ok = err = 0
     pending = set()
     tag = "wide " if wide else ""
-    with ProcessPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(_calc_one, str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"], wide)
-                for r in todo]
-        for k, f in enumerate(as_completed(futs), 1):
-            res = f.result()
-            prev = _get_status(out, res["slug"]) or {}
-            if res["status"] != "ok":
-                with open(data / "failures.jsonl", "a") as fh:
-                    fh.write(json.dumps({**res, "wide": wide, "t": time.time()}) + "\n")
-                err += 1
-                log(f"  [{k}/{len(todo)}] ERROR {tag}{res['id']}: {res['reason'][:150]}")
-                if wide and prev.get("status") == "ok":
-                    continue   # keep the normal profile (still "wide": "pending": retried next run)
-                # Keep serving the last good profile until a recompute succeeds.
-                last = prev.get("hash") if prev.get("status") == "ok" else prev.get("last_ok_hash")
-                if last:
-                    res["last_ok_hash"] = last
-                    sm = prev.get("summary") if prev.get("status") == "ok" else prev.get("last_ok_summary")
-                    if sm:
-                        res["last_ok_summary"] = sm
-                _set_status(out, res["slug"], res)
-                continue
+    jobs = [((str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"], wide),
+             {"slug": r["slug"], "id": r["id"]}) for r in todo]
+    for k, res in enumerate(_pool_results(_calc_one, jobs, workers), 1):
+        prev = _get_status(out, res["slug"]) or {}
+        if res["status"] != "ok":
+            with open(data / "failures.jsonl", "a") as fh:
+                fh.write(json.dumps({**res, "wide": wide, "t": time.time()}) + "\n")
+            err += 1
+            log(f"  [{k}/{len(todo)}] ERROR {tag}{res['id']}: {res['reason'][:150]}")
+            if wide and prev.get("status") == "ok":
+                continue   # keep the normal profile (still "wide": "pending": retried next run)
+            # Keep serving the last good profile until a recompute succeeds.
+            last = prev.get("hash") if prev.get("status") == "ok" else prev.get("last_ok_hash")
+            if last:
+                res["last_ok_hash"] = last
+                sm = prev.get("summary") if prev.get("status") == "ok" else prev.get("last_ok_summary")
+                if sm:
+                    res["last_ok_summary"] = sm
             _set_status(out, res["slug"], res)
-            ok += 1
-            if res.get("wide") == "pending":
-                pending.add(res["slug"])
-            log(f"  [{k}/{len(todo)}] ok    {tag}{res['id']} [{res['dem']}] ({res['secs']}s)"
-                + (" - lakes reach the window edge" if res.get("wide") == "pending" else ""))
+            continue
+        _set_status(out, res["slug"], res)
+        ok += 1
+        if res.get("wide") == "pending":
+            pending.add(res["slug"])
+        log(f"  [{k}/{len(todo)}] ok    {tag}{res['id']} [{res['dem']}] ({res['secs']}s)"
+            + (" - lakes reach the window edge" if res.get("wide") == "pending" else ""))
     return ok, err, pending
 
 
@@ -385,6 +458,11 @@ def cmd_run(a):
     from .net import throttle
     throttle.set_mbps(a.max_mbps)
     t0 = time.time()
+    if a.workers is None:
+        a.workers = default_workers()
+        ram = total_ram_gb()
+        log(f"workers: {a.workers} ({os.cpu_count()} cores, {ram:.0f} GB of memory; --workers to change)"
+            if ram else f"workers: {a.workers} (--workers to change)")
     log(f"data: {a.data}   out: {a.out}")
     log("1/4 layers")
     fetch_layers(a.data, refresh=a.refresh, log=log)
@@ -481,7 +559,8 @@ def main(argv=None):
         s.add_argument("--dem", choices=["auto", "cop30", "3dep"], default="auto",
                        help="auto = USGS 3DEP 10 m where it covers the TD, else Copernicus 30 m")
         if name == "run":
-            s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+            s.add_argument("--workers", type=int, default=None,
+                           help=f"worker processes (default: spare cores, at most one per {GB_PER_WORKER} GB of memory)")
             s.add_argument("--dl-workers", type=int, default=3)
             s.add_argument("--max-mbps", type=float, default=0,
                            help="cap total download speed in megabits/s (0: no cap)")

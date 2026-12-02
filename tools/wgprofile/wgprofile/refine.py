@@ -67,7 +67,7 @@ def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.nd
     ri = np.clip(np.round((y1 - dense[:, 1]) / r).astype(int), 0, h - 1)
     on = np.zeros((h, w), bool)
     on[ri, ci] = True
-    pos = np.zeros((h, w), np.int64)
+    pos = np.zeros((h, w), np.int32)            # 32-bit indices: half the memory, exact
     pos[ri, ci] = np.arange(len(dense))          # where along the line each line cell is
     dist, (nr, nc) = distance_transform_edt(~on, return_indices=True)
     dist *= r
@@ -86,13 +86,18 @@ def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.nd
     # line (nearest line position, ±section_m). Steep reaches: the river ahead
     # is lower than the channel here, so floor 1 alone would penalise it.
     along = pos[nr, nc]
+    del pos, nr, nc                             # full-grid arrays no longer needed
     sec = np.full(len(dense), np.inf)
     np.minimum.at(sec, along[ok], z[ok])
     sec = minimum_filter1d(sec, size=2 * int(round(rp.section_m / (r / 2))) + 1, mode="nearest")
     floor = np.maximum(floor, sec[along])     # low against either floor = low
+    del zi, along
     hgt = np.where(ok, z - floor, 0)
+    del floor
     stray = np.maximum(0, dist - rp.free_m) / rp.stray_scale_m
+    del dist
     cell = 1 + (hgt / rp.height_scale_m) ** 2 + stray ** 2
+    del hgt, stray
 
     def lowest_near(p):
         rr, cc = np.ogrid[:h, :w]
@@ -107,9 +112,9 @@ def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.nd
     # Graph over the band's cells only (numbered 0..n-1)
     okf = ok.ravel()
     cells = np.flatnonzero(okf)
-    node = np.full(h * w, -1, np.int64)
+    node = np.full(h * w, -1, np.int32)
     node[cells] = np.arange(len(cells))
-    idx = np.arange(h * w).reshape(h, w)
+    idx = np.arange(h * w, dtype=np.int64 if h * w >= 2 ** 31 else np.int32).reshape(h, w)
     c = cell.ravel()
     src, dst, wt = [], [], []
     for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
