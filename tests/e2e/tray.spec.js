@@ -224,3 +224,18 @@ test('Reset (and a double-click on the slider) puts the water level back to the 
   await page.locator('#wgp-level').dblclick();
   await expect(page.locator('#wgp-level')).toHaveValue(held);
 });
+
+test('picks show only in Review', async ({ page }) => {
+  await page.goto(url(R1, '&list=1'));
+  await expect(page.locator('#wgp-outlets tr[data-rank="1"]')).toBeVisible();
+  await page.locator('#wgp-outlets tr[data-rank="1"] button[data-act=pick]').click();
+  const flag = page.locator('#wgp-prof text').filter({ hasText: /^your pick/ });
+  const mark = page.locator('#wgp-rl .row[data-i] .pk').filter({ hasText: /[✓✎]/ });
+  await expect(flag).toHaveCount(1);
+  await expect(mark).toHaveCount(1);
+  await page.locator('#wgp-mode button[data-v=explore]').click();
+  await expect(flag).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
+  await page.locator('#wgp-mode button[data-v=review]').click();     // the pick is still there
+  await expect(flag).toHaveCount(1);
+});

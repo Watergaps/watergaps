@@ -406,7 +406,7 @@
     if (!markSrc || !D) return;
     markSrc.clear();
     var pt = function (lo, la) { return new ol.geom.Point(ol.proj.fromLonLat([lo, la])); };
-    var pks = myPicks(), onCand = pks.map(function () { return false; });
+    var pks = shownPicks(), onCand = pks.map(function () { return false; });
     (tops || []).slice().reverse().forEach(function (o) {   // #1 drawn last, on top
       var st = D.spill.i[o.k], f = ourFeature('cand', pt(D.lon[st], D.lat[st]));
       f.wgpRank = o.rank; f.wgpPredicted = o.predicted;
@@ -944,11 +944,11 @@
     }
     // the expert's pick, if any
     // the expert's picks; flags close together get stepped taller so labels don't overlap
-    var flags = myPicks().map(function (pk, n) {
+    var flags = shownPicks().map(function (pk, n) {
       return { n: n, s: pk.source === 'published pour point' ? D.pp.s_km : pk.s_km };
     }).filter(function (f) { return f.s >= view[0] && f.s <= view[1]; })
       .sort(function (a, b) { return a.s - b.s; });
-    var nPk = myPicks().length, lastX = -1e9, lift = 0;
+    var nPk = shownPicks().length, lastX = -1e9, lift = 0;
     flags.forEach(function (f) {
       var kx = X(f.s), ky = Y(bedAt(f.s));
       lift = kx - lastX < 60 ? lift + 16 : 0; lastX = kx;
@@ -1049,6 +1049,8 @@
   // This TD's picks, each placed on the current river line by its lon/lat: km
   // positions shift when the line is recomputed, the location does not.
   // Same order as saved (so an index here is an index into the saved list).
+  // Picks are part of reviewing: only the Review mode shows them (map, profile, list).
+  function shownPicks() { return isExplore() ? [] : myPicks(); }
   function myPicks() {
     return (getPicks()[D.id] || []).map(function (pk) {
       var out = {}; for (var key in pk) out[key] = pk[key];
@@ -1758,7 +1760,10 @@
     try { localStorage.setItem('wgp-mode', ex ? 'explore' : 'review'); } catch (e) {}
     if (typeof fitSide === 'function') setTimeout(fitSide, 0);
   }
-  seg('wgp-mode', function (v) { setMode(v); setView(exploreView); });
+  seg('wgp-mode', function (v) {
+    setMode(v); setView(exploreView);
+    if (typeof rl !== 'undefined' && rl.classList.contains('open')) renderList();   // the list's review marks
+  });
   document.getElementById('wgp-view').addEventListener('change', function (e) { setView(e.target.value); e.target.blur(); });
   document.getElementById('wgp-tour-prev').addEventListener('click', function () { if (shown()) showCand(cand.i - 1); });
   document.getElementById('wgp-tour-next').addEventListener('click', function () { if (shown()) showCand(cand.i < 0 ? 0 : cand.i + 1); });
@@ -2323,7 +2328,7 @@
     return parts.join(', ');
   }
   function rowHtml(r, i) {
-    var picks = RL.picks, n = (picks[r.id] || []).length, rv = reviewOf(picks[r.id]), lc = LAKE_SORT[RL.st.sort] && r._lk ? lakeCells(r._lk, RL.st.sort) : null;
+    var picks = isExplore() ? {} : RL.picks, n = (picks[r.id] || []).length, rv = reviewOf(picks[r.id]), lc = LAKE_SORT[RL.st.sort] && r._lk ? lakeCells(r._lk, RL.st.sort) : null;
     return '<div class="row' + (r.id === currentId ? ' cur' : '') + '" data-i="' + i + '" title="TD ' + esc(r.id) + '">' +
       '<span class="nm">' + esc(r.title) + '</span>' + (lc ? lc[0] : '<span class="km">' + (r.km ? Math.round(r.km) + ' km' : '') + '</span>') +
       '<span class="pk" title="' + REVIEW_LABEL[rv] + (n ? ' (' + n + ' pick' + (n > 1 ? 's' : '') + ')' : '') + '"' + (rv === 'corrected' ? ' style="color:#1a56b0"' : '') + '>' +
