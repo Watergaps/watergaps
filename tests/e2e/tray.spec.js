@@ -152,3 +152,16 @@ test('importing a pick made elsewhere at the same spot does not duplicate it', a
   await expect(page.locator('body')).toContainText(/already/i);
   expect((await picksOf(page)).length).toBe(1);
 });
+
+test('the water level goes only a little past the spill level, and past it is overflow', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(lakeInfo(page)).toContainText('held behind the plug');
+  const spill = +(await lakeInfo(page).innerText()).match(/Spill \+([\d.]+) m/)[1];
+  const max = +(await page.locator('#wgp-level').getAttribute('max'));
+  expect(max).toBeGreaterThan(spill);
+  expect(max).toBeLessThanOrEqual(spill + Math.max(5, 0.15 * spill) + 1);     // not +600 m
+  await page.locator('#wgp-level').evaluate((el) => { el.value = el.max; el.dispatchEvent(new Event('input')); });
+  await expect(lakeInfo(page)).toContainText('overflows around the plug');
+  await expect(lakeInfo(page)).toContainText('Lake –');
+  await expect(page.locator('#wgp-level-over')).toBeVisible();
+});

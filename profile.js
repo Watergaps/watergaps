@@ -142,6 +142,7 @@
   #wgp .wgp-chip.warn { background:#fdecea; color:#a1260d; font-weight:600; }
   #wgp .wgp-chip.note { background:none; color:#666; padding-left:2px; }
   #wgp .wgp-lv { position:relative; display:inline-block; vertical-align:middle; }
+  #wgp #wgp-level-over { position:absolute; top:50%; height:4px; margin-top:-2px; border-radius:2px; background:#d62728; display:none; pointer-events:none; }
   #wgp #wgp-level-tick { position:absolute; top:-4px; width:2px; height:20px; background:#1e6b40; display:none; pointer-events:none; }
   #wgp #wgp-level-tick::after { content:''; position:absolute; top:-4px; left:-3px; border:4px solid transparent; border-top-color:#1e6b40; }
   #wgp .hide { display:none !important; }
@@ -283,7 +284,7 @@
           <!-- Controls first and the caption after them at a fixed height, so a longer
                caption never moves the slider out from under the mouse. -->
           <label title="Water level above the river at the plug. Starts just below the spill level (the green mark), where the lake would overflow around the plug">Water level
-            <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="0.1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
+            <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="0.1" value="0" style="width:160px"><i id="wgp-level-over"></i><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
           <button id="wgp-lake-spill" title="Set the water level to the fullest lake that still stays behind the plug (just below the spill level)">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
           <label title="How see-through the lake is on the map">Opacity <input type="range" id="wgp-lake-op" min="0.15" max="1" step="0.05" value="1" style="width:60px"></label>
@@ -1476,18 +1477,25 @@
     lake.autoLevel = levelAbove == null && spillAbove != null;
     lake.held = null;                   // found with the terrain (renderLake)
     var sl = document.getElementById('wgp-level');
-    sl.max = Math.max(600, (spillAbove || 0) + 200); sl.value = lake.level;
+    // Up to a little past the spill level (enough to see where the water gets out), not
+    // hundreds of metres past it: everything above the spill level is overflow, not lake.
+    // With no spill level within the search window, the water never gets out: a fixed range.
+    sl.max = spillAbove != null ? overMax(spillAbove) : 600;
+    lake.level = Math.min(lake.level, +sl.max); sl.value = lake.level;
     levelTick();
     drawProfile();
     var i = xsRest(); mapHover(i, drawXs(i));
     renderLake();
   }
-  // The spill level marked on the water-level slider (thumb ~14 px wide).
+  function overMax(spill) { return Math.ceil((spill + Math.max(5, 0.15 * spill)) * 10) / 10; }
+  // The spill level marked on the water-level slider (thumb ~14 px wide), and the stretch
+  // past it (overflow) in red.
   function levelTick() {
-    var sl = document.getElementById('wgp-level'), t = document.getElementById('wgp-level-tick');
-    if (lake.spillAbove == null) { t.style.display = 'none'; return; }
-    var f = Math.min(1, lake.spillAbove / +sl.max), w = sl.offsetWidth || 160;
-    t.style.left = (7 + f * (w - 14) - 1) + 'px'; t.style.display = 'block';
+    var sl = document.getElementById('wgp-level'), t = document.getElementById('wgp-level-tick'), o = document.getElementById('wgp-level-over');
+    if (lake.spillAbove == null) { t.style.display = 'none'; o.style.display = 'none'; return; }
+    var f = Math.min(1, lake.spillAbove / +sl.max), w = sl.offsetWidth || 160, x = 7 + f * (w - 14);
+    t.style.left = (x - 1) + 'px'; t.style.display = 'block';
+    o.style.left = x + 'px'; o.style.width = Math.max(0, w - 7 - x) + 'px'; o.style.display = 'block';
   }
   // Where the cross-section rests when the mouse isn't over the charts: the plug, else the pour point.
   function xsRest() { return D && D.spill && lake.k != null ? D.spill.i[lake.k] : D.pp.i; }
@@ -1509,6 +1517,10 @@
         }
         var level = bed + lake.level;
         var res = floodLake(G, lake.k, level), m = res.mask, g = G.g;
+        // Above the spill level (or wherever the water gets round the plug on this grid) it
+        // is overflow, not a lake: drawn red, and no lake numbers.
+        var over = res.reached || (lake.spillAbove != null && lake.level > lake.spillAbove + 1e-6);
+        var col = over ? [214, 39, 40] : [37, 125, 224];
         // Paint only the lake's box (not the whole grid: up to 4,000 cells a side), on one
         // canvas reused from render to render.
         if (res.cells) {
@@ -1518,7 +1530,7 @@
           var cx = c.getContext('2d'), img = cx.createImageData(bw, bh), a = img.data;
           for (var rr = 0; rr < bh; rr++) {
             var q0 = (bx[0] + rr) * G.w + bx[2], o = rr * bw * 4;
-            for (var cc = 0; cc < bw; cc++, o += 4) if (m[q0 + cc]) { a[o] = 37; a[o + 1] = 125; a[o + 2] = 224; a[o + 3] = 150; }
+            for (var cc = 0; cc < bw; cc++, o += 4) if (m[q0 + cc]) { a[o] = col[0]; a[o + 1] = col[1]; a[o + 2] = col[2]; a[o + 3] = 150; }
           }
           cx.putImageData(img, 0, 0);
           var ext = [g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m, g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m];
@@ -1543,7 +1555,8 @@
         // window searched, so it most likely gets away (e.g. down into a lowland next
         // door). Draw where it goes, but don't present it as a lake.
         var open = big && big.status !== 'bounded';
-        var status = res.reached ? chip('warn', '', '⚠ escapes around the plug')
+        var status = over ? '<span class="wgp-chip warn" data-tip="Above the spill level the water gets around the plug and flows on downstream: the red area shows where it spreads, not a lake. Lower the water level to the spill mark (or press Spill level) for the lake the plug holds.">⚠ overflows around the plug' +
+            (lake.spillAbove != null ? ' above +' + fmt(lake.spillAbove) : '') + '</span>'
           : open ? '<span class="wgp-chip warn" data-tip="Even the largest search area (±' + Math.round(big.win_m / 1000) + ' km) has no closed basin: the water reaches its edge, so it most likely gets away (for example down into a lowland next door). The blue area only shows where it spreads.">⚠ no closed basin within ±' + Math.round(big.win_m / 1000) + ' km: probably no lake</span>'
           : res.edge ? chip('warn', '', '⚠ reaches the edge of the terrain grid (may be bigger)')
           : chip('ok', '', '✓ held behind the plug');
@@ -1552,14 +1565,14 @@
             (cand.list[cand.i] && cand.list[cand.i].kind === 'published' && Math.abs(D.s_km[kStation] - D.pp.s_km) > 0.05
               ? ' <span class="k" style="font-weight:400" title="The flood test runs once per km: the published pour point (km ' + D.pp.s_km.toFixed(1) + ') is plugged at the nearest test point">≈ published ' + D.pp.s_km.toFixed(1) + '</span>' : '')) +
           chip('', 'Spill', lake.spillAbove == null ? 'not within the window' : '+' + fmt(lake.spillAbove)) +
-          chip('', 'Lake', open ? '–' : area.toFixed(area < 10 ? 1 : 0) + ' km²') +
-          chip('', 'Depth', res.cells && !open ? fmt(depth) : '–') +
-          chip('', 'Volume', res.cells && !open ? fmtVol(res.vol) : '–') + status +
+          chip('', 'Lake', open || over ? '–' : area.toFixed(area < 10 ? 1 : 0) + ' km²') +
+          chip('', 'Depth', res.cells && !open && !over ? fmt(depth) : '–') +
+          chip('', 'Volume', res.cells && !open && !over ? fmtVol(res.vol) : '–') + status +
           (big ? '<span class="wgp-chip note">large-lake grid: ' + Math.round(g.res_m) + ' m cells, ±' + Math.round(big.win_m / 1000) + ' km, Copernicus</span>' : '');
         info.title = 'Plug at km ' + D.s_km[kStation].toFixed(1) + ' (' + (+spillKey() / 1000) + ' km disc) · spill level ' +
           (lake.spillAbove == null ? 'not reached within the search window' : '+' + fmt(lake.spillAbove)) + ' · water level +' + fmt(lake.level) +
-          ' (' + fmt(level) + ' above sea level) · lake ' + area.toFixed(1) + ' km², up to ' + fmt(depth) + ' deep, ' + fmtVol(res.vol) + ' · ' +
-          (res.reached ? 'the water gets around the plug' : res.edge ? 'the lake reaches the edge of the terrain grid' : 'the water stays behind the plug');
+          ' (' + fmt(level) + ' above sea level) · ' + (over ? '' : 'lake ' + area.toFixed(1) + ' km², up to ' + fmt(depth) + ' deep, ' + fmtVol(res.vol) + ' · ') +
+          (over ? 'above the spill level the water gets around the plug (overflow, not a lake)' : res.edge ? 'the lake reaches the edge of the terrain grid' : 'the water stays behind the plug');
       }).catch(function (e) { info.textContent = 'Could not load terrain (' + e.message + ').'; });
     });
   }
