@@ -206,14 +206,19 @@ def stores(data: Path, log=print) -> dict:
 class Mosaic:
     """In-memory lon/lat DEM covering one bbox, read from local tiles."""
 
-    def __init__(self, store: TileStore, lon0, lat0, lon1, lat1, res_deg: float | None = None):
+    def __init__(self, store: TileStore, lon0, lat0, lon1, lat1, res_deg: float | None = None,
+                 fill: TileStore | None = None, missing_ok: bool = False):
         """``res_deg``: read at about this cell size (degrees) by averaging, to keep
-        memory small over large areas; None reads at the tiles' own resolution."""
+        memory small over large areas; None reads at the tiles' own resolution.
+        ``fill``: a second store for cells this one has no data for (3DEP stops at the
+        US border and shore: Copernicus covers both sides); its tiles are used if
+        downloaded. ``missing_ok``: skip undownloaded tiles instead of raising."""
         self.parts = []
+        self.fill = Mosaic(fill, lon0, lat0, lon1, lat1, res_deg, missing_ok=True) if fill is not None else None
         for name in store.tiles_for_bounds(lon0, lat0, lon1, lat1):
             p = store.path(name)
             if not p.exists():
-                if name in store.existing():
+                if name in store.existing() and not missing_ok:
                     raise FileNotFoundError(f"DEM tile not downloaded: {name}")
                 continue  # ocean
             with rasterio.open(p) as ds:
@@ -252,4 +257,10 @@ class Mosaic:
                 continue
             out[inside] = map_coordinates(arr, [row[inside], col[inside]], order=1, mode="nearest")
             todo &= ~inside
+        if self.fill is not None:
+            gap = ~np.isfinite(out)
+            if gap.any():
+                f = self.fill.sample(lon[gap], lat[gap])
+                f[f == 0] = np.nan         # Copernicus has the sea at 0 m: leave it as sea
+                out[gap] = f
         return out

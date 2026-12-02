@@ -96,3 +96,35 @@ def test_closed_hollow_is_not_an_escape():
     Z, row, col = basin()
     Z[30:33, 30:33] = -80
     assert abs(run(Z, row, col)["level"] - 100) <= 1.0
+
+
+def test_a_plug_the_water_gets_straight_around_is_marked():
+    # A plug on a sill in a side channel (Amguema km 34): the river goes round the
+    # sill, so at the level of the channel just downstream the water is already round.
+    # _measure says so ("around"), and the pass then drops the candidate.
+    from wgprofile.biglake import _measure
+    Z = np.full((200, 200), 100.0, np.float32)
+    Z[20:81, :] = 10                           # a floor 6 km wide
+    Z[49:52, 96:115] = 30                      # a narrow sill under the plug and just downstream
+    row, col = np.full(200, 50), np.arange(200)
+    prof = {"spill": {"i": [100], "depth": {"500": [5]}, "no_escape": 9999}, "bed": [10.0] * 200}
+    geo = {"res_m": RES}
+    o = _measure(prof, Z, _sea(Z, RES, BigParams()), row, col, geo, 0, 500, BigParams())
+    assert o == {"around": True}
+
+
+def test_the_pass_drops_a_candidate_the_water_gets_around(monkeypatch):
+    # big_lakes end to end with the grid work stubbed: an outlet marked "around" by
+    # _grow is no longer a candidate, and nothing expects it to have a measured lake.
+    from wgprofile import biglake
+    s = {"i": [10, 20], "radii_m": [1000], "auto_plug_m": 1000, "no_escape": 9999, "win_m": 60000,
+         "depth": {"1000": [25, 30]}, "lake_km2": {"1000": [3000.0, 50.0]}, "edge": {"1000": [1, 0]},
+         "grid": {"epsg": 32601}}
+    prof = {"spill": s, "bed": [65.0] * 30}
+    calls = []
+    monkeypatch.setattr(biglake, "needs_big", lambda p, bp=None: [0] if not calls else [])
+    monkeypatch.setattr(biglake, "LowRes", lambda *a, **k: None)
+    monkeypatch.setattr(biglake, "_grow", lambda *a: calls.append(1) or {0: {"around": True, "win_m": 90e3, "res_m": 90.0}})
+    assert biglake.big_lakes(prof, "x", None, None) is None
+    assert s["depth"]["1000"][0] == 0 and s["lake_km2"]["1000"][0] == 0 and s["edge"]["1000"][0] == 0
+    assert s["big"]["around"] == [0] and s["big"]["outlets"] == []

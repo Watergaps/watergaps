@@ -38,7 +38,12 @@ The pipeline works end to end on a MacBook for the 13 TDs around San Francisco. 
    - each step costs its length, multiplied up by the ground's height above the local valley floor (lowest ground within 450 m) and by distance from the original line beyond 300 m;
    - the cheapest route from the top of the line to the bottom (Dijkstra) is the river. A shortest path cannot loop, a short bump such as trees or a bridge costs little, and a detour over a ridge or into the next valley costs a lot.
    - It replaced a row-by-row snap across the original line, which looped where the line turned sharply and could jump into a lower valley next door.
-5. **Re-place the points.** The pour point and checkpoints are projected onto the traced line.
+   - **Sill check and retrace.** A river never flows uphill. If the ground along the traced line rises more than 10 m above the lowest ground upstream of it, the trace may have left the river. Example: Amguema (TD 80061063 - 1 - 16), where the river loops 3 km north round a plateau, beyond the 1.5 km band. The trace instead cut across through a side channel over a 25 m sill. The #1 prediction sat on that sill, and its lake showed as open because the water went round it.
+     - Such a river is traced again: 4 km either side, free to stray 1.5 km from the line, and with climbing costed (each metre the route climbs counts as 300 m more length).
+     - The retrace is kept only if it halves the sill or brings it under 10 m. Trees and gorges narrower than the DEM's cells also read as sills, and on an alluvial fan neither route means much.
+     - Of 6,287 profiles, about 2,100 had a sill over 10 m and 313 were retraced; Amguema's sill went from 25 to 8 m. `trace` in each profile records the sill and whether it was retraced.
+5. **Fill 3DEP's gaps.** 3DEP stops at the US border. A 3DEP river with land that has no 3DEP data is recomputed with Copernicus filling those cells; the sea, which Copernicus records as 0 m, stays sea. Of North America's 622 3DEP rivers, 55 needed it: 44 had gaps, and 11 were otherwise failing with "no DEM data". `dem_gaps` and `dem_fill` in each profile record it.
+6. **Re-place the points.** The pour point and checkpoints are projected onto the traced line.
 
 ### Profile (per TD)
 - **Stations** every 200 m along the traced line.

@@ -220,7 +220,7 @@ def _outlet(Z, sea, row, col, k_station, r_m, res, bed, hi0, bp: BigParams, beds
 
     # Open low ground: well below the river just downstream, and leading on (not
     # through the plug) to the window's edge or the sea.
-    z_down = float(beds[kd]) if beds is not None else float(Z[box(sd)].min())
+    z_down = float(beds[kd]) if beds is not None and beds[kd] is not None else float(Z[box(sd)].min())
     low_lab, _ = ndimage.label((Z < z_down - bp.low_escape_m) & ~plug)
     open_ids = np.unique(np.concatenate([low_lab[0], low_lab[-1], low_lab[:, 0], low_lab[:, -1], low_lab[sea]]))
     low = np.isin(low_lab, open_ids[open_ids > 0])
@@ -269,6 +269,15 @@ def _grow(prof, low, todo, r, bp):
         sea = _sea(Z, geo["res_m"], bp)
         for k in list(todo):
             o = _measure(prof, Z, sea, row, col, geo, k, r, bp)
+            if o is not None and o.get("around"):
+                # The water gets straight around the plug. On a grid fine enough for
+                # the plug (radius at least 4 cells) that is the terrain, not the
+                # cells: the plug holds nothing (e.g. it sits on a sill in a side
+                # channel, the river going round it), so it is no candidate.
+                if r / geo["res_m"] >= 4 and k not in res_by_k:
+                    res_by_k[k] = {"around": True, "win_m": half, "res_m": geo["res_m"]}
+                todo.remove(k)
+                continue
             if o is None:
                 # Not testable, or the water gets straight around the plug: on a coarse
                 # grid that means the plug is too small for the cells. A bigger window
@@ -284,12 +293,17 @@ def _grow(prof, low, todo, r, bp):
 
 
 def _measure(prof, Z, sea, row, col, geo, k, r, bp):
+    from .profile import bed_at
     s = prof["spill"]
     i = s["i"][k]
-    bed = prof["bed"][i]
+    bed = bed_at(prof, i)
     d = s["depth"][str(r)][k]
+    if bed is None or d is None:
+        return None
     o = _outlet(Z, sea, row, col, i, r, geo["res_m"], bed, None if d == s["no_escape"] else bed + d, bp,
                 beds=prof["bed"])
+    if o is not None and o.get("lake") is None and "area" not in o:
+        return {"around": True}            # escapes at the river's own level
     if o is None or o.get("area") is None:
         return None
     return {**o, "res_m": geo["res_m"]}
@@ -336,10 +350,15 @@ def big_lakes(prof: dict, slug: str, data: Path, store, log=print, bp: BigParams
         got = _grow(prof, low, todo, r, bp)
         for k in todo:
             found[k] = got.get(k)
-            if got.get(k):
+            if got.get(k) and not got[k].get("around"):
                 _apply(s, r, k, got[k])
-    results = {k: o for k, o in found.items() if o}
+    around = sorted(k for k, o in found.items() if o and o.get("around"))
+    for k in around:                       # holds nothing: not a candidate
+        s["depth"][str(r)][k], s["lake_km2"][str(r)][k], s["edge"][str(r)][k] = 0, 0, 0
+    results = {k: o for k, o in found.items() if o and not o.get("around")}
     if not results:
+        if around:
+            s["big"] = {"outlets": [], "around": around, "fine": fine}
         return None
     # One grid for all: the largest window any outlet needed.
     half = max(o["win_m"] for o in results.values())
@@ -348,7 +367,7 @@ def big_lakes(prof: dict, slug: str, data: Path, store, log=print, bp: BigParams
     outlets = []
     for k, o in sorted(results.items()):
         o2 = _measure(prof, Z, sea, row, col, geo, k, r, bp)
-        if o2 is not None and (o2["edge"] <= o["edge"]):
+        if o2 is not None and not o2.get("around") and (o2["edge"] <= o["edge"]):
             o = {**o2, "win_m": half}
         depth = _apply(s, r, k, o)
         outlets.append({"k": k, "r": r, "depth": depth, "lake_km2": round(o["area"], 1),
@@ -359,6 +378,7 @@ def big_lakes(prof: dict, slug: str, data: Path, store, log=print, bp: BigParams
                  "file": f"terrain/{slug}_big.png",
                  "dem": "Copernicus GLO-30 (surface model), resampled"},
         "outlets": outlets,
+        "around": around,    # outlets where the water gets straight around the plug
         "win_m": half,
         "fine": fine,        # the finer pass's values at this plug size, before this pass
     }

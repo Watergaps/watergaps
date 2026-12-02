@@ -82,7 +82,9 @@ def render(prof: dict, river: dict, out: Path, dst: Path, low):
     s = prof["spill"]
     r = int(s.get("auto_plug_m", s["radii_m"][0]))
     R = str(r)
-    skm, bed = np.asarray(prof["s_km"], float), np.asarray(prof["bed"], float)
+    from .profile import bed_at
+    skm = np.asarray(prof["s_km"], float)
+    bed = np.array([bed_at(prof, j) for j in range(len(prof["bed"]))], float)   # gaps interpolated
     si = np.asarray(s["i"])
     st = _stretches(s, r)
     k = st[0][2] if st else int(np.nanargmax([d if d not in (None, s["no_escape"]) else -1 for d in s["depth"][R]]))

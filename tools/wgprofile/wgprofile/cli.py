@@ -150,10 +150,12 @@ def _get_status(out: Path, slug: str) -> dict | None:
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False) -> dict:
+def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False, fill: bool = False) -> dict:
     """Worker process: compute one profile. Never raises. The result's "wide" is
     "pending" when the flood test needs the wider window (second pass), "done"
-    after that pass, else absent."""
+    after that pass, else absent. "fill": "pending" when a 3DEP river has land with no
+    3DEP data (beyond the US border), to recompute with Copernicus filling the gaps
+    (``fill``; its tiles fetched by the caller); "done" once that is done."""
     from .dem import stores
     from .profile import compute, inputs_hash
     rec = {"slug": Path(line_path).stem, "id": Path(line_path).stem}   # until the line file is read
@@ -161,7 +163,9 @@ def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False)
     try:
         rec = json.loads(Path(line_path).read_text())
         rec["dem"] = dem  # this run's choice; line files are shared between runs
-        prof = compute(rec, stores(Path(data), log=lambda *a: None)[rec["dem"]], wide=wide)
+        st = stores(Path(data), log=lambda *a: None)
+        fill = fill and rec["dem"] == "3dep"
+        prof = compute(rec, st[rec["dem"]], wide=wide, fill=st["cop30"] if fill else None)
         prof["inputs_hash"] = inputs_hash(rec)
         png = prof.pop("_terrain_png", None)
         if png is not None:
@@ -174,13 +178,20 @@ def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False)
             res["wide"] = "done"
         elif prof["spill"].get("needs_wide"):
             res["wide"] = "pending"
+        if fill:
+            res["fill"] = "done"
+        elif rec["dem"] == "3dep" and (prof["dem_gaps"]["grid"] > 0 or prof["dem_gaps"]["bed"] > 0):
+            res["fill"] = "pending"
         return res
     except Exception as e:
         from .profile import NoDemData
         res = {"id": rec["id"], "slug": rec["slug"], "status": "error",
                "reason": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
-        if isinstance(e, NoDemData):         # can't succeed until the inputs change
-            res.update(permanent=True, hash=inputs_hash(rec))
+        if isinstance(e, NoDemData):
+            if rec.get("dem") == "3dep" and not fill:
+                res.update(fill="pending", hash=inputs_hash(rec))   # try again with Copernicus
+            else:                            # can't succeed until the inputs change
+                res.update(permanent=True, hash=inputs_hash(rec))
         return res
 
 
@@ -193,16 +204,21 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
     Pass 3 (biglake.py): after the wider window, top outlets whose lakes still reach
     its edge get a growing, coarser window until the lake is bounded (state "big")."""
     from .profile import inputs_hash
-    todo, wide_todo, known = [], [], 0
+    todo, wide_todo, fill_todo, known = [], [], [], 0
+    filled = set()                            # 3DEP rivers computed with Copernicus filling gaps
     for r in recs:
         if r["status"] != "ok":
             continue
         st = _get_status(out, r["slug"])
         h = inputs_hash(r)
+        if st and st.get("fill") == "done" and not force:
+            filled.add(r["slug"])
         fresh = (st and st.get("status") == "ok" and st.get("hash") == h
                  and (out / "profiles" / f"{r['slug']}.json").exists())
         if not force and st and st.get("status") == "error" and st.get("permanent") and st.get("hash") == h:
             known += 1                        # a permanent error, inputs unchanged: don't retry
+        elif st and st.get("fill") == "pending" and st.get("hash") == h and not force:
+            fill_todo.append(r)
         elif force or not fresh:
             todo.append(r)
         elif st.get("wide") == "pending":
@@ -210,13 +226,26 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
     if known:
         log(f"compute: {known} TDs skipped: permanent errors with unchanged inputs (see `status`)")
     log(f"compute: {len(todo)} profiles to (re)compute, {workers} workers")
-    ok, err, pending = _run_pass(data, out, todo, workers, wide=False)
+    ok, err, pending, need_fill = _run_pass(data, out, todo, workers, wide=False, filled=filled)
     wide_todo += [r for r in todo if r["slug"] in pending]
+    fill_todo += [r for r in todo if r["slug"] in need_fill]
+    if fill_todo:
+        log(f"compute: {len(fill_todo)} 3DEP profiles have land with no 3DEP data (beyond the US border); "
+            f"recomputing them with Copernicus filling the gaps")
+        ready = _fetch_tiles(data, fill_todo, "cop30", wide=False, why="to fill 3DEP gaps")
+        filled |= {r["slug"] for r in ready}
+        ok1, err1, pending1, _ = _run_pass(data, out, ready, workers, wide=False, filled=filled)
+        ok += ok1
+        err += err1 + (len(fill_todo) - len(ready))
+        wide_todo = [r for r in wide_todo if r["slug"] not in pending1] + [r for r in ready if r["slug"] in pending1]
     if wide_todo:
         log(f"compute: {len(wide_todo)} profiles have lakes reaching the edge of the search window; "
             f"recomputing them with the wider window")
         ready = _fetch_wide_tiles(data, wide_todo)
-        ok2, err2, _ = _run_pass(data, out, ready, workers, wide=True)
+        fr = [r for r in ready if r["slug"] in filled]
+        ok_fill = {r["slug"] for r in _fetch_tiles(data, fr, "cop30", wide=True, why="to fill 3DEP gaps")}
+        ready = [r for r in ready if r["slug"] not in filled or r["slug"] in ok_fill]
+        ok2, err2, _, _ = _run_pass(data, out, ready, workers, wide=True, filled=filled)
         err += err2 + (len(wide_todo) - len(ready))
     err += _big_pass(data, out, recs, workers)
     return ok, err
@@ -265,6 +294,9 @@ def _big_one(slug: str, data: str, out: str) -> dict:
         prof = json.loads(p.read_text())
         png = big_lakes(prof, slug, Path(data), stores(Path(data), log=lambda *a: None)["cop30"], log=log)
         if png is None:
+            if (prof["spill"].get("big") or {}).get("around"):   # plugs that hold nothing
+                write_atomic(p, json.dumps(prof, separators=(",", ":")))
+                return {"slug": slug, "status": "ok", "big": "done", "outlets": [], "summary": summary(prof)}
             return {"slug": slug, "status": "ok", "big": "none"}
         write_atomic(Path(out) / "terrain" / f"{slug}_big.png", png)
         write_atomic(p, json.dumps(prof, separators=(",", ":")))
@@ -316,6 +348,25 @@ def _big_pass(data: Path, out: Path, recs, workers: int) -> int:
     return err
 
 
+def _fetch_tiles(data: Path, recs, key: str, wide: bool, why: str) -> list:
+    """Download store ``key``'s tiles each river's flood test needs; return the rivers that
+    have them all."""
+    from .dem import stores
+    from .profile import tile_bounds
+    store = stores(data, log=log)[key]
+    ready = []
+    for r in recs:
+        names = [n for n in store.tiles_for_bounds(*tile_bounds(r, wide=wide)) if n in store.existing()]
+        missing = [n for n in names if not store.have(n)]
+        if missing:
+            log(f"  {r['id']}: {len(missing)} {key} tiles {why}")
+            if store.fetch_many(missing):
+                log(f"  {r['id']}: tiles failed; keeping the last profile, will retry next run")
+                continue
+        ready.append(r)
+    return ready
+
+
 def _fetch_wide_tiles(data: Path, recs) -> list:
     """Download the DEM tiles the wider window needs; return the TDs that have them all."""
     from .dem import stores
@@ -337,15 +388,21 @@ def _fetch_wide_tiles(data: Path, recs) -> list:
     return ready
 
 
-def _run_pass(data: Path, out: Path, todo, workers: int, wide: bool):
-    """Compute ``todo`` in worker processes. Returns (ok, errors, slugs pending the wide pass)."""
+def _run_pass(data: Path, out: Path, todo, workers: int, wide: bool, filled=frozenset()):
+    """Compute ``todo`` in worker processes (those in ``filled`` with Copernicus filling
+    3DEP's gaps). Returns (ok, errors, slugs pending the wide pass, slugs pending the fill)."""
     ok = err = 0
-    pending = set()
+    pending, need_fill = set(), set()
     tag = "wide " if wide else ""
-    jobs = [((str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"], wide),
-             {"slug": r["slug"], "id": r["id"]}) for r in todo]
+    jobs = [((str(data / "lines" / f"{r['slug']}.json"), str(data), str(out), r["dem"], wide,
+              r["slug"] in filled), {"slug": r["slug"], "id": r["id"]}) for r in todo]
     for k, res in enumerate(_pool_results(_calc_one, jobs, workers), 1):
         prev = _get_status(out, res["slug"]) or {}
+        if res["status"] != "ok" and res.get("fill") == "pending":
+            need_fill.add(res["slug"])       # no 3DEP data here: the fill pass tries Copernicus
+            _set_status(out, res["slug"], {**prev, "fill": "pending"} if prev.get("status") == "ok" else res)
+            log(f"  [{k}/{len(todo)}] {tag}{res['id']}: no 3DEP data, will fill from Copernicus")
+            continue
         if res["status"] != "ok":
             with open(data / "failures.jsonl", "a") as fh:
                 fh.write(json.dumps({**res, "wide": wide, "t": time.time()}) + "\n")
@@ -369,9 +426,11 @@ def _run_pass(data: Path, out: Path, todo, workers: int, wide: bool):
         ok += 1
         if res.get("wide") == "pending":
             pending.add(res["slug"])
-        log(f"  [{k}/{len(todo)}] ok    {tag}{res['id']} [{res['dem']}] ({res['secs']}s)"
+        if res.get("fill") == "pending":
+            need_fill.add(res["slug"])
+        log(f"  [{k}/{len(todo)}] ok    {tag}{res['id']} [{res['dem']}{'+cop30' if res.get('fill') == 'done' else ''}] ({res['secs']}s)"
             + (" - lakes reach the window edge" if res.get("wide") == "pending" else ""))
-    return ok, err, pending
+    return ok, err, pending, need_fill
 
 
 def stage_names(data: Path, out: Path, recs):

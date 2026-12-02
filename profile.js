@@ -1498,7 +1498,7 @@
       var gk = gridFor(lake.k);
       loadGrid(gk).then(function (G) {
         if (!D || G.id !== D.id || lake.k == null || G.g !== gridFor(lake.k)) return;
-        var kStation = D.spill.i[lake.k], bed = D.bed[kStation];
+        var kStation = D.spill.i[lake.k], bed = C.bedAt(D, kStation);
         if (lake.autoLevel) {           // the fullest lake that holds on this grid (as the pipeline measures it)
           lake.autoLevel = false;
           lake.level = lake.held = C.heldLevel(G, kStation, D.s_km.length, +spillKey(), bed, lake.spillAbove).above;

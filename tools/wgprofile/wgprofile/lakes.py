@@ -47,6 +47,7 @@ from scipy import ndimage
 
 from .biglake import _stretches
 from .dem import touches_withheld
+from .profile import bed_at
 from .net import write_atomic
 from .spill import SpillParams, seed_stations
 
@@ -196,8 +197,9 @@ def summarize(prof: dict, out: Path) -> dict | None:
         gg = (s.get("big") or {}).get("grid") if bo else g
         if bo and bo.get("res_m", 0) >= 90:
             flags += "c"
-        if not unbounded and (not bo or bo.get("status") == "bounded") and gg and (out / gg["file"]).exists():
-            hold = _held(*grid(gg), i, r, gg["res_m"], prof["bed"][i] + d)
+        b = bed_at(prof, i)
+        if not unbounded and b is not None and (not bo or bo.get("status") == "bounded") and gg and (out / gg["file"]).exists():
+            hold = _held(*grid(gg), i, r, gg["res_m"], b + d)
             if hold is not None:
                 level, lk, leaked = hold
                 a = round(float(lk.sum()) * gg["res_m"] ** 2 / 1e6, 2)

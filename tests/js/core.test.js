@@ -206,3 +206,11 @@ test('heldLevel: the fullest lake that stays behind the plug, just below the spi
   assert.ok(h.above < 20 && h.above > 19, h.above);            // just below the notch (30 m = +20)
   assert.equal(C.floodLake(grid(30), 45, 60, 500, 10 + h.above).reached, false);
 });
+
+test('bedAt fills a gap in the bed from its neighbours', () => {
+  const d = { bed: [100, null, null, 94, null] };
+  assert.equal(C.bedAt(d, 0), 100);
+  assert.equal(C.bedAt(d, 1), 98);
+  assert.equal(C.bedAt(d, 4), 94);
+  assert.equal(C.bedAt({ bed: [null, null] }, 0), null);
+});

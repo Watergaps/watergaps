@@ -77,7 +77,7 @@ def _pass(tmp_path, monkeypatch, prev, result):
     if prev:
         write_atomic(out / ".state" / "td_1.json", json.dumps(prev))
     monkeypatch.setattr(cli, "_pool_results", lambda fn, jobs, workers: iter([result]))
-    ok, err, pending = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=False)
+    ok, err, pending, _ = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=False)
     return (ok, err, pending), cli._get_status(out, "td_1"), data
 
 
@@ -104,7 +104,7 @@ def test_a_failed_wider_window_keeps_the_normal_profile(tmp_path, monkeypatch):
     write_atomic(out / ".state" / "td_1.json", json.dumps(prev))
     monkeypatch.setattr(cli, "_pool_results", lambda fn, jobs, workers: iter(
         [{"id": "TD 1", "slug": "td_1", "status": "error", "reason": "no tile"}]))
-    ok, err, _ = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=True)
+    ok, err, _, _ = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=True)
     st = cli._get_status(out, "td_1")
     assert err == 1 and st["status"] == "ok" and st["wide"] == "pending"      # retried next run
 
@@ -119,7 +119,7 @@ def test_a_permanent_error_is_not_retried_until_the_inputs_change(tmp_path, monk
     write_atomic(out / ".state" / "td_1.json", json.dumps({"id": "TD 1", "status": "error", "permanent": True,
                                                          "hash": inputs_hash(rec), "reason": "NoDemData: 100%"}))
     ran = []
-    monkeypatch.setattr(cli, "_run_pass", lambda d, o, todo, w, wide: ran.append([r["slug"] for r in todo]) or (0, 0, set()))
+    monkeypatch.setattr(cli, "_run_pass", lambda d, o, todo, w, wide, filled=(): ran.append([r["slug"] for r in todo]) or (0, 0, set(), set()))
     monkeypatch.setattr(cli, "_big_pass", lambda *a: 0)
     assert cli.stage_calc(data, out, [rec], 1) == (0, 0) and ran == [[]]      # skipped, not a failure
     moved = {**rec, "coords": [[45.0, -17.0], [45.2, -17.1]]}                # new inputs: try again

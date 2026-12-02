@@ -26,6 +26,17 @@
     for (var j = 1; j < I.length; j++) if (Math.abs(d.s_km[I[j]] - s) < Math.abs(d.s_km[I[best]] - s)) best = j;
     return best;
   }
+  // The river bed at station i; where the DEM had no data there (e.g. a 3DEP river at the
+  // Canadian border), interpolated from the nearest stations that have one (as the pipeline).
+  function bedAt(d, i) {
+    var b = d.bed; if (b[i] != null) return b[i];
+    var lo = i - 1, hi = i + 1;
+    while (lo >= 0 && b[lo] == null) lo--;
+    while (hi < b.length && b[hi] == null) hi++;
+    if (lo < 0 && hi >= b.length) return null;
+    if (lo < 0) return b[hi]; if (hi >= b.length) return b[lo];
+    return b[lo] + (b[hi] - b[lo]) * (i - lo) / (hi - lo);
+  }
   function riverName(name, osm, main) { return name || osm || (main ? 'Tributary of the ' + main : 'Unnamed river'); }
   function fmtVol(v) {
     if (v == null) return '–';
@@ -303,7 +314,7 @@
   function inRegion(r, g) { return !!g && inBox(r, g.bbox) && (!g.poly || inPoly(r, g.poly)); }
 
   return {
-    PUB: PUB, niceTicks: niceTicks, nearestSpill: nearestSpill, riverName: riverName, fmtVol: fmtVol, fmtN: fmtN, esc: esc,
+    PUB: PUB, niceTicks: niceTicks, nearestSpill: nearestSpill, bedAt: bedAt, riverName: riverName, fmtVol: fmtVol, fmtN: fmtN, esc: esc,
     autoPlug: autoPlug, isBasinOutlet: isBasinOutlet, spillSeries: spillSeries, rankedOutlets: rankedOutlets,
     floodLake: floodLake, HOLD_BELOW: HOLD_BELOW, heldLevel: heldLevel, samePick: samePick, reviewOf: reviewOf,
     LINK_KEYS: LINK_KEYS, buildLink: buildLink, parseLink: parseLink, shareUrlFor: shareUrlFor,

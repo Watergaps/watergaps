@@ -51,3 +51,45 @@ def test_no_data_returns_the_input():
     xy = staircase(centre)
     out = route_line(xy, lambda X, Y: np.full(np.shape(X), np.nan))
     assert np.array_equal(out, xy)
+
+
+def test_a_sill_on_the_trace_sends_it_round_the_real_meander(max_offset):
+    # The river loops 3 km north (beyond the 1.5 km search band); the dataset's line cuts
+    # straight across it, along a side channel over a 30 m sill. The first trace takes
+    # the side channel; the sill sends it round the loop on the wider retrace.
+    from wgprofile.profile import _resample
+    from wgprofile.refine import route_river, sill
+    loop = [(7000 + 3000 * (1 - np.cos(a)), 3000 * np.sin(a) * 1.0) for a in np.linspace(0, np.pi, 30)]
+    real = LineString([(0, 0), (6000, 0)] + [(x, y) for x, y in loop] + [(14000, 0), (20000, 0)])
+    zr = valley(real)
+    z_in, z_out = float(zr(6000, 0)), float(zr(14000, 0))
+    side = LineString([(6000, 0), (14000, 0)])
+    zs0 = valley(side, floor0=z_in, fall_per_m=(z_in - z_out) / 8000)
+
+    def zs(X, Y):
+        X = np.asarray(X, float)
+        return zs0(X, Y) + 30 * np.exp(-((X - 10000) / 1500) ** 2)
+    z = lambda X, Y: np.minimum(zr(X, Y), zs(X, Y))
+    line = staircase(LineString([(0, 0), (20000, 0)]))
+
+    def ground(l):
+        _, xy = _resample(np.asarray(l), 200)
+        return z(xy[:, 0], xy[:, 1])
+    first = route_line(line, z)
+    assert sill(ground(first))[0] > 20                 # the side channel's sill
+    out, info = route_river(line, z, __import__("wgprofile.refine").refine.RouteParams(), ground)
+    assert info.get("retraced") and info["sill_m"] < 5
+    assert max_offset(out, real) < 200
+
+
+def test_a_trace_without_a_sill_is_not_retraced():
+    from wgprofile.profile import _resample
+    from wgprofile.refine import RouteParams, route_river
+    centre = LineString([(0, 0), (15000, 0)])
+    z = valley(centre)
+
+    def ground(l):
+        _, xy = _resample(np.asarray(l), 200)
+        return z(xy[:, 0], xy[:, 1])
+    out, info = route_river(staircase(centre), z, RouteParams(), ground)
+    assert "retraced" not in info and info["sill_m"] < 1

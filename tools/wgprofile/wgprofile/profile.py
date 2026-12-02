@@ -26,7 +26,7 @@ from shapely.ops import transform as shp_transform
 
 from . import __version__
 from .dem import Mosaic
-from .refine import RouteParams, route_line
+from .refine import RouteParams, route_river
 from .spill import SpillParams, build_grid, needs_wide, spill_series, terrain_png
 
 PROFILE_FORMAT = 9
@@ -46,6 +46,21 @@ class Params:
 P = Params()
 
 
+
+
+def bed_at(prof: dict, i: int) -> float | None:
+    """The river bed at station i; where the DEM had no data there (e.g. a 3DEP river at
+    the Canadian border), interpolated from the nearest stations that have one."""
+    bed = prof["bed"]
+    if bed[i] is not None:
+        return float(bed[i])
+    lo = next((j for j in range(i - 1, -1, -1) if bed[j] is not None), None)
+    hi = next((j for j in range(i + 1, len(bed)) if bed[j] is not None), None)
+    if lo is None and hi is None:
+        return None
+    if lo is None or hi is None:
+        return float(bed[lo if hi is None else hi])
+    return bed[lo] + (bed[hi] - bed[lo]) * (i - lo) / (hi - lo)
 
 
 class NoDemData(ValueError):
@@ -101,7 +116,9 @@ def inputs_hash(line_rec: dict) -> str:
     h.update(json.dumps({k: line_rec[k] for k in ("coords", "pp", "checkpoints", "meta")},
                         sort_keys=True).encode())
     h.update(json.dumps(asdict(p), sort_keys=True).encode())
-    h.update(json.dumps(asdict(rp), sort_keys=True).encode())
+    # Fields added later, at their "off" value, leave the hash (and so every profile) as it was.
+    h.update(json.dumps({k: v for k, v in asdict(rp).items() if not (k == "climb_m" and v == 0)},
+                        sort_keys=True).encode())
     h.update(json.dumps(asdict(SpillParams()), sort_keys=True).encode())
     h.update(f"{__version__}/{PROFILE_FORMAT}".encode())
     return h.hexdigest()[:16]
@@ -118,10 +135,13 @@ def _ints(a):
     return [None if not np.isfinite(v) else int(round(float(v))) for v in a]
 
 
-def compute(line_rec: dict, store, wide: bool = False) -> dict:
+def compute(line_rec: dict, store, wide: bool = False, fill=None) -> dict:
     """One TD's profile. ``wide``: run the flood test with the wider search window
     (SpillParams.wide_win_m); the caller does this when a normal run's result has
-    ``spill.needs_wide`` (and has fetched the extra DEM tiles)."""
+    ``spill.needs_wide`` (and has fetched the extra DEM tiles). ``fill``: a second DEM
+    store for the cells ``store`` has no data for (3DEP beyond the US border).
+    prof["dem_gaps"]: the share of the flood-test grid and the number of river
+    stations with no data (after the fill): the caller fills 3DEP rivers that have any."""
     p, rp = params_for(store.key)
     epsg = line_rec["epsg"]
     to_utm = Transformer.from_crs(4326, epsg, always_xy=True)
@@ -130,7 +150,7 @@ def compute(line_rec: dict, store, wide: bool = False) -> dict:
 
     # One DEM mosaic for the whole corridor
     from .lines import bounds_with_buffer
-    mosaic = Mosaic(store, *bounds_with_buffer(line_rec["coords"], corridor_m()))
+    mosaic = Mosaic(store, *bounds_with_buffer(line_rec["coords"], corridor_m()), fill=fill)
 
     def sample(X, Y):
         lon, lat = to_ll.transform(X, Y)
@@ -138,7 +158,18 @@ def compute(line_rec: dict, store, wide: bool = False) -> dict:
 
     # Trace the generalized HydroSHEDS line along the valley floor in the DEM,
     # then place the pour point and checkpoints on the traced line.
-    snapped = LineString(route_line(np.asarray(river.coords), sample, rp))
+    # River bed: lowest ground within channel_radius_m of each station
+    ang = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+    rr = np.linspace(0, p.channel_radius_m, 5)[1:]
+    dx = np.concatenate([[0], (rr[:, None] * np.cos(ang)).ravel()])
+    dy = np.concatenate([[0], (rr[:, None] * np.sin(ang)).ravel()])
+
+    def ground(line):
+        _, sxy = _resample(np.asarray(line), p.station_m)
+        with np.errstate(all="ignore"):
+            return np.nanmin(sample(sxy[:, 0:1] + dx, sxy[:, 1:2] + dy), axis=1)
+    route, trace = route_river(np.asarray(river.coords), sample, rp, ground)
+    snapped = LineString(route)
     s, xy = _resample(np.asarray(snapped.coords), p.station_m)
     n = len(s)
     from shapely.geometry import Point
@@ -163,13 +194,7 @@ def compute(line_rec: dict, store, wide: bool = False) -> dict:
     lx, ly = -ty / tn, tx / tn  # left normal, looking downstream
 
 
-    # River bed: lowest ground within channel_radius_m of each station
-    ang = np.linspace(0, 2 * np.pi, 16, endpoint=False)
-    rr = np.linspace(0, p.channel_radius_m, 5)[1:]
-    dx = np.concatenate([[0], (rr[:, None] * np.cos(ang)).ravel()])
-    dy = np.concatenate([[0], (rr[:, None] * np.sin(ang)).ravel()])
-    with np.errstate(all="ignore"):
-        bed_raw = np.nanmin(sample(xy[:, 0:1] + dx, xy[:, 1:2] + dy), axis=1)
+    bed_raw = ground(snapped.coords)
     if np.isnan(bed_raw).mean() > 0.2:
         raise NoDemData(f"{np.isnan(bed_raw).mean():.0%} of the river has no DEM data")
     bed = np.fmin.accumulate(np.where(np.isnan(bed_raw), np.inf, bed_raw))
@@ -184,7 +209,8 @@ def compute(line_rec: dict, store, wide: bool = False) -> dict:
     if wide:
         sp = replace(sp, win_m=sp.wide_win_m)
     Zs, geo, srow, scol = build_grid(
-        xy, to_ll, lambda a, b, c, d: Mosaic(store, a, b, c, d, res_deg=sp.res_m / 111_000 / 2), sp)
+        xy, to_ll, lambda a, b, c, d: Mosaic(store, a, b, c, d, res_deg=sp.res_m / 111_000 / 2, fill=fill), sp)
+    gaps = {"grid": round(float((Zs <= -sp.z_offset + 1).mean()), 4), "bed": int(np.isnan(bed_raw).sum())}
     spill = spill_series(Zs, srow, scol, bed_f, p.station_m, sp)
     spill["grid"] = {**geo, "epsg": epsg, "z_offset": sp.z_offset, "file": f"terrain/{line_rec['slug']}.png"}
     png = terrain_png(Zs, sp)
@@ -207,8 +233,11 @@ def compute(line_rec: dict, store, wide: bool = False) -> dict:
         "format": PROFILE_FORMAT,
         "id": line_rec["id"],
         "meta": line_rec["meta"],
-        "dem": store.label,
+        "dem": store.label + (" (gaps filled from Copernicus GLO-30)" if fill is not None else ""),
         "dem_key": store.key,
+        "dem_fill": fill.key if fill is not None else None,
+        "dem_gaps": gaps,
+        "trace": trace,       # sill_m: largest rise of the ground along it; retraced: see refine.route_river
         "generator": f"wgprofile {__version__}",
         "params": asdict(p),
         "station_m": p.station_m,

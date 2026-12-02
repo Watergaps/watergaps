@@ -87,3 +87,27 @@ def test_terrain_gap_flag_near_withheld_terrain():
         x, y = to_utm.transform(lon, lat) if lon > 42 else Transformer.from_crs(4326, 32636, always_xy=True).transform(lon, lat)
         g = {"epsg": 32638 if lon > 42 else 32636, "x0": x - 30000, "y1": y + 30000, "w": 1000, "h": 1000, "res_m": 60}
         assert _withheld(g) is expect
+
+
+def test_a_gap_in_the_bed_is_interpolated():
+    from wgprofile.profile import bed_at
+    prof = {"bed": [100, None, None, 94, None]}
+    assert [bed_at(prof, i) for i in range(5)] == [100, 98, 96, 94, 94]
+    assert bed_at({"bed": [None, None]}, 0) is None
+
+
+def test_3dep_gaps_are_filled_from_copernicus_but_not_its_sea():
+    import numpy as np
+    from rasterio.transform import from_origin
+    from wgprofile.dem import Mosaic
+
+    def mosaic(arr, fill=None):
+        m = object.__new__(Mosaic)
+        m.parts, m.fill = [(np.asarray(arr, np.float32), from_origin(0, 1, 0.5, 0.5))], fill
+        return m
+    nan = np.nan
+    cop = mosaic([[500, 0], [480, 470]])                  # Copernicus: sea (0 m) at the top right
+    dep = mosaic([[nan, nan], [450, 440]], fill=cop)      # 3DEP: no data in the top row
+    lon, lat = np.array([0.25, 0.75, 0.25, 0.75]), np.array([0.75, 0.75, 0.25, 0.25])
+    z = dep.sample(lon, lat)
+    assert z[0] == 500 and np.isnan(z[1]) and z[2] == 450 and z[3] == 440

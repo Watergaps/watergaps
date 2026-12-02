@@ -13,7 +13,7 @@ jump to a lower valley next door.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -37,6 +37,7 @@ class RouteParams:
     free_m: float = 300          # no penalty this close to the line
     stray_scale_m: float = 600   # beyond free_m, this much further costs 2x its length
     out_smoothing_m: float = 45
+    climb_m: float = 0           # each metre the route climbs (source -> mouth) costs this much length
 
 
 def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.ndarray:
@@ -116,6 +117,7 @@ def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.nd
     node[cells] = np.arange(len(cells))
     idx = np.arange(h * w, dtype=np.int64 if h * w >= 2 ** 31 else np.int32).reshape(h, w)
     c = cell.ravel()
+    zf = np.where(ok, z, 0).ravel() if rp.climb_m else None
     src, dst, wt = [], [], []
     for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
         # pairs (cell, its neighbour at +dr, +dc)
@@ -124,7 +126,12 @@ def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.nd
         keep = okf[A] & okf[B]
         A, B = A[keep], B[keep]
         cost = r * np.hypot(dr, dc) * (c[A] + c[B]) / 2
-        src += [node[A], node[B]]; dst += [node[B], node[A]]; wt += [cost, cost]
+        if rp.climb_m:                      # a river doesn't flow uphill (directed costs)
+            up = rp.climb_m * (zf[B] - zf[A])
+            src += [node[A], node[B]]; dst += [node[B], node[A]]
+            wt += [cost + np.maximum(up, 0), cost + np.maximum(-up, 0)]
+        else:
+            src += [node[A], node[B]]; dst += [node[B], node[A]]; wt += [cost, cost]
     n = len(cells)
     G = coo_matrix((np.concatenate(wt), (np.concatenate(src), np.concatenate(dst))), shape=(n, n)).tocsr()
     d, pred = dijkstra(G, indices=node[a], return_predecessors=True)
@@ -138,3 +145,45 @@ def route_line(xy: np.ndarray, sample, rp: RouteParams = RouteParams()) -> np.nd
     s = rp.out_smoothing_m / r
     return np.column_stack([gaussian_filter1d(out[:, 0], s, mode="nearest"),
                             gaussian_filter1d(out[:, 1], s, mode="nearest")])
+
+
+# A river never flows uphill: ground along a traced line that rises this far above
+# the lowest ground upstream of it means the trace may have left the river (e.g. cut
+# across a meander through a side channel over a sill, the real channel looping
+# farther from the dataset's line than RouteParams.half_width_m). Trees and gorges
+# narrower than the DEM's cells also read high, and on a fan with no channel neither
+# route means much, so a retrace is kept only if it halves the sill or brings it
+# under SILL_M (of ~2,100 traces with a sill, 260 were retraced by this rule).
+SILL_M = 10.0
+
+
+def wide_route(rp: RouteParams) -> RouteParams:
+    """The retrace's search: 4 km either side, free to stray 1.5 km from the line, and
+    climbing costly (a metre up = 300 m farther), so a longer way round on lower ground
+    beats a short cut over a sill."""
+    return replace(rp, half_width_m=4000, free_m=1500, stray_scale_m=1500, res_m=max(rp.res_m, 30), climb_m=300)
+
+
+def sill(bed: np.ndarray) -> tuple[float, int]:
+    """(height, station) of the largest rise of the ground along a river above the
+    lowest ground upstream of it; NaN = no data."""
+    b = np.where(np.isfinite(bed), bed, np.inf)
+    rise = np.where(np.isfinite(b), b - np.minimum.accumulate(b), 0.0)
+    k = int(np.argmax(rise)) if len(rise) else 0
+    return (float(rise[k]) if len(rise) else 0.0), k
+
+
+def route_river(xy: np.ndarray, sample, rp: RouteParams, ground) -> tuple[np.ndarray, dict]:
+    """route_line, then, if the ground along the route (``ground(line)``: the river
+    bed per station) has a sill over SILL_M, route again with wide_route(rp) and keep
+    that if its sill is at most half as high, or under SILL_M. Returns (line, trace info)."""
+    line = route_line(xy, sample, rp)
+    s0, _ = sill(ground(line))
+    info = {"sill_m": round(s0, 1)}
+    if s0 > SILL_M:
+        alt = route_line(xy, sample, wide_route(rp))
+        s1, _ = sill(ground(alt))
+        info["retrace_sill_m"] = round(s1, 1)
+        if s1 <= max(SILL_M, s0 / 2):
+            line, info["retraced"], info["sill_m"] = alt, True, round(s1, 1)
+    return line, info
