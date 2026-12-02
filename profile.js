@@ -2535,10 +2535,12 @@
     // Review keys act once per press, and only on a river that has been on screen a
     // moment: a held key (auto-repeat), or one still down from the address bar or the
     // previous river, must not pick or move on for a river you haven't seen yet.
-    if (isExplore() && /^(Enter| |Delete|Backspace)$/.test(k)) return;   // picking and review steps
+    if (isExplore() && /^( |Delete|Backspace)$/.test(k)) return;   // no picking in Explore
     if (/^([0-9]|Enter| |Delete|Backspace|n|N|p|P)$/.test(k)) {
       if (ev.repeat || currentId !== D.id || cand.id !== D.id || Date.now() - openedAt < 500) { ev.preventDefault(); return; }
     }
+    // Explore has no reviewing: Enter (and Shift+Enter) just go on to the next river in the list.
+    if (isExplore() && k === 'Enter') { ev.preventDefault(); step(1); return; }
     if (k === 'ArrowDown' || k === 'ArrowUp') { ev.preventDefault(); showCand(cand.i < 0 ? 0 : cand.i + (k === 'ArrowDown' ? 1 : -1)); }
     else if (/^[0-9]$/.test(k)) {   // 0 = the published pour point, 1-9 = outlet with that rank
       ev.preventDefault();
