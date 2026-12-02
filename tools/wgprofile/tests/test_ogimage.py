@@ -32,7 +32,7 @@ def setup(tmp_path, notch_m):
 
 def test_the_preview_lake_never_gets_around_the_plug(tmp_path):
     prof = setup(tmp_path, notch_m=40)
-    Z, lk, row, col, res, big, level, leaked = _lake(prof, tmp_path, k=95, r=500, level=60)
+    Z, lk, row, col, res, big, level, leaked = _lake(prof, tmp_path, k=95, r=500, spill_level=60)
     assert leaked                                   # at 60 m the water goes over the 40 m notch
     assert level <= 41                              # so the lake is drawn at the notch height
     ku, kd = seed_stations(row, col, 95, 500, SpillParams(res_m=res))
@@ -42,8 +42,8 @@ def test_the_preview_lake_never_gets_around_the_plug(tmp_path):
 
 def test_a_lake_that_holds_is_unchanged(tmp_path):
     prof = setup(tmp_path, notch_m=90)
-    Z, lk, row, col, res, big, level, leaked = _lake(prof, tmp_path, k=95, r=500, level=60)
-    assert not leaked and level == 60
+    Z, lk, row, col, res, big, level, leaked = _lake(prof, tmp_path, k=95, r=500, spill_level=60)
+    assert not leaked and level == 59.5                     # held just below the spill level
 
 
 # ---- share pages

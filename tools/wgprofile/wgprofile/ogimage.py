@@ -38,7 +38,7 @@ from scipy import ndimage  # noqa: E402
 
 from .biglake import LowRes, _stretches, _tile_n  # noqa: E402
 from .dem import stores  # noqa: E402
-from .lakes import _grid, _rowcol  # noqa: E402
+from .lakes import _grid, _held, _rowcol  # noqa: E402
 from .net import write_atomic  # noqa: E402
 from .spill import SpillParams, seed_stations  # noqa: E402
 
@@ -53,47 +53,21 @@ def _fmt(x, unit):
     return (f"{x:,.0f}" if x >= 100 else f"{x:.1f}" if x >= 10 else f"{x:.2f}") + unit
 
 
-def _lake(prof, out: Path, k: int, r: int, level: float):
-    """The lake behind a plug at spill index k filled to ``level``, on the grid the page
-    draws it on (the large-lake grid for a pass-3 outlet). If at that level the water
-    gets around the plug (on this whole-metre grid it can, a little below the spill level
-    the search found on finer data), the lake is the one at the highest level that still
-    stays behind the plug, as lakes.py measures it. Returns
-    (Z, mask, row, col, res, big outlet or None, level used, leaked)."""
+def _lake(prof, out: Path, k: int, r: int, spill_level: float):
+    """The lake behind a plug at spill index k, as the page opens it: at the held level
+    below ``spill_level`` (lakes._held: 0.5, 1 or 2 m below, else the highest level that
+    stays behind the plug), on the grid the page draws it on (the large-lake grid for a
+    pass-3 outlet). Returns (Z, mask, row, col, res, big outlet or None, level, leaked)."""
     s = prof["spill"]
     big = next((o for o in ((s.get("big") or {}).get("outlets") or []) if o["k"] == k and int(o["r"]) == r), None)
     g = s["big"]["grid"] if big else s["grid"]
     Z = _grid(out, g)
     row, col = _rowcol(prof, g)
     res = g["res_m"]
-    i = s["i"][k]
-    ku, kd = seed_stations(row, col, i, r, SpillParams(res_m=res))
-    h, w = Z.shape
-    inside = lambda j: j is not None and 0 <= row[j] < h and 0 <= col[j] < w
-    if not inside(ku):
-        return Z, np.zeros(Z.shape, bool), row, col, res, big, level, False
-    rr, cc = np.ogrid[0:h, 0:w]
-    plug = (rr - row[i]) ** 2 + (cc - col[i]) ** 2 <= (r / res) ** 2
-    box = lambda j: (slice(max(0, row[j] - 1), row[j] + 2), slice(max(0, col[j] - 1), col[j] + 2))
-
-    def fill(lv):
-        m = (Z < lv) & ~plug
-        m[box(ku)] = True
-        lab, _ = ndimage.label(m)
-        lk = lab == lab[row[ku], col[ku]]
-        return lk, inside(kd) and bool(lk[box(kd)].any())
-
-    lk, leaked = fill(level)
-    if leaked:                                   # highest level that stays behind the plug
-        lo, hi, held = float(Z[box(ku)].min()), level, None
-        for _ in range(12):
-            mid = (lo + hi) / 2
-            m2, lk2 = fill(mid)
-            if lk2:
-                hi = mid
-            else:
-                lo, held = mid, m2
-        lk, level = (held, lo) if held is not None else (np.zeros(Z.shape, bool), lo)
+    hold = _held(Z, row, col, s["i"][k], r, res, spill_level)
+    if hold is None:                                     # the river near the plug is off the grid
+        return Z, np.zeros(Z.shape, bool), row, col, res, big, spill_level - 2, False
+    level, lk, leaked = hold
     return Z, lk, row, col, res, big, level, leaked
 
 
@@ -104,7 +78,7 @@ def _grid_of(prof, k, r):
     return s["big"]["grid"] if big else s["grid"]
 
 
-def render(prof: dict, river: dict, out: Path, dst: Path, low, below: float = 2):
+def render(prof: dict, river: dict, out: Path, dst: Path, low):
     s = prof["spill"]
     r = int(s.get("auto_plug_m", s["radii_m"][0]))
     R = str(r)
@@ -114,12 +88,10 @@ def render(prof: dict, river: dict, out: Path, dst: Path, low, below: float = 2)
     k = st[0][2] if st else int(np.nanargmax([d if d not in (None, s["no_escape"]) else -1 for d in s["depth"][R]]))
     depth, area = s["depth"][R][k], s["lake_km2"][R][k]
     i = s["i"][k]
-    level = bed[i] + depth - below
+    level = bed[i] + depth                      # the spill level; the lake is held just below
     Z, lk, row, col, res, big, level, leaked = _lake(prof, out, k, r, level)
-    if leaked:
-        depth = max(0, level - bed[i])          # the lake drawn: held below where it would leak
-    vol = (big["vol_km3"] if big and big.get("vol_km3") is not None and not leaked
-           else float(np.clip(level - Z[lk], 0, None).sum()) * res * res / 1e9)
+    depth = max(0, level - float(Z[lk].min())) if lk.any() else 0   # deepest drawn point, as the page shows it
+    vol = float(np.clip(level - Z[lk], 0, None).sum()) * res * res / 1e9    # the lake drawn, at its level
     lake_km2 = float(lk.sum()) * res * res / 1e6
     # On flat ground the saved terrain (whole metres, coarser cells) can leave only a
     # puddle at the page's level while the pour-point search (30 m, fractional heights)

@@ -120,3 +120,35 @@ test('while the next river fails to load, nothing is recorded on the previous on
   const picks = await page.evaluate(() => JSON.parse(localStorage.getItem('wgp-picks') || '{}'));
   expect(picks).toEqual({});
 });
+
+const picksOf = (page) => page.evaluate((td) => (JSON.parse(localStorage.getItem('wgp-picks') || '{}')[td] || []).map((p) => p.source), R1);
+
+test('the table, Space and ◆ Prediction record the same pick for the same candidate', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-outlets tr[data-rank="1"]')).toBeVisible();
+  const sources = [];
+  await page.locator('#wgp-outlets tr[data-rank="1"] button[data-act=pick]').click();      // the table
+  sources.push((await picksOf(page))[0]);
+  await page.locator('#wgp-outlets tr[data-rank="1"] button[data-act=pick]').click();      // removes it
+  await page.waitForTimeout(600);
+  await page.keyboard.press('1'); await page.keyboard.press(' ');                          // the keyboard
+  sources.push((await picksOf(page))[0]);
+  await page.keyboard.press('Delete');
+  await page.locator('#wgp-review button[data-rv=prediction]').click();                    // ◆ Prediction
+  sources.push((await picksOf(page))[0]);
+  expect(sources[0]).toMatch(/^outlet #1/);
+  expect(new Set(sources).size).toBe(1);
+});
+
+test('importing a pick made elsewhere at the same spot does not duplicate it', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-outlets tr[data-rank="1"]')).toBeVisible();
+  await page.locator('#wgp-outlets tr[data-rank="1"] button[data-act=pick]').click();
+  const mine = await page.evaluate((td) => JSON.parse(localStorage.getItem('wgp-picks'))[td][0], R1);
+  // the same spot, labelled the way the ◆ button used to, from another browser
+  const theirs = { ...mine, source: 'predicted (outlet #1)', picked_at: '2026-11-30T10:00:00.000Z' };
+  await page.locator('#wgp-rv-file').setInputFiles({ name: 'picks.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 2, picks: [theirs] })) });
+  await expect(page.locator('body')).toContainText(/already/i);
+  expect((await picksOf(page)).length).toBe(1);
+});

@@ -280,8 +280,8 @@
           <!-- Controls first and the caption after them at a fixed height, so a longer
                caption never moves the slider out from under the mouse. -->
           <label title="Water level above the river at the plug. Starts just below the spill level (the green mark), where the lake would overflow around the plug">Water level
-            <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
-          <button id="wgp-lake-spill" title="Set the water level to the spill level">Spill level</button>
+            <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="0.1" value="0" style="width:160px"><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
+          <button id="wgp-lake-spill" title="Set the water level to the fullest lake that still stays behind the plug (just below the spill level)">Spill level</button>
           <button id="wgp-lake-hide">Hide lake</button>
           <label title="How see-through the lake is on the map">Opacity <input type="range" id="wgp-lake-op" min="0.15" max="1" step="0.05" value="1" style="width:60px"></label>
           <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates (releases a zoom lock). Press again for the river's full view">🔍 Close-up<kbd>Z</kbd></button>
@@ -1257,11 +1257,12 @@
     var pk = predictedK();
     var onC = cand.list[cand.i];
     if (kind === 'plugged' && lake.k != null && (lake.k === pk || onC)) {
-      if (onC) togglePick(candPick(onC)); else toast('The plug is on the prediction. Use “Use prediction”, or click the chart to plug the river somewhere else.');
+      if (onC) togglePick(candPick(onC)); else toast('The plug is on the prediction: use “◆ Prediction”, or click the chart to plug the river somewhere else.');
       return;
     }
+    var predC = cand.list.find(function (c) { return c.kind === 'outlet' && c.predicted; });
     var pick = kind === 'published' ? makePick('published pour point', null)
-      : kind === 'prediction' ? (pk == null ? null : makePick('predicted (outlet #1)', pk))
+      : kind === 'prediction' ? (predC ? candPick(predC) : null)
       : (lake.k == null ? null : makePick('plugged point', lake.k));
     if (!pick) return;
     togglePick(pick);
@@ -1285,10 +1286,9 @@
       list.forEach(function (p) {
         if (!p || !p.td) return;
         var mine = all[p.td] || [];
-        var dup = mine.some(function (q) {
-          return q.source === p.source && (q.picked_at === p.picked_at || p.source === 'published pour point' ||
-            (q.lon != null && p.lon != null && Math.abs(q.lon - p.lon) < 1e-4 && Math.abs(q.lat - p.lat) < 1e-4));
-        });
+        // The same spot is the same pick, whichever control made it or whatever its
+        // label (labels differed between controls before): as when picking.
+        var dup = mine.some(function (q) { return q.picked_at === p.picked_at || samePick(q, p); });
         if (dup) had++; else { mine.push(p); all[p.td] = mine; added++; }
       });
       var notes = getNotes(), fn = j.notes || {}, nNew = 0, nKept = 0;
@@ -1467,8 +1467,11 @@
     var sd = D.spill.depth[spillKey()][k];
     var spillAbove = (sd == null || sd === D.spill.no_escape) ? null : sd;
     lake.spillAbove = spillAbove;
-    // Default: just below the spill level = the fullest lake that still stays behind the plug.
+    // Default: the fullest lake that still stays behind the plug on the drawn terrain
+    // (C.heldLevel, chosen in renderLake once the terrain is in; 2 m below meanwhile).
     lake.level = levelAbove != null ? levelAbove : (spillAbove != null ? Math.max(0, spillAbove - 2) : 300);
+    lake.autoLevel = levelAbove == null && spillAbove != null;
+    lake.held = null;                   // found with the terrain (renderLake)
     var sl = document.getElementById('wgp-level');
     sl.max = Math.max(600, (spillAbove || 0) + 200); sl.value = lake.level;
     levelTick();
@@ -1495,7 +1498,13 @@
       var gk = gridFor(lake.k);
       loadGrid(gk).then(function (G) {
         if (!D || G.id !== D.id || lake.k == null || G.g !== gridFor(lake.k)) return;
-        var kStation = D.spill.i[lake.k], bed = D.bed[kStation], level = bed + lake.level;
+        var kStation = D.spill.i[lake.k], bed = D.bed[kStation];
+        if (lake.autoLevel) {           // the fullest lake that holds on this grid (as the pipeline measures it)
+          lake.autoLevel = false;
+          lake.level = lake.held = C.heldLevel(G, kStation, D.s_km.length, +spillKey(), bed, lake.spillAbove).above;
+          document.getElementById('wgp-level').value = lake.level;
+        }
+        var level = bed + lake.level;
         var res = floodLake(G, lake.k, level), m = res.mask;
         var c = document.createElement('canvas'); c.width = G.w; c.height = G.h;
         var cx = c.getContext('2d'), img = cx.createImageData(G.w, G.h), a = img.data;
@@ -1515,7 +1524,8 @@
         if (mapMode === 'close') map.getView().fit(lake.ext, { padding: mapPad(), duration: 300, maxZoom: 14 });
         else if (zoomLock && lake.panPending) { lake.panPending = false; panToPlug(); }
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ, big = bigOutlet(lake.k);
-        document.getElementById('wgp-level-v').textContent = '+' + fmt(lake.level) + ' · ' + fmt(level) + ' asl';
+        var lv = function (m) { return ft || m % 1 === 0 ? fmt(m) : (Math.round(m * 10) / 10).toFixed(1) + ' m'; };
+        document.getElementById('wgp-level-v').textContent = '+' + lv(lake.level) + ' · ' + lv(level) + ' asl';
         var chip = function (cls, label, val) { return '<span class="wgp-chip ' + cls + '">' + (label ? label + ' ' : '') + '<b>' + val + '</b></span>'; };
         // A pass-3 result that never closed: the water reached the edge of the largest
         // window searched, so it most likely gets away (e.g. down into a lowland next
@@ -1769,7 +1779,7 @@
     q('wgp-level').addEventListener('input', function (e) {
       var v = +e.target.value;
       if (lake.spillAbove != null) {   // stick at the fullest lake that stays behind the plug
-        var full = Math.max(0, lake.spillAbove - 2);
+        var full = lake.held != null ? lake.held : Math.max(0, lake.spillAbove - 2);
         if (Math.abs(v - full) <= 3) { v = full; e.target.value = full; }
       }
       lake.level = v; renderLake();
@@ -1785,7 +1795,7 @@
       }
       var act = b.dataset.act, k = b.dataset.k != null ? +b.dataset.k : null;
       if (act === 'lake') setPlug(k, null);
-      else if (act === 'pick') togglePick(makePick('outlet #' + b.dataset.rank, k));
+      else if (act === 'pick') { var cc = cand.list.find(function (c) { return c.kind === 'outlet' && c.rank === +b.dataset.rank; }); if (cc) togglePick(candPick(cc)); }
 
     });
     q('wgp-closeup').addEventListener('click', function () { closeUp(mapMode !== 'close'); });

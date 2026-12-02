@@ -2,27 +2,26 @@
 import numpy as np
 from pyproj import Transformer
 
-from wgprofile.lakes import _volume, summarize
+from wgprofile.lakes import _held, _volume_km3, summarize
 from wgprofile.spill import SpillParams, terrain_png
 from test_biglake import basin
 
 RES = 100.0
 
 
-def test_volume_of_a_basin_that_holds():
+def test_a_lake_that_holds_is_measured_just_below_the_spill_level():
     Z, row, col = basin()                       # floor at 10 m, plateau at 100 m, 61 x 81 ha
-    v, leaked = _volume(Z, row, col, 100, 500, RES, 50.0)
-    assert not leaked
-    assert abs(v - 61 * 81 * 1e4 * 40 / 1e9) < 0.15        # ~1.98 km3: floor area x 40 m
+    level, lk, leaked = _held(Z, row, col, 100, 500, RES, 50.0)
+    assert not leaked and level == 49.5                     # the first of 0.5, 1, 2 m below that holds
+    assert abs(_volume_km3(Z, lk, level, RES) - 61 * 81 * 1e4 * 39.5 / 1e9) < 0.15
 
 
-def test_volume_when_water_gets_around_the_plug():
+def test_when_water_gets_around_the_plug_the_highest_level_that_holds():
     Z, row, col = basin(saddle_m=40)            # a notch at 40 m leads to a sea north of the basin
     Z[0:6, :] = 0                               # ... and round to the river below the plug
     Z[0:51, 150] = 0
-    v, leaked = _volume(Z, row, col, 100, 500, RES, 60.0)
-    assert leaked                               # at 60 m the water goes over the notch
-    assert v <= 61 * 81 * 1e4 * 31 / 1e9       # measured at the highest level that holds (< 41 m)
+    level, lk, leaked = _held(Z, row, col, 100, 500, RES, 60.0)
+    assert leaked and 39 <= level <= 40.01      # 58-59.5 m all go over the notch: held at it
 
 
 def _profile(tmp_path, depths, areas, edge=0, big=None):
@@ -49,7 +48,9 @@ def test_flags(tmp_path):
     areas = [0, 0, 0, 0, 0, 30, 49, 40, 0, 0]
     res = summarize(_profile(tmp_path, depths, areas), tmp_path)
     top = res["c"][0]
-    assert top["d"] == 60 and top["a"] == 49 and top["v"] is not None and "e" not in top["f"]
+    # the held lake on the drawn grid: the basin floor (61 x 81 ha), not the search's 49 km2
+    # (depth: to the deepest drawn point, the 5 m channel just upstream of the plug)
+    assert top["d"] == 64 and top["a"] == 49.41 and top["v"] is not None and "e" not in top["f"]
     # shallow (< 15 m): only the published pour point's lake can be (candidates need >= 20 m)
     prof = _profile(tmp_path, [0, 0, 12, 0, 0, 40, 60, 50, 0, 0], [0, 0, 2, 0, 0, 30, 49, 40, 0, 0])
     prof["pp"] = {"s_km": prof["s_km"][92]}
@@ -59,9 +60,16 @@ def test_flags(tmp_path):
     res = summarize(_profile(tmp_path, depths, areas, edge=1), tmp_path)
     assert "e" in res["c"][0]["f"]
     # a pass-3 outlet on a coarse grid: 'c'; an unbounded one: no volume
+    # its volume is measured like every other lake's: at the page's level (2 m below the
+    # spill level) on the grid the page draws it on, not pass 3's own (at the spill level)
     big = [{"k": 6, "r": 500, "depth": 60, "lake_km2": 49, "vol_km3": 2.0, "res_m": 240, "status": "bounded"}]
-    top = summarize(_profile(tmp_path, depths, areas, big=big), tmp_path)["c"][0]
-    assert "c" in top["f"] and top["v"] == 2.0
+    prof = _profile(tmp_path, depths, areas, big=big)
+    prof["spill"]["big"]["grid"] = prof["spill"]["grid"]
+    top = summarize(prof, tmp_path)["c"][0]
+    Z, row, col = basin()
+    level, lk, _ = _held(Z, row, col, 96, 500, RES, 10 + 60)
+    assert "c" in top["f"] and top["v"] == round(_volume_km3(Z, lk, level, RES), 3) and top["v"] != 2.0
+    assert top["a"] == round(lk.sum() * RES * RES / 1e6, 2) and top["d"] == round(level - Z[lk].min())   # one level
     big[0]["status"] = "unbounded"
     top = summarize(_profile(tmp_path, depths, areas, big=big), tmp_path)["c"][0]
     assert top["v"] is None and "e" in top["f"]

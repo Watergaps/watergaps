@@ -169,6 +169,26 @@
     return { mask: mask, cells: cells, vol: vsum * res * res / 1e9, minZ: minZ, reached: reached, edge: edge, box: [rmin, rmax, cmin, cmax] };
   }
 
+  // The level a lake is shown and measured at: the highest of 0.5, 1 and 2 m below the
+  // spill level that stays behind the plug on this grid (the spill level comes from the
+  // flood test on finer, fractional terrain; on the page's whole-metre grid the water can
+  // get around a little lower). If even 2 m below it gets around, the highest level that
+  // holds, found by bisection. The pipeline (lakes.py, ogimage.py) uses the same rule.
+  // Returns {above: metres above the bed, leaked: whether it took the bisection}.
+  var HOLD_BELOW = [0.5, 1, 2];
+  function heldLevel(G, kStation, nStations, rM, bed, spill) {
+    for (var b = 0; b < HOLD_BELOW.length; b++) {
+      var above = Math.max(0, spill - HOLD_BELOW[b]);
+      if (!floodLake(G, kStation, nStations, rM, bed + above).reached) return { above: above, leaked: false };
+    }
+    var lo = 0, hi = Math.max(0, spill - 2);
+    for (var it = 0; it < 12; it++) {
+      var mid = (lo + hi) / 2;
+      if (floodLake(G, kStation, nStations, rM, bed + mid).reached) hi = mid; else lo = mid;
+    }
+    return { above: Math.floor(lo * 10) / 10, leaked: true };      // down: still holds
+  }
+
   // ---------------------------------------------------------------- picks and review
   // Same spot: within one spill test point (0.6 km), or both "the published pour point".
   function samePick(a, b) {
@@ -285,7 +305,7 @@
   return {
     PUB: PUB, niceTicks: niceTicks, nearestSpill: nearestSpill, riverName: riverName, fmtVol: fmtVol, fmtN: fmtN, esc: esc,
     autoPlug: autoPlug, isBasinOutlet: isBasinOutlet, spillSeries: spillSeries, rankedOutlets: rankedOutlets,
-    floodLake: floodLake, samePick: samePick, reviewOf: reviewOf,
+    floodLake: floodLake, HOLD_BELOW: HOLD_BELOW, heldLevel: heldLevel, samePick: samePick, reviewOf: reviewOf,
     LINK_KEYS: LINK_KEYS, buildLink: buildLink, parseLink: parseLink, shareUrlFor: shareUrlFor,
     searchText: searchText, LAKE_SORT: LAKE_SORT, LAKE_FLAG: LAKE_FLAG, LAKE_MIN: LAKE_MIN, LAKE_ROUGH: LAKE_ROUGH,
     bestLake: bestLake, lakeCells: lakeCells,

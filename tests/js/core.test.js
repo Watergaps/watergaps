@@ -196,3 +196,13 @@ test('a terrain gap makes every lake number a minimum', () => {
   assert.ok(main.includes('≥120 km²') && line.includes('≥60 m deep') && line.includes('≥3.20 km³'));
   assert.ok(line.includes('>terrain gap<'));
 });
+
+test('heldLevel: the fullest lake that stays behind the plug, just below the spill level', () => {
+  // floor 10 m: a spill level of 40 m above the bed holds at 0.5 m below
+  assert.deepEqual(C.heldLevel(grid(), 45, 60, 500, 10, 40), { above: 39.5, leaked: false });
+  // a way round at 30 m: 0.5, 1 and 2 m below the spill (at +40) all get around: bisect below 30 m
+  const h = C.heldLevel(grid(30), 45, 60, 500, 10, 40);
+  assert.equal(h.leaked, true);
+  assert.ok(h.above < 20 && h.above > 19, h.above);            // just below the notch (30 m = +20)
+  assert.equal(C.floodLake(grid(30), 45, 60, 500, 10 + h.above).reached, false);
+});

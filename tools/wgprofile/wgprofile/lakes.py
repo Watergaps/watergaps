@@ -5,9 +5,11 @@ outlets ranked by spill x lake area, at the river's automatic plug size) and the
 published pour point, each with
 
     km     where on the river
-    d      spill depth, m (how high the lake can rise behind the plug)
-    a      lake area just below the spill level, km2
-    v      lake volume at the page's default level (2 m below spill), km3
+    d, a, v   the lake's depth (m, at its deepest drawn point), area (km2) and volume (km3),
+           all at one level: the fullest lake that stays behind the plug on the grid the
+           page draws it on (HOLD_BELOW: 0.5, 1 or 2 m below the spill level), as the
+           page opens it. A lake that never closes: the search's depth and area (lower
+           bounds), no volume
     f      quality flags, a string of letters:
              e  the lake reaches the edge of the terrain searched, or never closes:
                 area and volume are lower bounds (depth may be too)
@@ -77,19 +79,26 @@ def _withheld(g: dict) -> bool:
     return touches_withheld(min(lon), min(lat), max(lon), max(lat))
 
 
-def _volume(Z, row, col, i, r_m, res, level):
-    """(volume km3, leaked) of the lake behind a plug of radius r_m at station i filled
-    to ``level``: the page's flood fill from the river just upstream of the plug. If
-    that lake gets around the plug (it reaches the river just downstream), the volume
-    is at the highest level, found by bisection, that stays behind it."""
+# The level a lake is shown and measured at (the page, wgp-core.js heldLevel, uses the
+# same rule): the highest of these depths below the spill level that stays behind the
+# plug on the grid it is drawn on; if even the last gets around, the highest level that
+# holds, by bisection.
+HOLD_BELOW = (0.5, 1, 2)
+
+
+def _held(Z, row, col, i, r_m, res, spill_level):
+    """(level, lake mask, leaked) for a plug of radius r_m at station i: the lake at the
+    held level (HOLD_BELOW) below ``spill_level``, filled from the river just upstream of
+    the plug as the page does. leaked: it took the bisection (on this grid the water gets
+    around the plug even 2 m below the spill level). None if the seeds are off the grid."""
     sp = SpillParams(res_m=res)
     ku, kd = seed_stations(row, col, i, r_m, sp)
     if ku is None or kd is None:
-        return None, False
+        return None
     h, w = Z.shape
     su, sd = (row[ku], col[ku]), (row[kd], col[kd])
     if not all(0 <= q[0] < h and 0 <= q[1] < w for q in (su, sd)):
-        return None, False
+        return None
     rr, cc = np.ogrid[0:h, 0:w]
     plug = (rr - row[i]) ** 2 + (cc - col[i]) ** 2 <= (r_m / res) ** 2
     near = lambda q: (slice(max(0, q[0] - 1), q[0] + 2), slice(max(0, q[1] - 1), q[1] + 2))
@@ -101,21 +110,23 @@ def _volume(Z, row, col, i, r_m, res, level):
         lk = lab == lab[su]
         return lk, bool(lk[near(sd)].any())
 
-    lk, leaked = fill(level)
-    if leaked:
-        lo, hi = float(Z[near(su)].min()), level
-        lk = None
-        for _ in range(10):
-            mid = (lo + hi) / 2
-            m2, lk2 = fill(mid)
-            if lk2:
-                hi = mid
-            else:
-                lo, lk = mid, m2
-        if lk is None:
-            return None, True
-        level = lo
-    return float(np.clip(level - Z[lk], 0, None).sum()) * res * res / 1e9, leaked
+    for below in HOLD_BELOW:
+        lk, leaks = fill(spill_level - below)
+        if not leaks:
+            return spill_level - below, lk, False
+    lo, hi, lk = float(Z[near(su)].min()), spill_level - HOLD_BELOW[-1], None
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        m2, leaks = fill(mid)
+        if leaks:
+            hi = mid
+        else:
+            lo, lk = mid, m2
+    return lo, (lk if lk is not None else np.zeros(Z.shape, bool)), True
+
+
+def _volume_km3(Z, lk, level, res):
+    return float(np.clip(level - Z[lk], 0, None).sum()) * res * res / 1e9
 
 
 def _water_upstream(Z, row, col, i, res, step_m):
@@ -178,16 +189,23 @@ def summarize(prof: dict, out: Path) -> dict | None:
             flags += "w"
         if not unbounded and d < SHALLOW_M:
             flags += "s"
+        # Area, depth and volume of one lake: the held level (HOLD_BELOW) on the grid
+        # the page draws it on (the large-lake grid for a pass-3 outlet). Not for a lake
+        # that never closes (no volume; the search's area is a lower bound).
         v = None
-        if bo:
-            # an unbounded pass-3 result is no lake: its volume is just what fills the window
-            v = bo.get("vol_km3") if bo.get("status") == "bounded" else None
-            if bo.get("res_m", 0) >= 90:
-                flags += "c"
-        elif not unbounded and d and d > 2 and fine is not None:
-            v, leaked = _volume(*fine, i, r, g["res_m"], prof["bed"][i] + d - 2)
-            if leaked:
-                flags += "x"
+        gg = (s.get("big") or {}).get("grid") if bo else g
+        if bo and bo.get("res_m", 0) >= 90:
+            flags += "c"
+        if not unbounded and (not bo or bo.get("status") == "bounded") and gg and (out / gg["file"]).exists():
+            hold = _held(*grid(gg), i, r, gg["res_m"], prof["bed"][i] + d)
+            if hold is not None:
+                level, lk, leaked = hold
+                a = round(float(lk.sum()) * gg["res_m"] ** 2 / 1e6, 2)
+                # deepest point of the drawn lake, as the page's Depth chip shows it
+                d = max(0, int(round(level - float(grid(gg)[0][lk].min())))) if lk.any() else 0
+                v = _volume_km3(grid(gg)[0], lk, level, gg["res_m"])
+                if leaked:
+                    flags += "x"
         if gap:
             flags += "g"
         return {"km": round(skm[i], 1), "d": None if unbounded else d, "a": a,
