@@ -18,6 +18,7 @@ opens as shared, but the picture shows the #1 prediction.
 from __future__ import annotations
 
 import argparse
+from urllib.parse import quote
 import time
 from concurrent.futures import ProcessPoolExecutor
 import html
@@ -250,6 +251,13 @@ def render(prof: dict, river: dict, out: Path, dst: Path, low, below: float = 2)
     return {"km": round(float(skm[i]), 1), "lake_km2": lake_km2, "depth": depth, "vol": vol}
 
 
+# Link-preview crawlers, by the names they give themselves. Only these stay on the share
+# page (some run its script: iMessage loads it in WebKit as facebookexternalhit /
+# Twitterbot); everyone else goes on to the map. Not the apps' own in-app browsers
+# (LinkedInApp, Pinterest, Telegram, Slack desktop), and not "bot" inside a word (CUBOT).
+CRAWLERS = (r"/facebookexternalhit|Facebot|Twitterbot|Slackbot|LinkedInBot|Pinterestbot|TelegramBot|Discordbot"
+            r"|WhatsApp\/|SkypeUriPreview|Embedly|redditbot|Applebot|Googlebot|bingbot|\bbot\b|crawler|spider/i")
+
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{title}</title>
@@ -268,7 +276,7 @@ PAGE = """<!doctype html>
 // People go on to the map; link-preview crawlers stay to read the tags above. Some run
 // this script (iMessage loads the page in WebKit, identifying as facebookexternalhit /
 // Twitterbot), so they are recognised by their user agent.
-if (!/bot|crawler|spider|preview|facebookexternalhit|facebot|embedly|slack|whatsapp|telegram|discord|linkedin|skype|pinterest/i.test(navigator.userAgent))
+if (!{crawlers}.test(navigator.userAgent))
   location.replace({target} + (location.search ? '&' + location.search.slice(1) : '') + location.hash);
 </script>
 <noscript><meta http-equiv="refresh" content="0; url={target_attr}"></noscript>
@@ -282,9 +290,9 @@ def page(river: dict, slug: str, site: str, image: str, m: dict) -> str:
     desc = (f"Transverse drainage {river['id']} ({CONT.get(river.get('cont'), river.get('cont'))}). "
             f"Plugged at km {m['km']}: a lake of {_fmt(m['lake_km2'], ' km²')}, {m['depth']:.0f} m deep" +
             (f", {_fmt(m['vol'], ' km³')}." if m["vol"] is not None else "."))
-    target = site + "?td=" + river["id"].replace(" ", "%20")
+    target = site + "?td=" + quote(river["id"], safe="")
     return PAGE.format(title=html.escape(title), desc=html.escape(desc), image=html.escape(image),
-                       url=html.escape(target), target=json.dumps(target),
+                       url=html.escape(target), target=json.dumps(target).replace("<", "\\u003c"), crawlers=CRAWLERS,
                        target_attr=html.escape(target), title_body=html.escape(name))
 
 
@@ -333,28 +341,32 @@ def write_previews(out: Path, data: Path, site: str | None = None, images: str |
     def stale(pid):
         f = man[pid]["f"]
         img, pg, prof = out / "og" / f"{f}.jpg", out / "r" / f"{f}.html", out / "profiles" / f"{f}.json"
+        if not prof.exists():
+            return False                       # listed but gone: nothing to draw from
         return force or not img.exists() or not pg.exists() or img.stat().st_mtime < prof.stat().st_mtime
 
+    unknown = [pid for pid in (ids or []) if pid not in man]
+    if unknown:
+        log(f"previews: not in the manifest, skipped: {', '.join(unknown[:5])}{' ...' if len(unknown) > 5 else ''}")
     todo = [pid for pid in (ids or sorted(man)) if pid in man and stale(pid)]
     t0, errs = time.time(), 0
     log(f"previews: {len(todo)} of {len(man)} rivers to draw ({workers} workers)")
     jobs = [(pid, man[pid]["f"], rivers.get(pid, {"id": pid})) for pid in todo]
     args = (str(out), str(data), site, images, str(out))
-    if jobs:
-        if workers > 1:
-            ex = ProcessPoolExecutor(workers, initializer=_init, initargs=args)
-            results = ex.map(_one, jobs, chunksize=4)
-        else:
-            _init(*args)
-            results = map(_one, jobs)
+    def report(results):
+        nonlocal errs
         for n, (pid, slug, err, m) in enumerate(results, 1):
             if err:
                 errs += 1
                 log(f"  [{n}/{len(jobs)}] ERROR preview {pid}: {err[:150]}")
             if n % 500 == 0:
                 log(f"  previews {n}/{len(jobs)} ({time.time() - t0:.0f}s)")
-        if workers > 1:
-            ex.shutdown()
+    if jobs and workers > 1:
+        with ProcessPoolExecutor(workers, initializer=_init, initargs=args) as ex:
+            report(ex.map(_one, jobs, chunksize=4))
+    elif jobs:
+        _init(*args)
+        report(map(_one, jobs))
     done = {v["f"] for v in man.values() if (out / "r" / f"{v['f']}.html").exists()}   # every river with a page
     write_atomic(idx, json.dumps({"format": 1, "site": site, "images": images, "pages": sorted(done)}, separators=(",", ":")))
     log(f"previews: {len(todo) - errs} drawn, {errs} errors, {time.time() - t0:.0f}s; og.json lists {len(done)}")

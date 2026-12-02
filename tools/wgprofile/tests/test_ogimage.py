@@ -44,3 +44,66 @@ def test_a_lake_that_holds_is_unchanged(tmp_path):
     prof = setup(tmp_path, notch_m=90)
     Z, lk, row, col, res, big, level, leaked = _lake(prof, tmp_path, k=95, r=500, level=60)
     assert not leaked and level == 60
+
+
+# ---- share pages
+import html as _html
+import json as _json
+import re as _re
+
+from wgprofile.ogimage import CRAWLERS, page
+
+M = {"km": 12.0, "lake_km2": 5.5, "depth": 40, "vol": 0.1}
+
+
+def test_share_page_escapes_names_and_ids():
+    river = {"id": 'a&b#c </script><script>alert(1)//', "name": '"Q" <x> River', "cont": "EU"}
+    pg = page(river, "a_b", "https://example.org/map/", "https://example.org/data/og/a_b.jpg", M)
+    script = pg[pg.index("<script>") + 8:pg.index("</script>")]
+    assert "</script" not in script.lower() and "<script" not in script.lower()   # can't break out
+    target = _json.loads(_re.search(r'location\.replace\(("[^"]*")', script).group(1).replace("\\u003c", "<"))
+    assert target == "https://example.org/map/?td=a%26b%23c%20%3C%2Fscript%3E%3Cscript%3Ealert%281%29%2F%2F"
+    assert 'content="&quot;Q&quot; &lt;x&gt; River: elevation profile"' in pg
+
+
+def crawler(ua):
+    pat = CRAWLERS[1:CRAWLERS.rindex("/")]
+    return bool(_re.search(pat, ua, _re.I))
+
+
+def test_only_preview_crawlers_stay_on_the_share_page():
+    stay = [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) "
+        "Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0",            # iMessage
+        "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+        "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+        "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)",
+        "WhatsApp/2.23.20.0", "TelegramBot (like TwitterBot)", "Mozilla/5.0 (compatible; Discordbot/2.0)",
+        "Twitterbot/1.0", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ]
+    go = [
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+        "Mobile/15E148 [LinkedInApp]/9.29.5",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Pinterest for iOS/11.1",
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ3A; wv) AppleWebKit/537.36 Chrome/120.0 Mobile "
+        "Safari/537.36 Telegram-Android/10.2.6",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Slack/4.36.140 Chrome/120.0 Electron/28.1 Safari/537.36",
+        "Mozilla/5.0 (Linux; Android 12; CUBOT KINGKONG 7) AppleWebKit/537.36 Chrome/119.0 Mobile Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 Version/17.1 Mobile Safari/604.1",
+    ]
+    assert [ua for ua in stay if not crawler(ua)] == []
+    assert [ua for ua in go if crawler(ua)] == []
+
+
+def test_preview_step_survives_a_missing_profile(tmp_path):
+    from wgprofile.ogimage import write_previews
+    out = tmp_path / "out"
+    (out / "r").mkdir(parents=True)
+    (out / "manifest.json").write_text(_json.dumps({"profiles": {"TD 1": {"f": "td_1"}}}))
+    (out / "rivers.json").write_text(_json.dumps({"rivers": [{"id": "TD 1"}]}))
+    # td_1's profile file is gone: nothing to draw, but og.json is still written
+    assert write_previews(out, tmp_path / "data", "https://e.org/", "https://e.org/d/", workers=1,
+                          ids=["TD 1", "TD 9"], log=lambda *a: None) == 0
+    assert _json.loads((out / "og.json").read_text())["pages"] == []

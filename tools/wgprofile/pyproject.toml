@@ -12,13 +12,22 @@ dependencies = [
     "shapely>=2.0",
     "requests>=2.31",
     "pillow>=10",
+    "geopandas>=0.14",     # pyogrio.read_dataframe returns GeoDataFrames (river lines)
+    "matplotlib>=3.8",     # link-preview images
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "pytest-cov>=5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["wgprofile"]
+omit = ["wgprofile/osm.py", "wgprofile/__main__.py"]   # osm.py: not wired in yet (see the notes)
+
+[tool.coverage.report]
+fail_under = 55        # raise as coverage grows; CI fails if it drops below
 
 [project.scripts]
 wgprofile = "wgprofile.cli:main"

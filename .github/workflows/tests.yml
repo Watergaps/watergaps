@@ -16,7 +16,7 @@ jobs:
           cache: pip
           cache-dependency-path: tools/wgprofile/pyproject.toml
       - run: pip install -e "tools/wgprofile[test]"
-      - run: pytest -q tools/wgprofile/tests
+      - run: cd tools/wgprofile && pytest -q --cov --cov-report=term-missing:skip-covered
 
   page:
     name: Page script (syntax)

@@ -3,3 +3,4 @@ tools/wgprofile/data/
 tools/wgprofile/out/
 __pycache__/
 tools/wgprofile/out_*/
+.coverage

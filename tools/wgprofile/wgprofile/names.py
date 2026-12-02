@@ -40,12 +40,24 @@ def lookup(prof: dict, radius_m: float = 150, span_km: float = 3.0, log=print) -
          f'(around:{radius_m:.0f},{poly});out tags geom;')
     for url in ENDPOINTS:
         try:
-            r = requests.post(url, data={"data": q}, headers={"User-Agent": UA}, timeout=(10, 45))
+            # read timeout above the query's own [timeout:60], so slow answers aren't abandoned
+            r = requests.post(url, data={"data": q}, headers={"User-Agent": UA}, timeout=(10, 75))
             if r.status_code != 200:
+                if r.status_code in (429, 503, 504):      # busy: back off before the next server
+                    time.sleep(min(60.0, float(r.headers.get("Retry-After") or 10)))
                 continue
-            els = r.json().get("elements", [])
+            j = r.json()
+            # Overpass reports a query that failed on the server (timed out, out of
+            # memory) as HTTP 200 with a "remark" and no elements: that is a failure,
+            # not "no named river here", and must not be cached as one.
+            if "error" in str(j.get("remark", "")).lower():
+                log(f"  Overpass {url.split('/')[2]}: {j['remark'][:80]}")
+                time.sleep(5.0)
+                continue
+            els = j.get("elements", [])
             break
         except (requests.RequestException, ValueError):
+            time.sleep(5.0)
             continue
     else:
         return None
