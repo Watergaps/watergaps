@@ -85,3 +85,38 @@ test('a region in a link is added to your regions and filters the list', async (
   const regions = await page.evaluate(() => JSON.parse(localStorage.getItem('wgp-regions')));
   expect(regions.map((g) => g.name)).toEqual(['Box']);
 });
+
+test('a note typed just before moving on is saved on its own river', async ({ page }) => {
+  await page.goto(url(R1, '&list=1'));
+  await expect(page.locator('#wgp-title')).toContainText('River 1');
+  await page.locator('#wgp-rv-note-btn').click();
+  await page.locator('#wgp-rv-note').type('gorge looks right');
+  await page.locator('#wgp-rv-fwd').click();                // within the 0.4 s before the note is saved
+  await expect(page.locator('#wgp-title')).toContainText('River 2');
+  await page.waitForTimeout(700);
+  const notes = await page.evaluate(() => JSON.parse(localStorage.getItem('wgp-notes') || '{}'));
+  expect(notes).toEqual({ [R1]: 'gorge looks right' });
+});
+
+test('shortcuts still work after using a slider with the mouse', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(lakeInfo(page)).toContainText('Plug km');
+  const plugKm = async () => (await lakeInfo(page).innerText()).match(/Plug km ([\d.]+)/)[1];
+  const before = await plugKm();
+  await page.locator('#wgp-level').click();                 // the water level, with the mouse
+  await page.waitForTimeout(600);                           // (keys wait 0.5 s after a river opens)
+  await page.keyboard.press('0');                           // 0: plug at the published pour point
+  await expect.poll(plugKm).not.toBe(before);
+});
+
+test('while the next river fails to load, nothing is recorded on the previous one', async ({ page }) => {
+  await page.route(/2_1_1_poss_td\.json/, (r) => r.fulfill({ status: 404, body: '' }));
+  await page.goto(url(R1, '&list=1'));
+  await expect(lakeInfo(page)).toContainText('Plug km');
+  await page.locator('#wgp-rv-fwd').click();
+  await expect(page.locator('#wgp .msg')).toContainText('Could not load this profile');
+  await expect(page.locator('#wgp-outlets')).toBeHidden();
+  await page.locator('#wgp-review button[data-rv=published]').click({ force: true });
+  const picks = await page.evaluate(() => JSON.parse(localStorage.getItem('wgp-picks') || '{}'));
+  expect(picks).toEqual({});
+});

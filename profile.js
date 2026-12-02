@@ -248,7 +248,7 @@
             <input type="range" id="wgp-plug" min="0" max="4" step="1" value="0"></label><b id="wgp-plug-v">0.5 km</b>
           <button id="wgp-set-btn" title="How basin outlets are detected and the prediction matched (thresholds)">⚙ Detection</button><span id="wgp-set-badge" class="custom" title="The detection settings differ from the defaults" style="display:none">custom</span>
           <span id="wgp-flags" style="color:#666"></span>
-          <span id="wgp-ppstatus" style="font-weight:600"></span><span class="wgp-help wgp-i" data-help="predict" title="How is this predicted?">ⓘ</span>
+          <span id="wgp-ppstatus" style="font-weight:600"></span><span class="wgp-help wgp-i" data-help="predict" aria-label="How is this predicted?">ⓘ</span>
           <span class="sp"></span>
           <button class="wgp-zoomout" title="Show the whole profile (or double-click the chart)" style="display:none">Zoom out</button>
         </div>
@@ -493,11 +493,29 @@
       });
     }).catch(function (e) {
       if (my !== seq) return;
+      // Nothing of the previous river may stay: its lake and marks on the map, its
+      // candidates, or its data behind the review buttons.
+      clearLake(); if (mapSrc) mapSrc.clear(); if (markSrc) markSrc.clear(); hoverDot = hoverXs = null;
+      D = null; document.getElementById('wgp-outlets').classList.add('hide');
       document.getElementById('wgp-sub').textContent = '';
       document.getElementById('wgp-prof').innerHTML = '';
       root.querySelector('.main').insertAdjacentHTML('afterbegin', '<div class="msg">Could not load this profile (' + e.message + ').</div>');
     });
   }
+  // A slider or dropdown used with the mouse gives the keyboard back afterwards, or it
+  // keeps focus and swallows the shortcuts (arrows move the slider, N/P/Enter do
+  // nothing). Used from the keyboard (Tab, then arrows) it keeps focus.
+  (function () {
+    var byPointer = false, sel = '#wgp input[type=range], #wgp select, #wgp-rl select';
+    document.addEventListener('pointerdown', function (e) { byPointer = !!(e.target.matches && e.target.matches(sel)); }, true);
+    document.addEventListener('keydown', function () { byPointer = false; }, true);
+    var release = function (e) { if (byPointer && e.target.matches && e.target.matches(sel)) { e.target.blur(); byPointer = false; } };
+    document.addEventListener('change', release, true);
+    document.addEventListener('pointerup', function (e) { if (e.target.matches && e.target.matches('#wgp input[type=range]')) release(e); }, true);
+  })();
+  // The river on screen is the one asked for (not still loading, nor failed to load):
+  // only then may picks and review decisions be recorded for it.
+  function shown() { return !!D && D.id === currentId; }
   function close() {
     seq++; currentId = null; restore = pinS = null;
     mapArrowKeys(true);
@@ -1055,7 +1073,7 @@
       return '<tr class="' + (near(o.s) ? 'picked' : '') + (hl ? ' hl' : '') + '" data-rank="' + (r + 1) + '" style="cursor:pointer" title="Select #' + (r + 1) + ' (key ' + (r + 1) + ')"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
         '<td class="n k" title="' + Math.abs(dpp).toFixed(1) + ' km ' + (dpp >= 0 ? 'downstream' : 'upstream') + ' of the published pour point">' + (dpp >= 0 ? '+' : '−') + Math.abs(dpp).toFixed(1) + '</td>' +
         '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (bigOpen(o.k) ? '<span data-tip="No closed basin within the largest search area: probably no lake">–</span>' : o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0) + ' km²') + '</td>' +
-        '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict" title="Predicted pour point">◆</span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
+        '<td>' + (o.predicted ? '<span class="wgp-help" data-help="predict" aria-label="Predicted pour point">◆</span>' : o.weak ? '<span class="k" title="Below the basin-outlet thresholds">weak</span>' : '') + '</td>' +
         '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
         (near(o.s) ? 'Picked: click to remove' : 'Add to your picks (you can pick several)') + '">' + (near(o.s) ? '✓ Picked' : 'Pick') + '</button></td></tr>';
     }).join('');
@@ -1310,7 +1328,7 @@
       if (open) document.getElementById('wgp-rv-note').focus();
     });
     box.addEventListener('click', function (ev) {
-      var b = ev.target.closest('button'); if (!b || !D) return;
+      var b = ev.target.closest('button'); if (!b || !shown()) return;
       if (b.dataset.rv) return decide(b.dataset.rv);
       var act = b.dataset.act;
       if (act === 'unpick') removePick(+b.dataset.n);
@@ -1323,10 +1341,12 @@
     });
     var note = document.getElementById('wgp-rv-note'), nt = 0, dirty = false;
     note.addEventListener('input', function () {
-      var td = note.dataset.td; if (!td) return;
+      // The river and the text as typed: by the time the save runs, the box may
+      // already show the next river's note.
+      var td = note.dataset.td, v = note.value.trim(); if (!td) return;
       clearTimeout(nt);
       nt = setTimeout(function () {
-        var n = getNotes(), v = note.value.trim();
+        var n = getNotes();
         if (v) n[td] = v; else delete n[td];
         putNotes(n); if (!dirty) { markUnsaved(); dirty = true; } renderReview();
       }, 400);
@@ -1756,7 +1776,7 @@
     });
     q('wgp-lake-spill').addEventListener('click', function () { if (lake.k != null) setPlug(lake.k, null); });
     q('wgp-outlets').addEventListener('click', function (ev) {
-      if (!D) return;
+      if (!shown()) return;
       var b = ev.target.closest('button');
       if (!b) {   // a click on a row (not its buttons) selects that candidate
         var tr = ev.target.closest('tr[data-rank]');

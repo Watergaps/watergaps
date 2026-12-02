@@ -7,11 +7,24 @@ from wgprofile import cli
 from wgprofile.net import write_atomic
 
 
-# ---- push: data, then the index files, then prune
-def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
+# ---- push: data, then the index files, then prune; never wipes the bucket
+class _Done:
+    def __init__(self, rc=0, out=""):
+        self.returncode, self.stdout = rc, out
+
+
+def _push_env(monkeypatch, tmp_path, local=10, published=None, rc=0):
     calls = []
+    (tmp_path / "manifest.json").write_text(json.dumps({"profiles": {f"TD {i}": {} for i in range(local)}}))
     monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/rclone")
-    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: calls.append(cmd) or 0)
+    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: calls.append(cmd) or rc)
+    pub = json.dumps({"profiles": {f"TD {i}": {} for i in range(published)}}) if published is not None else ""
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: _Done(0 if published is not None else 1, pub))
+    return calls
+
+
+def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
+    calls = _push_env(monkeypatch, tmp_path)
     cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1"])
     assert [c[1] for c in calls] == ["copy", "copy", "sync"]
     data, index, prune = calls
@@ -20,17 +33,40 @@ def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
         assert "/" + f in index
     assert "--include" not in data and "--exclude" not in index        # index step: only the index files
     for c in (data, prune):
-        assert ".state/**" in c and "debug/**" in c                    # never published
+        for pat in (".state/**", "debug/**", "*.tmp", "*.part"):
+            assert pat in c                                             # never published
+    assert prune[prune.index("--max-delete") + 1] == "100"
     assert all("--s3-no-check-bucket" in c for c in calls)
 
 
 def test_push_stops_at_the_first_failed_step(monkeypatch, tmp_path):
-    calls = []
-    monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/rclone")
-    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: calls.append(cmd) or 3)
+    calls = _push_env(monkeypatch, tmp_path, rc=3)
     with pytest.raises(SystemExit) as e:
         cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1", "--dry-run"])
     assert e.value.code == 3 and len(calls) == 1 and "--dry-run" in calls[0]   # never prunes after a failure
+
+
+def test_push_refuses_to_shrink_the_published_set(monkeypatch, tmp_path):
+    calls = _push_env(monkeypatch, tmp_path, local=40, published=5000)     # e.g. a fresh out/ on a new machine
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1"])
+    assert "would delete" in str(e.value.code) and calls == []
+    cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1", "--allow-shrink", "--max-delete", "6000"])
+    assert len(calls) == 3 and calls[2][calls[2].index("--max-delete") + 1] == "6000"
+
+
+def test_push_needs_a_manifest(monkeypatch, tmp_path):
+    calls = _push_env(monkeypatch, tmp_path)
+    (tmp_path / "manifest.json").unlink()
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1"])
+    assert "not found" in str(e.value.code) and calls == []
+
+
+def test_a_first_push_needs_no_published_manifest(monkeypatch, tmp_path):
+    calls = _push_env(monkeypatch, tmp_path, local=10, published=None)
+    cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1"])
+    assert len(calls) == 3
 
 
 # ---- a compute pass: what each outcome leaves in the state file

@@ -522,22 +522,44 @@ def cmd_status(a):
 INDEX_FILES = ("manifest.json", "rivers.json", "lakes.json", "og.json")
 
 
+def _published_count(remote: str) -> int | None:
+    """How many profiles the published manifest lists (None if there is none yet)."""
+    r = subprocess.run(["rclone", "cat", remote.rstrip("/") + "/manifest.json", "--s3-no-check-bucket"],
+                       capture_output=True, text=True)
+    try:
+        return len(json.loads(r.stdout)["profiles"]) if r.returncode == 0 else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def cmd_push(a):
     if not shutil.which("rclone"):
         sys.exit("rclone not found: install it from https://rclone.org/downloads/")
+    # Guard against wiping the bucket: the last step deletes what out/ doesn't have, so a
+    # fresh or partial out/ (a new machine, a mistyped --out) must not be pushed blindly.
+    man = a.out / "manifest.json"
+    if not man.exists():
+        sys.exit(f"{man} not found: nothing to publish (is --out right?)")
+    local = len(json.loads(man.read_text())["profiles"])
+    published = _published_count(a.remote)
+    if published and local < 0.9 * published and not a.allow_shrink:
+        sys.exit(f"{a.out} lists {local:,} profiles but {a.remote} has {published:,}: pushing would delete the "
+                 f"difference. Check --out, or add --allow-shrink if that is intended.")
     # --s3-no-check-bucket: a token limited to one bucket may not create buckets (403 otherwise)
     common = ["--checksum", "--retries", "10", "--low-level-retries", "20", "--transfers", "8", "--progress",
               "--s3-no-check-bucket"]
     if a.dry_run:
         common.append("--dry-run")
     # 1. the data (profiles, terrain, previews), without the index files; nothing is deleted yet
-    keep_local = ["--exclude", ".state/**", "--exclude", "debug/**"]     # never published
+    keep_local = ["--exclude", ".state/**", "--exclude", "debug/**",     # never published
+                  "--exclude", "*.tmp", "--exclude", "*.part"]
     data = ["rclone", "copy", str(a.out), a.remote] + keep_local + \
            [x for f in INDEX_FILES for x in ("--exclude", "/" + f)] + common
     # 2. the index files
     index = ["rclone", "copy", str(a.out), a.remote] + [x for f in INDEX_FILES for x in ("--include", "/" + f)] + common
     # 3. then remove what out/ no longer has (the index no longer points to it)
-    prune = ["rclone", "sync", str(a.out), a.remote] + keep_local + common
+    #    at most --max-delete files: rclone stops with an error past that
+    prune = ["rclone", "sync", str(a.out), a.remote, "--max-delete", str(a.max_delete)] + keep_local + common
     for cmd in (data, index, prune):
         print(" ".join(cmd), flush=True)
         rc = subprocess.call(cmd)
@@ -573,6 +595,9 @@ def main(argv=None):
     s = sub.add_parser("push")
     s.add_argument("remote")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--max-delete", type=int, default=100, help="most files a push may delete (default 100)")
+    s.add_argument("--allow-shrink", action="store_true",
+                   help="push even though out/ lists far fewer profiles than the published manifest")
     a = ap.parse_args(argv)
     {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "push": cmd_push}[a.cmd](a)
 
