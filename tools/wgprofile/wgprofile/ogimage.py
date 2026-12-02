@@ -1,0 +1,286 @@
+"""Link-preview images (og:image) and share pages, one per river.
+
+A preview crawler (Slack, iMessage, mail, social sites) reads the og: tags of the
+page at a link and doesn't run JavaScript, so a river's link needs a page of its
+own with its own tags. For each river this writes
+
+    og/<slug>.jpg    1200 x 630: the river's elevation profile plugged at the #1
+                     predicted pour point, with its lake on the map and its numbers
+    r/<slug>.html    a tiny page with the og: tags that sends the visitor on to
+                     the map (/?td=<id>), keeping the link's other parameters
+
+The page is the river's default view: a link's plug or water level (km=, lvl=) still
+opens as shared, but the picture shows the #1 prediction.
+
+    python3 -m wgprofile.ogimage --site https://example.org/ --images https://cdn/profiles/v1/ ID [ID ...]
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
+import numpy as np  # noqa: E402
+from matplotlib.colors import LightSource  # noqa: E402
+from pyproj import Transformer  # noqa: E402
+from scipy import ndimage  # noqa: E402
+
+from .biglake import LowRes, _stretches, _tile_n  # noqa: E402
+from .dem import stores  # noqa: E402
+from .lakes import _grid, _rowcol  # noqa: E402
+from .spill import SpillParams, seed_stations  # noqa: E402
+
+W, H, DPI = 1200, 630, 100
+RIVER, SPILL, OUTLET, INK, MUTED = "#257de0", "#d8d0c0", "#f08c50", "#191919", "#666666"
+CONT = {"AF": "Africa", "AS": "Asia", "EU": "Europe", "NA": "North America", "SA": "South America",
+        "AU-WPAC": "Australia & W. Pacific"}
+
+
+def _fmt(x, unit):
+    return (f"{x:,.0f}" if x >= 100 else f"{x:.1f}" if x >= 10 else f"{x:.2f}") + unit
+
+
+def _lake(prof, out: Path, k: int, r: int, level: float):
+    """The lake behind a plug at spill index k filled to ``level``, on the grid the
+    page draws it on (the large-lake grid for a pass-3 outlet): (Z, mask, row, col)."""
+    s = prof["spill"]
+    big = next((o for o in ((s.get("big") or {}).get("outlets") or []) if o["k"] == k and int(o["r"]) == r), None)
+    g = s["big"]["grid"] if big else s["grid"]
+    Z = _grid(out, g)
+    row, col = _rowcol(prof, g)
+    res = g["res_m"]
+    i = s["i"][k]
+    ku, kd = seed_stations(row, col, i, r, SpillParams(res_m=res))
+    h, w = Z.shape
+    rr, cc = np.ogrid[0:h, 0:w]
+    plug = (rr - row[i]) ** 2 + (cc - col[i]) ** 2 <= (r / res) ** 2
+    m = (Z < level) & ~plug
+    if ku is not None and 0 <= row[ku] < h and 0 <= col[ku] < w:
+        m[max(0, row[ku] - 1):row[ku] + 2, max(0, col[ku] - 1):col[ku] + 2] = True
+        lab, _ = ndimage.label(m)
+        lk = lab == lab[row[ku], col[ku]]
+    else:
+        lk = np.zeros_like(m)
+    return Z, lk, row, col, res, big
+
+
+def _grid_of(prof, k, r):
+    """The terrain grid the page draws this plug's lake on."""
+    s = prof["spill"]
+    big = any(o["k"] == k and int(o["r"]) == r for o in ((s.get("big") or {}).get("outlets") or []))
+    return s["big"]["grid"] if big else s["grid"]
+
+
+def render(prof: dict, river: dict, out: Path, dst: Path, low, below: float = 2):
+    s = prof["spill"]
+    r = int(s.get("auto_plug_m", s["radii_m"][0]))
+    R = str(r)
+    skm, bed = np.asarray(prof["s_km"], float), np.asarray(prof["bed"], float)
+    si = np.asarray(s["i"])
+    st = _stretches(s, r)
+    k = st[0][2] if st else int(np.nanargmax([d if d not in (None, s["no_escape"]) else -1 for d in s["depth"][R]]))
+    depth, area = s["depth"][R][k], s["lake_km2"][R][k]
+    i = s["i"][k]
+    level = bed[i] + depth - below
+    Z, lk, row, col, res, big = _lake(prof, out, k, r, level)
+    vol = big["vol_km3"] if big and big.get("vol_km3") is not None else float(np.clip(level - Z[lk], 0, None).sum()) * res * res / 1e9
+    lake_km2 = float(lk.sum()) * res * res / 1e6
+    # On flat ground the saved terrain (whole metres, coarser cells) can leave only a
+    # puddle at the page's level while the pour-point search (30 m, fractional heights)
+    # found a real lake just below the spill level: then quote the search's numbers and
+    # say the lake is too shallow to draw at this scale (never fill to the spill level:
+    # there the water is already getting around the plug).
+    shallow = lake_km2 < 1 and area is not None and area >= 1 and area > 3 * lake_km2
+    if shallow:
+        lake_km2, vol = float(area), None
+
+    fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
+    fig.patch.set_facecolor("white")
+    pp = prof.get("pp") or {}
+
+    # The map across the top: the lake on shaded relief, framed at the panel's shape.
+    # Terrain comes from the river's own grid when the frame fits inside it, else from
+    # low-resolution Copernicus (the preview needs only ~1,200 px across), so the map
+    # never runs out of terrain.
+    MAP = [0.0, 0.36, 1.0, 0.64]
+    PX = int(MAP[2] * W)
+    aspect = (MAP[2] * W) / (MAP[3] * H)
+    ys, xs = np.nonzero(lk) if lk.any() else (np.array([row[i]]), np.array([col[i]]))
+    pts_y = np.concatenate([ys, [row[i]]] + ([[row[pp["i"]]]] if pp.get("i") is not None else []))
+    pts_x = np.concatenate([xs, [col[i]]] + ([[col[pp["i"]]]] if pp.get("i") is not None else []))
+    hh = (np.ptp(pts_y) + 1) * res * 1.3 + 4000          # metres, with a margin
+    ww = (np.ptp(pts_x) + 1) * res * 1.15 + 4000
+    ww, hh = max(ww, hh * aspect), max(hh, ww / aspect)
+    g = _grid_of(prof, k, r)
+    cxm = g["x0"] + (pts_x.min() + pts_x.max()) / 2 * res
+    cym = g["y1"] - (pts_y.min() + pts_y.max()) / 2 * res
+    cell = ww / PX
+    nx, ny = PX, int(round(hh / cell))
+    gx = cxm - ww / 2 + (np.arange(nx) + 0.5) * cell
+    gy = cym + hh / 2 - (np.arange(ny) + 0.5) * cell
+    GX, GY = np.meshgrid(gx, gy)
+    fr, fc = (g["y1"] - GY) / res, (GX - g["x0"]) / res
+    inside = (fr >= 0) & (fr <= Z.shape[0] - 1) & (fc >= 0) & (fc <= Z.shape[1] - 1)
+    if inside.all():
+        z = ndimage.map_coordinates(Z.astype(float), [fr, fc], order=1)
+    else:
+        lon, lat = Transformer.from_crs(f"EPSG:{g['epsg']}", "EPSG:4326", always_xy=True).transform(GX.ravel(), GY.ravel())
+        z = low.sample(np.asarray(lon), np.asarray(lat), _tile_n(max(cell, 90))).reshape(GX.shape).astype(float)
+        z[~np.isfinite(z)] = 0.0                  # ocean
+        zi = ndimage.map_coordinates(Z.astype(float), [np.clip(fr, 0, Z.shape[0] - 1), np.clip(fc, 0, Z.shape[1] - 1)], order=1)
+        if cell < 300:
+            z[inside] = zi[inside]                # the finer data where we have it
+    lake_d = ndimage.map_coordinates(lk.astype(float), [fr, fc], order=0, cval=0) > 0.5
+    shade = LightSource(azdeg=315, altdeg=40).hillshade(z, vert_exag=3 if cell < 500 else 6, dx=cell, dy=cell)
+    sea = z <= 0
+    mx = fig.add_axes(MAP)
+    mx.imshow(shade, cmap="gray", vmin=-0.1, vmax=1.25, interpolation="bilinear", aspect="equal")
+    mx.imshow(np.ma.masked_where(~sea, np.ones_like(z)), cmap=matplotlib.colors.ListedColormap(["#c9dcec"]), interpolation="nearest", aspect="equal")
+    mx.imshow(np.ma.masked_where(~lake_d, np.ones_like(z)), cmap=matplotlib.colors.ListedColormap([RIVER]), alpha=0.8, interpolation="nearest", aspect="equal")
+    to_px = lambda r_, c_: ((g["x0"] + np.asarray(c_) * res - (cxm - ww / 2)) / cell - 0.5,
+                            ((cym + hh / 2) - (g["y1"] - np.asarray(r_) * res)) / cell - 0.5)
+    rx, ry = to_px(row, col)
+    mx.plot(rx, ry, color="#0b3d91", lw=1.4)
+    marks = [to_px(row[i], col[i])]
+    if pp.get("i") is not None:
+        px_, py_ = to_px(row[pp["i"]], col[pp["i"]]); marks.append((px_, py_))
+        mx.plot([px_], [py_], marker="o", ms=11, mfc="white", mec=INK, mew=2.2)
+    mx.plot([marks[0][0]], [marks[0][1]], marker="D", ms=11, color=INK, mec="white", mew=1.8)
+    mx.set_xlim(-0.5, nx - 0.5); mx.set_ylim(ny - 0.5, -0.5)
+    mx.set_axis_off()
+
+    # Name and numbers in the map corner that covers the least lake and no marker; the
+    # credit line goes in a bottom corner they leave free.
+    bw, bh = int(0.47 * nx), int(0.44 * ny)
+    def cost(left, top):
+        rs = slice(0, bh) if top else slice(ny - bh, ny)
+        cs = slice(0, bw) if left else slice(nx - bw, nx)
+        c = int(lake_d[rs, cs].sum())
+        for mx_, my_ in marks:
+            if ((my_ < bh) if top else (my_ >= ny - bh)) and ((mx_ < bw) if left else (mx_ >= nx - bw)):
+                c += 10 ** 9
+        return c
+    left, top = min([(True, True), (False, True), (True, False), (False, False)], key=lambda q: (cost(*q), q != (True, True)))
+    xa, ha = (0.025, "left") if left else (0.975, "right")
+    name = river.get("name") or "Unnamed river"
+    where = " · ".join(x for x in (CONT.get(river.get("cont"), river.get("cont")),
+                                   (river["basin"] + " basin") if river.get("basin") else "") if x)
+    box = dict(boxstyle="round,pad=0.55", fc="white", ec="none", alpha=0.92)
+    stats = (f"Lake {_fmt(lake_km2, ' km²')} · {depth:.0f} m deep · " +
+             ("too shallow to draw at this scale" if shallow else _fmt(vol, ' km³')) + f" · plug at km {skm[i]:.1f}\n{where}")
+    y_top, y_bot = MAP[1] + MAP[3], MAP[1]
+    if top:
+        fig.text(xa, y_top - 0.045, name, fontsize=26, fontweight="bold", color=INK, va="top", ha=ha, bbox=box)
+        fig.text(xa, y_top - 0.165, stats, fontsize=13, color=INK, va="top", ha=ha, multialignment=ha, linespacing=1.5, bbox=box)
+    else:
+        fig.text(xa, y_bot + 0.035, stats, fontsize=13, color=INK, va="bottom", ha=ha, multialignment=ha, linespacing=1.5, bbox=box)
+        fig.text(xa, y_bot + 0.175, name, fontsize=26, fontweight="bold", color=INK, va="bottom", ha=ha, bbox=box)
+    cl = not left if not top else not left        # the other side, at the bottom
+    fig.text(0.015 if cl else 0.985, y_bot + 0.025, f"{ww / 1000:,.0f} km across · watergaps.com · Copernicus GLO-30",
+             fontsize=9.5, color=MUTED, ha="left" if cl else "right", va="bottom",
+             bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="none", alpha=0.85))
+
+    # the profile across the bottom: bed, spill level, outlets, the plug and the published pour point
+    ax = fig.add_axes([0.05, 0.075, 0.93, 0.255])
+    ss = skm[si]
+    sd = np.array([np.nan if d in (None, s["no_escape"]) else d for d in s["depth"][R]], float)
+    top = bed[si] + np.nan_to_num(sd)
+    ax.fill_between(ss, bed[si], top, step="mid", color=SPILL, lw=0)
+    ok = [j for j in range(len(ss)) if any(a <= j <= b for a, b, _ in st[:3])]
+    for j in ok:
+        ax.fill_between([ss[j] - 0.5, ss[j] + 0.5], bed[si[j]], top[j], color=OUTLET, lw=0)
+    lo = np.nanmin(bed) - 0.08 * (np.nanmax(top) - np.nanmin(bed))
+    ax.fill_between(skm, lo, bed, color=RIVER, lw=0)
+    ax.axvline(skm[i], color=RIVER, lw=2.5)
+    ax.plot([skm[i]], [bed[i]], marker="D", ms=10, color=INK, mec="white", mew=1.5, zorder=5)
+    if pp.get("s_km") is not None:
+        ax.axvline(pp["s_km"], color=MUTED, lw=1.2, ls=(0, (3, 3)))
+        ax.plot([pp["s_km"]], [np.interp(pp["s_km"], skm, bed)], marker="o", ms=10, mfc="white", mec=INK, mew=2, zorder=5)
+    ax.set_xlim(skm[0], skm[-1])
+    ax.set_ylim(lo, np.nanmax(top) + 0.05 * (np.nanmax(top) - lo))
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    ax.tick_params(labelsize=10, colors=MUTED)
+    ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(3))
+    ax.text(1.0, -0.2, "km", transform=ax.transAxes, fontsize=10, color=MUTED, ha="right", va="top")
+    ax.text(-0.005, 1.0, "m", transform=ax.transAxes, fontsize=10, color=MUTED, ha="right", va="bottom")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(dst, dpi=DPI, facecolor="white", pil_kwargs={"quality": 85, "optimize": True})
+    plt.close(fig)
+    return {"km": round(float(skm[i]), 1), "lake_km2": lake_km2, "depth": depth, "vol": vol}
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>{title}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Global Transverse Drainages">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:image" content="{image}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:url" content="{url}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="{desc}">
+<script>
+// People go on to the map; link-preview crawlers stay to read the tags above. Some run
+// this script (iMessage loads the page in WebKit, identifying as facebookexternalhit /
+// Twitterbot), so they are recognised by their user agent.
+if (!/bot|crawler|spider|preview|facebookexternalhit|facebot|embedly|slack|whatsapp|telegram|discord|linkedin|skype|pinterest/i.test(navigator.userAgent))
+  location.replace({target} + (location.search ? '&' + location.search.slice(1) : '') + location.hash);
+</script>
+<noscript><meta http-equiv="refresh" content="0; url={target_attr}"></noscript>
+</head><body><p><a href="{target_attr}">Open {title_body} on the map</a></p></body></html>
+"""
+
+
+def page(river: dict, slug: str, site: str, image: str, m: dict) -> str:
+    name = river.get("name") or "Unnamed river"
+    title = f"{name}: elevation profile"
+    desc = (f"Transverse drainage {river['id']} ({CONT.get(river.get('cont'), river.get('cont'))}). "
+            f"Plugged at km {m['km']}: a lake of {_fmt(m['lake_km2'], ' km²')}, {m['depth']:.0f} m deep" +
+            (f", {_fmt(m['vol'], ' km³')}." if m["vol"] is not None else "."))
+    target = site + "?td=" + river["id"].replace(" ", "%20")
+    return PAGE.format(title=html.escape(title), desc=html.escape(desc), image=html.escape(image),
+                       url=html.escape(target), target=json.dumps(target),
+                       target_attr=html.escape(target), title_body=html.escape(name))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ids", nargs="+")
+    ap.add_argument("--out", type=Path, default=Path(os.environ.get("WGPROFILE_OUT", "out")))
+    ap.add_argument("--site", required=True, help="the map's address, ending in /")
+    ap.add_argument("--images", required=True, help="where og/<slug>.jpg is served from, ending in /")
+    ap.add_argument("--pages", type=Path, required=True, help="directory to write r/<slug>.html into")
+    ap.add_argument("--data", type=Path, default=Path(os.environ.get("WGPROFILE_DATA", "data")), help="cache dir (low-res terrain)")
+    a = ap.parse_args()
+    man = json.loads((a.out / "manifest.json").read_text())["profiles"]
+    rv = json.loads((a.out / "rivers.json").read_text())["rivers"]
+    rivers = {x["id"]: x for x in (rv.values() if isinstance(rv, dict) else rv)}
+    low = LowRes(stores(a.data, log=lambda *x: None)["cop30"], a.data, log=lambda *x: None)
+    # og.json: the rivers that have a share page, so the page's Copy link can hand it out
+    idx = a.pages / "og.json"
+    done = set(json.loads(idx.read_text())["pages"]) if idx.exists() else set()
+    for pid in a.ids:
+        slug = man[pid]["f"]
+        prof = json.loads((a.out / "profiles" / f"{slug}.json").read_text())
+        m = render(prof, rivers[pid], a.out, a.out / "og" / f"{slug}.jpg", low)
+        (a.pages / "r").mkdir(parents=True, exist_ok=True)
+        (a.pages / "r" / f"{slug}.html").write_text(page(rivers[pid], slug, a.site, a.images + f"og/{slug}.jpg", m))
+        done.add(slug)
+        print(f"{pid}: og/{slug}.jpg, r/{slug}.html  (km {m['km']}, {_fmt(m['lake_km2'], ' km²')})")
+    idx.write_text(json.dumps({"format": 1, "pages": sorted(done)}, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()

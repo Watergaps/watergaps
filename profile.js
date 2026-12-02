@@ -38,6 +38,13 @@
   }
   var manifestReady = loadManifest(0)
     .catch(function (e) { manifest = {}; console.warn('[profile] no profiles found in ' + candidates.join(', '), e); });
+  // Share pages (og.json lists them): a river's page carries its link-preview tags
+  // (title, picture) and sends the visitor on to this map. Copy link hands it out.
+  var sharePages = {};
+  manifestReady.then(function () {
+    return fetch(BASE + 'og.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { (j && j.pages || []).forEach(function (s) { sharePages[s] = true; }); });
+  }).catch(function () {});
 
   // ------------------------------------------------------------ styles + DOM
   var css = `
@@ -2010,10 +2017,18 @@
     if (isExplore()) st.mode = 'explore';
     return tdLink(D.id, st);
   }
+  // The river's share page when it has one (same parameters, minus td), else the map link.
+  function shareUrl(id, link) {
+    var f = manifest && manifest[id] && manifest[id].f;
+    if (!f || !sharePages[f]) return link;
+    var q = new URL(link).searchParams; q.delete('td');
+    var s = q.toString().replace(/\+/g, '%20');
+    return new URL(BASE + 'r/' + f + '.html', location.href).href + (s ? '?' + s : '');
+  }
   document.getElementById('wgp-share').addEventListener('click', function () {
     if (!D) return;
-    var btn = this, url = shareLink();
-    if (url !== location.href) history.replaceState(history.state, '', url);
+    var btn = this, link = shareLink(), url = shareUrl(D.id, link);
+    if (link !== location.href) history.replaceState(history.state, '', link);   // the address bar keeps the map link
     var done = function () { btn.textContent = '✓ Link copied'; setTimeout(function () { btn.textContent = '🔗 Copy link'; }, 1800); };
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(url).then(done, function () { showShareInput(btn, url); });
