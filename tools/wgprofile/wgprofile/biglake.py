@@ -27,6 +27,7 @@ water-level slider.
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -127,7 +128,7 @@ class LowRes:
                 time.sleep(5 * (attempt + 1))
         z = np.round(z).astype(np.int16)
         f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".tmp.npy")
+        tmp = f.with_name(f"{f.stem}.{os.getpid()}.tmp.npy")   # own name per process: workers may fetch the same tile
         np.save(tmp, z)
         tmp.replace(f)
         return z

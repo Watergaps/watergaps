@@ -5,6 +5,11 @@
     wgprofile status                    counts per stage, recent failures
     wgprofile push   REMOTE             rclone sync out/ to e.g. r2:bucket/profiles/v1
 
+A run ends by rebuilding lakes.json (lake summary for the river list) and the link
+previews: og/<slug>.jpg and r/<slug>.html for every river whose profile is newer than
+its image (see ogimage.py). Previews need two addresses, given once and remembered in
+out/og.json: --site (the map) and --public-url (where out/ is published).
+
 Each run picks up where the last one stopped: finished DEM tiles and
 up-to-date profiles are never redone.
 """
@@ -409,6 +414,10 @@ def cmd_run(a):
     if not a.no_names:
         stage_names(a.data, a.out, recs)
     n = write_manifest(a.data, a.out)
+    from .lakes import write_lakes
+    write_lakes(a.out, min(a.workers, 4), log=log)
+    from .ogimage import write_previews
+    write_previews(a.out, a.data, site=a.site, images=a.public_url, workers=a.workers, log=log)
     log(f"done in {(time.time() - t0) / 60:.1f} min: {ok} computed, {err} errors; "
         f"manifest lists {n} profiles")
     if err or missing:
@@ -461,6 +470,8 @@ def main(argv=None):
             s.add_argument("--refresh", action="store_true", help="re-download the published layers")
             s.add_argument("--force", action="store_true", help="recompute every profile")
             s.add_argument("--no-names", action="store_true", help="skip OpenStreetMap name lookups")
+            s.add_argument("--site", help="the map's address, for link previews (remembered in out/og.json)")
+            s.add_argument("--public-url", help="where out/ is published, e.g. https://.../profiles/v1/ (remembered)")
     sub.add_parser("status")
     s = sub.add_parser("push")
     s.add_argument("remote")

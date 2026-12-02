@@ -12,11 +12,14 @@ own with its own tags. For each river this writes
 The page is the river's default view: a link's plug or water level (km=, lvl=) still
 opens as shared, but the picture shows the #1 prediction.
 
-    python3 -m wgprofile.ogimage --site https://example.org/ --images https://cdn/profiles/v1/ ID [ID ...]
+    python3 -m wgprofile.ogimage [--force] [ID ...]     (also the last step of `wgprofile run`)
+    first time: add --site https://the-map/ --public-url https://where-out-is-published/
 """
 from __future__ import annotations
 
 import argparse
+import time
+from concurrent.futures import ProcessPoolExecutor
 import html
 import json
 import os
@@ -35,6 +38,7 @@ from scipy import ndimage  # noqa: E402
 from .biglake import LowRes, _stretches, _tile_n  # noqa: E402
 from .dem import stores  # noqa: E402
 from .lakes import _grid, _rowcol  # noqa: E402
+from .net import write_atomic  # noqa: E402
 from .spill import SpillParams, seed_stations  # noqa: E402
 
 W, H, DPI = 1200, 630, 100
@@ -255,31 +259,93 @@ def page(river: dict, slug: str, site: str, image: str, m: dict) -> str:
                        target_attr=html.escape(target), title_body=html.escape(name))
 
 
+_W = {}
+
+
+def _init(out, data, site, images, pages):
+    _W.update(out=Path(out), site=site, images=images, pages=Path(pages),
+              low=LowRes(stores(Path(data), log=lambda *x: None)["cop30"], Path(data), log=lambda *x: None))
+
+
+def _one(job):
+    """Worker: one river's image and share page. Never raises."""
+    pid, slug, river = job
+    try:
+        out = _W["out"]
+        prof = json.loads((out / "profiles" / f"{slug}.json").read_text())
+        m = render(prof, river, out, out / "og" / f"{slug}.jpg", _W["low"])
+        (_W["pages"] / "r").mkdir(parents=True, exist_ok=True)
+        write_atomic(_W["pages"] / "r" / f"{slug}.html", page(river, slug, _W["site"], _W["images"] + f"og/{slug}.jpg", m))
+        return pid, slug, None, m
+    except Exception as e:
+        plt.close("all")
+        return pid, slug, f"{type(e).__name__}: {e}", None
+
+
+def write_previews(out: Path, data: Path, site: str | None = None, images: str | None = None,
+                   workers: int = 1, force: bool = False, ids=None, log=print) -> int:
+    """The pipeline's preview step: image and share page for every river whose profile
+    is newer than its image (or all with force, or just ``ids``), then og.json. The two
+    addresses are remembered in og.json, so they are given once. Returns the error count."""
+    out, data = Path(out), Path(data)
+    idx = out / "og.json"
+    old = json.loads(idx.read_text()) if idx.exists() else {}
+    site, images = site or old.get("site"), images or old.get("images")
+    if not site or not images:
+        log("previews: skipped (give --site and --public-url once; they are remembered in out/og.json)")
+        return 0
+    site, images = site.rstrip("/") + "/", images.rstrip("/") + "/"
+    if old.get("site") and (site, images) != (old.get("site"), old.get("images")):
+        force = True                                   # new addresses: every page changes
+    man = json.loads((out / "manifest.json").read_text())["profiles"]
+    rv = json.loads((out / "rivers.json").read_text())["rivers"]
+    rivers = {x["id"]: x for x in (rv.values() if isinstance(rv, dict) else rv)}
+
+    def stale(pid):
+        f = man[pid]["f"]
+        img, pg, prof = out / "og" / f"{f}.jpg", out / "r" / f"{f}.html", out / "profiles" / f"{f}.json"
+        return force or not img.exists() or not pg.exists() or img.stat().st_mtime < prof.stat().st_mtime
+
+    todo = [pid for pid in (ids or sorted(man)) if pid in man and stale(pid)]
+    done = {s for s in old.get("pages", []) if any(v["f"] == s for v in man.values())} if not force else set()
+    t0, errs = time.time(), 0
+    log(f"previews: {len(todo)} of {len(man)} rivers to draw ({workers} workers)")
+    jobs = [(pid, man[pid]["f"], rivers.get(pid, {"id": pid})) for pid in todo]
+    args = (str(out), str(data), site, images, str(out))
+    if jobs:
+        if workers > 1:
+            ex = ProcessPoolExecutor(workers, initializer=_init, initargs=args)
+            results = ex.map(_one, jobs, chunksize=4)
+        else:
+            _init(*args)
+            results = map(_one, jobs)
+        for n, (pid, slug, err, m) in enumerate(results, 1):
+            if err:
+                errs += 1
+                log(f"  [{n}/{len(jobs)}] ERROR preview {pid}: {err[:150]}")
+            else:
+                done.add(slug)
+            if n % 500 == 0:
+                log(f"  previews {n}/{len(jobs)} ({time.time() - t0:.0f}s)")
+        if workers > 1:
+            ex.shutdown()
+    done |= {man[p]["f"] for p in man if (out / "r" / f"{man[p]['f']}.html").exists() and not force}
+    write_atomic(idx, json.dumps({"format": 1, "site": site, "images": images, "pages": sorted(done)}, separators=(",", ":")))
+    log(f"previews: {len(todo) - errs} drawn, {errs} errors, {time.time() - t0:.0f}s; og.json lists {len(done)}")
+    return errs
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("ids", nargs="+")
+    ap.add_argument("ids", nargs="*", help="only these rivers (default: every river whose image is out of date)")
+    ap.add_argument("--force", action="store_true", help="redraw every river")
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--out", type=Path, default=Path(os.environ.get("WGPROFILE_OUT", "out")))
-    ap.add_argument("--site", required=True, help="the map's address, ending in /")
-    ap.add_argument("--images", required=True, help="where og/<slug>.jpg is served from, ending in /")
-    ap.add_argument("--pages", type=Path, required=True, help="directory to write r/<slug>.html into")
     ap.add_argument("--data", type=Path, default=Path(os.environ.get("WGPROFILE_DATA", "data")), help="cache dir (low-res terrain)")
+    ap.add_argument("--site", help="the map's address (remembered in out/og.json)")
+    ap.add_argument("--public-url", help="where out/ is published (remembered in out/og.json)")
     a = ap.parse_args()
-    man = json.loads((a.out / "manifest.json").read_text())["profiles"]
-    rv = json.loads((a.out / "rivers.json").read_text())["rivers"]
-    rivers = {x["id"]: x for x in (rv.values() if isinstance(rv, dict) else rv)}
-    low = LowRes(stores(a.data, log=lambda *x: None)["cop30"], a.data, log=lambda *x: None)
-    # og.json: the rivers that have a share page, so the page's Copy link can hand it out
-    idx = a.pages / "og.json"
-    done = set(json.loads(idx.read_text())["pages"]) if idx.exists() else set()
-    for pid in a.ids:
-        slug = man[pid]["f"]
-        prof = json.loads((a.out / "profiles" / f"{slug}.json").read_text())
-        m = render(prof, rivers[pid], a.out, a.out / "og" / f"{slug}.jpg", low)
-        (a.pages / "r").mkdir(parents=True, exist_ok=True)
-        (a.pages / "r" / f"{slug}.html").write_text(page(rivers[pid], slug, a.site, a.images + f"og/{slug}.jpg", m))
-        done.add(slug)
-        print(f"{pid}: og/{slug}.jpg, r/{slug}.html  (km {m['km']}, {_fmt(m['lake_km2'], ' km²')})")
-    idx.write_text(json.dumps({"format": 1, "pages": sorted(done)}, separators=(",", ":")))
+    write_previews(a.out, a.data, a.site, a.public_url, a.workers, a.force, a.ids or None)
 
 
 if __name__ == "__main__":

@@ -130,6 +130,33 @@ Across all 120 checkpoints and pour points in the SF pilot, the further a point 
 
   Not built yet.
 
+## What the dataset holds, and the unnumbered visual reaches
+
+Counted from the published layers (`pour points into the td.fgb`, `TD reach.fgb`) on 2026-12-01:
+
+| Kind | Count | ID form | Has a pour point and checkpoints | Profile |
+|---|---|---|---|---|
+| TDs found by the REM algorithm, then checked visually | 3,947 | `30069252 - 11 - 58 - Poss TD` | yes (10 km checkpoint spacing) | yes |
+| TDs found visually on contour maps (`CONTOUR_VIEW` holds the contour interval; `ID_METHOD` is blank) | 2,366 | `Poss TD - 11271812 - 1 - 1` | yes (5 km spacing) | yes |
+| **All TDs** | **6,313** | | | |
+| Reach segments marked "Visual verification only" | 12,044 segments on 1,431 rivers | none | **no** | no |
+
+- The 12,044 segments are drawn on the map like reaches but have no `TD_INDEX_NO`, no pour point and no checkpoints. A profile is built per TD ID, so they have none, and their info box has no profile button. What they represent (reaches checked and not kept as TDs, or parts of TD watersheds not numbered separately) is a question for the maintainer.
+- 136 of the visual TDs (`Poss TD - 6…`, South America) have no `CONTINENT`, so runs made continent by continent skip them; they need a run of their own.
+
+**Profiling the segments anyway** is possible: finding gaps needs only the river line, not a pour point. There would be no published pour point to compare against and no checkpoints for direction and extent (see the open item below). The batch would be about twice the size of the TD run.
+
+**Effect on the page**, going from about 6,300 rivers to about 18,400:
+
+| | Today (5,099) | With the segments (~18,400) | Effect |
+|---|---|---|---|
+| `manifest.json`, `rivers.json`, `lakes.json` | 2.2 MB (430 KB compressed) | ~8 MB (~1.5 MB compressed) | ~1–3 s more on a slow connection: the manifest at page load, the rest when the river list opens. Parsing stays under 0.1 s |
+| River list | draws every row on each keystroke and filter change | ~18,400 rows each time | noticeable lag (half a second or more per change). Fix: draw only the rows on screen (list virtualization), worth doing once North America brings the list to ~6,300 |
+| Opening a river | one profile and terrain grid, loaded on demand | same | none |
+| R2 storage | ~23 GB | ~80 GB | ~$1 a month beyond the free 10 GB; downloads stay free |
+
+If they are added, they should be marked as unnumbered visual reaches (or shown only behind a list filter, off by default), not mixed in with the TDs.
+
 ## Hosting
 
 Profiles live in R2, not in the site, so the site stays a handful of files on Cloudflare Pages. Profiles should not go into the Pages site itself: one profile and one terrain grid per TD would crowd the Pages limit of 20,000 files per site and put gigabytes into git. On Pages, a request for a missing `profiles/v1/manifest.json` returns the HTML page; `profile.js` treats that as "not here" and falls back to R2.
@@ -159,7 +186,9 @@ Two possible changes, best offered as their own pull request:
 - [ ] Test ±8 km cross-lines on Stony Creek
 - [ ] Windowed DEM reads, or an SSD, before the global run
 - [ ] Windows: install via `uv`, a dry run, and a runbook for the maintainer
-- [ ] Deferred: profiles for the 12,044 "Visual verification only" (dashed) reaches. They have no `TD_INDEX_NO`, no pour point and no checkpoints, and 6,078 have no `STREAM_INDEX_NO` either, so they need a stable ID (ideally added to the dataset). Lines appear to be drawn in the direction of flow (1,487 of 1,487 solid TDs checked), so orientation is solvable. Median length is 22 km, so they likely need extending along the dataset's stream layers.
+- [ ] Deferred: profiles for the 12,044 "Visual verification only" (dashed) reaches. They have no `TD_INDEX_NO`, no pour point and no checkpoints, and 6,078 have no `STREAM_INDEX_NO` either, so they need a stable ID (ideally added to the dataset). Lines appear to be drawn in the direction of flow (1,487 of 1,487 solid TDs checked), so orientation is solvable. Median length is 22 km, so they likely need extending along the dataset's stream layers. Page performance and storage at that size: see "What the dataset holds" above; virtualize the river list first.
+- [ ] A run for the 136 visual TDs with no `CONTINENT`
+- [ ] Virtualize the river list (draw only visible rows)
 - [ ] Offer the map-loading suggestion above as a separate pull request
 - [ ] Questions for the maintainer:
   - Hosting: watergaps.com is served by Netlify today (its DNS is already on Cloudflare). Is the site moving to Cloudflare Pages, and will Pages deploy from `main`?
@@ -168,3 +197,4 @@ Two possible changes, best offered as their own pull request:
   - How is the pour point defined (barrier crest vs canyon entry/exit)?
   - Should profiles follow the dataset's `MAIN_RIV` trunk where it differs from OSM? On the Salinas the dataset's trunk follows a different upstream branch.
   - Is the elevation bias above worth correcting in the dataset?
+  - What are the 12,044 "Visual verification only" reach segments (no TD ID or pour point): reaches checked and not kept as TDs, or parts of TD watersheds? Are they worth profiling?

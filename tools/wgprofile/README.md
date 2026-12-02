@@ -35,6 +35,9 @@ Options:
 - `--data DIR` puts the cache (DEM tiles, state) somewhere else, e.g. an external SSD.
 - `--out DIR` sets where the publishable files go.
 - `--refresh` re-downloads the layers after the dataset changes.
+- `--site URL --public-url URL`: the map's address and where `out/` is published, for link previews. Give them once; they are remembered in `out/og.json`. Without them the preview step is skipped.
+
+After the profiles, every `run` rebuilds `lakes.json` and draws link previews for rivers whose profile is newer than their image (`python3 -m wgprofile.ogimage [--force]` does just this step).
 
 ## Tests
 ```
@@ -46,6 +49,9 @@ They use small synthetic terrains (no downloads) and take about a second. GitHub
 ## Output (`out/`, published to R2 under `profiles/v1/`)
 - `manifest.json`: `{TD_INDEX_NO: {f: <file stem>, h: <hash>}}`. The page shows the button only for listed TDs.
 - `profiles/<slug>.json`: one per TD, about 40–80 KB.
+- `lakes.json`: each river's top candidate lakes and published pour point (area, depth, volume, quality flags), for the river list's lake sorts.
+- `og/<slug>.jpg`: a 1200×630 link-preview image per river (map with the lake behind the #1 prediction, over the profile), about 150 KB.
+- `r/<slug>.html`: a share page per river with that image in its `og:` tags; it sends people on to the map with the link's parameters (link-preview crawlers stay to read the tags). `og.json` lists them, and Copy link on the page hands them out.
 
 ## Previewing locally
 Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8770/`. On localhost, `profile.js` reads profiles from `tools/wgprofile/out/` instead of R2. Add `?profiles=<url>` to point it anywhere else.
