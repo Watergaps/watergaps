@@ -12,6 +12,24 @@
  */
 (function () {
   'use strict';
+  // The pure logic lives in wgp-core.js (loaded first; unit-tested in tests/js).
+  var C = window.WGPCore;
+  var niceTicks = C.niceTicks, riverName = C.riverName, autoPlug = C.autoPlug, fmtVol = C.fmtVol, fmtN = C.fmtN,
+    esc = C.esc, samePick = C.samePick, reviewOf = C.reviewOf, searchText = C.searchText, bestLake = C.bestLake,
+    lakeCells = C.lakeCells, encodePoly = C.encodePoly, decodePoly = C.decodePoly, inBox = C.inBox, inPoly = C.inPoly,
+    inRegion = C.inRegion, LINK_KEYS = C.LINK_KEYS, LAKE_SORT = C.LAKE_SORT, LAKE_FLAG = C.LAKE_FLAG;
+  // ... and these read the open river (D) and the detection settings (opt).
+  function nearestSpill(s) { return C.nearestSpill(D, s); }
+  var spillNearest = nearestSpill;
+  function spillSeries() { return C.spillSeries(D, opt, spillKey()); }
+  function rankedOutlets(Q) { return C.rankedOutlets(D, Q, spillKey(), opt.detect); }
+  function floodLake(G, k, level) { return C.floodLake(G, D.spill.i[k], D.s_km.length, +spillKey(), level); }
+  function tdLink(id, st) { return C.buildLink(location.href, id, st); }
+  function linkState() { return C.parseLink(location.search); }
+  function shareUrl(id, link) {   // the river's share page when it has one, else the map link
+    var f = manifest && manifest[id] && manifest[id].f;
+    return f && sharePages[f] ? C.shareUrlFor(link, f, BASE, location.href) : link;
+  }
 
   // Where profiles live, first match wins:
   //   ?profiles=<url>                      explicit override, for testing
@@ -401,22 +419,10 @@
   function V(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
   function conv(m) { return ft ? m * 3.28084 : m; }
   function fmt(m) { return m == null ? '–' : Math.round(conv(m)).toLocaleString() + (ft ? ' ft' : ' m'); }
-  function niceTicks(a, b, count) {
-    var span = b - a; if (!(span > 0)) return [a];
-    var step0 = span / count, mag = Math.pow(10, Math.floor(Math.log10(step0)));
-    var step = [1, 2, 2.5, 5, 10].map(function (m) { return m * mag; }).find(function (s) { return s >= step0; });
-    var out = []; for (var t = Math.ceil(a / step) * step; t <= b + 1e-9; t += step) out.push(+t.toFixed(6)); return out;
-  }
   function nearestIdx(s) { var S = D.s_km, lo = 0, hi = S.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; } return (s - S[lo] < S[hi] - s) ? lo : hi; }
 
   // Index into spill.i of the flood-test station nearest km s.
-  function nearestSpill(s) {
-    var best = 0, bd = Infinity;
-    D.spill.i.forEach(function (i, k) { var dd = Math.abs(D.s_km[i] - s); if (dd < bd) { bd = dd; best = k; } });
-    return best;
-  }
 
-  function riverName(name, osm, main) { return name || osm || (main ? 'Tributary of the ' + main : 'Unnamed river'); }
 
   // ------------------------------------------------------------ open/close
   var seq = 0, currentId = null, openedAt = 0;  // latest request wins if clicks outrun the network
@@ -763,26 +769,6 @@
   // the bed, on each side (median over every cross-section, both sides averaged).
   // Auto radius = the smallest precomputed radius >= 1.5 x that (margin for the
   // 5 m), never below the smallest one.
-  function autoPlug(d) {
-    var offs = d.xsec.offsets_m, hws = [];
-    d.xsec.rows.forEach(function (r) {
-      var b = d.bed[r.i]; if (b == null) return;
-      var hw = 0;
-      ['l', 'r'].forEach(function (side) {
-        var z = r[side], j = 0;
-        while (j < z.length && z[j] != null && z[j] <= b + 5) j++;
-        hw += (j < offs.length ? offs[j] : offs[offs.length - 1]) / 2;
-      });
-      hws.push(hw);
-    });
-    hws.sort(function (a, b) { return a - b; });
-    var med = hws.length ? hws[hws.length >> 1] : 0, radii = d.spill.radii_m, idx = 0;
-    while (idx < radii.length - 1 && radii[idx] < 1.5 * med) idx++;
-    // Newer profiles store the pipeline's choice (same rule): use it, so the page
-    // and the flood test's wider-window decision always agree.
-    var stored = d.spill.auto_plug_m != null ? radii.indexOf(d.spill.auto_plug_m) : -1;
-    return { idx: stored >= 0 ? stored : idx, floorHalfM: med };
-  }
   var auto = { idx: 0, floorHalfM: 0 };
   function plugLabel() {
     var r = D && D.spill ? D.spill.radii_m[Math.min(opt.r, D.spill.radii_m.length - 1)] : [500, 1000, 1500, 2000, 3000][opt.r];
@@ -792,52 +778,6 @@
       (2 * auto.floorHalfM / 1000).toFixed(1) + ' km wide; the plug must span it.' : '';
   }
   function spillKey() { return String(D.spill.radii_m[Math.min(opt.r, D.spill.radii_m.length - 1)]); }
-  function spillSeries() {
-    var sp = D.spill, sd = sp.depth[spillKey()], NO = sp.no_escape, n = sd.length;
-    var S = sp.i.map(function (i) { return D.s_km[i]; });
-    var la = (sp.lake_km2 || {})[spillKey()] || sd.map(function () { return null; });
-    if (opt.detect === 'basin') {
-      // Basin outlet: water rises enough to pond, and the pond is wide and shallow.
-      var ok = sd.map(function (v, j) {
-        var a = la[j];
-        return v != null && v !== NO && a != null && v >= opt.bSmin && a >= opt.bAmin && a / Math.max(v, 1) >= opt.bRatio;
-      });
-      var bruns = [];
-      ok.forEach(function (f, j) {
-        if (f && (j === 0 || !ok[j - 1])) bruns.push({ a: j, b: j });
-        if (f) bruns[bruns.length - 1].b = j;
-      });
-      var outs = bruns.map(function (r) {
-        var best = r.a; for (var j = r.a; j <= r.b; j++) if ((la[j] || 0) > (la[best] || 0)) best = j;
-        return { s: S[best], end: S[best], k: best, edge: false, area: la[best] };
-      });
-      var chosen = null;
-      // The predicted pour point is the top-ranked outlet: largest spill x lake area
-      // (the same order as the candidate table, so the prediction is always #1).
-      var score = function (o) { return (sd[o.k] || 0) * (o.area || 0); };
-      if (outs.length) chosen = outs.reduce(function (m, o) { return score(o) > score(m) ? o : m; });
-      return { S: S, sd: sd, la: la, NO: NO, runs: bruns, preds: chosen ? [chosen] : [], others: outs.filter(function (o) { return o !== chosen; }), hi: ok };
-    }
-    var hi = sd.map(function (v) { return v != null && v >= opt.th; });
-    var runs = [];
-    hi.forEach(function (f, j) {
-      if (f && (j === 0 || !hi[j - 1])) runs.push({ a: j, b: j });
-      if (f) runs[runs.length - 1].b = j;
-    });
-    var minN = Math.max(1, Math.round(opt.minRun * 1000 / sp.step_m));
-    runs = runs.filter(function (r) { return r.b - r.a + 1 >= minN; });
-    var half = sp.step_m / 2000;
-    var preds = runs.map(function (r) {
-      if (opt.rule === 'start') return { s: S[r.a] - half, end: S[r.b], k: r.a, edge: r.a === 0 };
-      if (opt.rule === 'end') return { s: S[r.b] + half, end: S[r.b] + half, k: r.b, edge: r.b === n - 1 };
-      var best = r.a; for (var j = r.a; j <= r.b; j++) if ((sd[j] || 0) > (sd[best] || 0)) best = j;
-      return { s: S[best], end: S[best], k: best, edge: false };
-    });
-    // For a run cut by the window edge the predicted point is unknown; keep its
-    // span so the status line can say the pour point is inside it.
-    preds.forEach(function (q, idx) { if (q.edge) { q.s = S[runs[idx].a]; q.end = S[runs[idx].b]; } });
-    return { S: S, sd: sd, la: la, NO: NO, runs: runs, preds: preds, others: [], hi: hi };
-  }
   // ---- "How is this predicted?" (a hover panel drawn by the page, with the current settings)
   var explain = document.createElement('div'); explain.id = 'wgp-explain'; document.body.appendChild(explain);
   function predictHelp() {
@@ -870,11 +810,6 @@
     if (t && !(ev.relatedTarget && t.contains(ev.relatedTarget))) explain.style.display = 'none';
   });
 
-  function spillNearest(s) {
-    var I = D.spill.i, best = 0;
-    for (var j = 1; j < I.length; j++) if (Math.abs(D.s_km[I[j]] - s) < Math.abs(D.s_km[I[best]] - s)) best = j;
-    return best;
-  }
 
   function drawProfile() {
     setMarks(null);
@@ -1049,10 +984,6 @@
   function putPicks(all) { try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} }
   function countPicks() { var all = getPicks(); return Object.keys(all).reduce(function (n, id) { return n + all[id].length; }, 0); }
   // Same spot: within one spill test point (0.6 km), or both "the published pour point".
-  function samePick(a, b) {
-    if (a.source === 'published pour point' || b.source === 'published pour point') return a.source === b.source;
-    return Math.abs(a.s_km - b.s_km) < 0.6;
-  }
   // Add the pick, or remove it if this TD already has a pick at that spot.
   function togglePick(pick) {   // returns true when the pick was added (false: removed)
     var all = getPicks(), mine = all[pick.td] || [], here = myPicks();
@@ -1151,10 +1082,6 @@
   // A river's review status comes from its picks: none = not reviewed; only
   // "published pour point" = confirmed; any other pick = corrected. Picks and
   // notes live in this browser (localStorage) until downloaded.
-  function reviewOf(list) {
-    if (!list || !list.length) return 'todo';
-    return list.every(function (p) { return p.source === 'published pour point'; }) ? 'confirmed' : 'corrected';
-  }
   var REVIEW_LABEL = { todo: 'Not reviewed', confirmed: 'Confirmed', corrected: 'Corrected' };
   function getNotes() { try { return JSON.parse(localStorage.getItem('wgp-notes') || '{}'); } catch (e) { return {}; } }
   function putNotes(n) { try { localStorage.setItem('wgp-notes', JSON.stringify(n)); } catch (e) {} }
@@ -1172,21 +1099,6 @@
   // Keyboard review: ↓/↑ step through the candidates (the published pour point, then
   // the outlets in ranked order), each plugged with its lake shown; Space picks.
   var cand = { list: [], i: -1, id: null };
-  function rankedOutlets(Q) {
-    var key = spillKey(), sd = D.spill.depth[key], la = (D.spill.lake_km2 || {})[key] || [], NO = D.spill.no_escape;
-    var out = Q.preds.concat(Q.others || []).map(function (o) {
-      var v = sd[o.k]; return { k: o.k, s: o.s, spill: v, area: o.area, vol: (v || 0) * (o.area || 0), predicted: Q.preds.indexOf(o) >= 0 };
-    }).sort(function (a, b) { return b.vol - a.vol; });
-    if (out.length || opt.detect !== 'basin') return out;
-    // No point meets the basin-outlet rule: offer the best points anyway (local peaks
-    // of spill x lake area), marked weak, so there is still something to step through.
-    var score = sd.map(function (v, j) { return v == null || v === NO || la[j] == null ? 0 : v * la[j]; });
-    var peaks = [];
-    score.forEach(function (v, j) { if (v > 0 && v >= (score[j - 1] || 0) && v > (score[j + 1] || 0)) peaks.push(j); });
-    return peaks.sort(function (a, b) { return score[b] - score[a]; }).slice(0, 5).map(function (j) {
-      return { k: j, s: D.s_km[D.spill.i[j]], spill: sd[j], area: la[j], vol: score[j], predicted: false, weak: true };
-    });
-  }
   function buildCands(Q) {
     var cur = cand.id === D.id ? cand.list[cand.i] : null;
     cand.list = [{ kind: 'published', k: spillNearest(D.pp.s_km), s: D.pp.s_km }].concat(
@@ -1437,7 +1349,7 @@
     var gg = el('g', { 'clip-path': 'url(#wgp-la-clip)' }, svg);
     var basinOk = opt.detect === 'basin' ? Q.hi : Q.S.map(function (s, j) {
       var v = Q.sd[j], a = Q.la[j];
-      return v != null && v !== Q.NO && a != null && v >= opt.bSmin && a >= opt.bAmin && a / Math.max(v, 1) >= opt.bRatio;
+      return C.isBasinOutlet(v, a, Q.NO, opt);
     });
     Q.S.forEach(function (s, j) {
       var a = Q.la[j]; if (a == null) return;
@@ -1524,45 +1436,6 @@
   }
   // Fill from just upstream of the plug through every cell below `level` (4-connected),
   // never entering the plug disc. Returns the mask and whether it reached downstream.
-  function floodLake(G, k, level) {
-    var sp = D.spill, r = +spillKey(), res = G.g.res_m, kStation = sp.i[k];
-    var w = G.w, h = G.h, z = G.z, mask = new Uint8Array(w * h), stack = new Int32Array(w * h), top = 0;
-    var r0 = G.rc[kStation][0], c0 = G.rc[kStation][1], rr = (r / res) * (r / res);
-    // Seeds: the nearest river stations at least r + 300 m from the plug centre in a
-    // straight line (as the pipeline does; in a tight meander the river 800 m
-    // upstream can still be inside the plug).
-    var need = Math.pow((r + 300) / res - 0.5, 2);   // half a cell of slack for rounding
-    var far = function (i) { var a = G.rc[i][0] - r0, b = G.rc[i][1] - c0; return a * a + b * b >= need; };
-    var ku = kStation - 1, kd = kStation + 1;
-    while (ku > 0 && !far(ku)) ku--;
-    while (kd < D.s_km.length - 1 && !far(kd)) kd++;
-    if (ku < 0) ku = 0; if (kd >= D.s_km.length) kd = D.s_km.length - 1;
-    var inPlug = function (row, col) { var a = row - r0, b = col - c0; return a * a + b * b <= rr; };
-    var su = G.rc[ku], sdn = G.rc[kd];
-    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
-      var rr2 = su[0] + dr, cc2 = su[1] + dc;
-      if (rr2 >= 0 && rr2 < h && cc2 >= 0 && cc2 < w && !inPlug(rr2, cc2)) { var q0 = rr2 * w + cc2; if (!mask[q0]) { mask[q0] = 1; stack[top++] = q0; } }
-    }
-    var cells = 0, vsum = 0, minZ = Infinity, edge = false, rmin = h, rmax = -1, cmin = w, cmax = -1;
-    while (top > 0) {
-      var q = stack[--top], row = (q / w) | 0, col = q - row * w;
-      cells++; if (z[q] < minZ) minZ = z[q]; if (z[q] < level) vsum += level - z[q];
-      if (row < rmin) rmin = row; if (row > rmax) rmax = row; if (col < cmin) cmin = col; if (col > cmax) cmax = col;
-      if (row === 0 || col === 0 || row === h - 1 || col === w - 1) edge = true;
-      var nb = [q - w, q + w, col > 0 ? q - 1 : -1, col < w - 1 ? q + 1 : -1];
-      for (var t = 0; t < 4; t++) {
-        var n2 = nb[t]; if (n2 < 0 || n2 >= w * h || mask[n2]) continue;
-        var nr = (n2 / w) | 0, nc = n2 - nr * w;
-        if (z[n2] < level && !inPlug(nr, nc)) { mask[n2] = 1; stack[top++] = n2; }
-      }
-    }
-    var reached = false;
-    for (dr = -1; dr <= 1 && !reached; dr++) for (dc = -1; dc <= 1; dc++) {
-      var rr3 = sdn[0] + dr, cc3 = sdn[1] + dc;
-      if (rr3 >= 0 && rr3 < h && cc3 >= 0 && cc3 < w && mask[rr3 * w + cc3]) { reached = true; break; }
-    }
-    return { mask: mask, cells: cells, vol: vsum * res * res / 1e9, minZ: minZ, reached: reached, edge: edge, box: [rmin, rmax, cmin, cmax] };
-  }
   function setPlug(k, levelAbove, noFit) {
     if (!D || !D.spill || k == null) return;
     lake.panPending = lake.k !== k;
@@ -1592,11 +1465,6 @@
   }
   // Where the cross-section rests when the mouse isn't over the charts: the plug, else the pour point.
   function xsRest() { return D && D.spill && lake.k != null ? D.spill.i[lake.k] : D.pp.i; }
-  function fmtVol(v) {
-    if (v == null) return '–';
-    if (v < 0.01) return (v * 1000).toFixed(v < 0.001 ? 2 : 1) + ' million m³';
-    return (v < 10 ? v.toFixed(2) : Math.round(v).toLocaleString()) + ' km³';
-  }
   var lakeRaf = 0;
   function renderLake() {
     cancelAnimationFrame(lakeRaf);
@@ -1939,13 +1807,6 @@
   // ?td=<TD_INDEX_NO> centres the map on that TD's pour point, opens its popup,
   // and opens its profile when there is one. Works for every TD, profile or not.
   // The plug and the UI state a link can carry (see shareLink).
-  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'rg', 'status', 'sort', 'lakes', 'h', 'u', 'mode'];
-  function tdLink(id, st) {
-    var q = new URLSearchParams(location.search);
-    q.set('td', id);
-    LINK_KEYS.forEach(function (k) { if (st && st[k] != null) q.set(k, st[k]); else q.delete(k); });
-    return location.origin + location.pathname + '?' + q.toString().replace(/\+/g, '%20');
-  }
 
   // The pour point feature for a TD, once the layers have loaded (null until then).
   function findPourPoint(id) {
@@ -1966,12 +1827,6 @@
   //   &km=<plug station>&plug=<radius m>&lvl=<water level above the bed, m>
   //   &x=<from>,<to>   the profile zoomed to that stretch (km)
   //   &map=close       the lake's close-up;  &map=<lon>,<lat>,<zoom>  a locked map view
-  function linkState() {
-    var q = new URLSearchParams(location.search), num = function (k) { var v = q.get(k); return v == null || v === '' || isNaN(+v) ? null : +v; };
-    var nums = function (k, n) { var a = (q.get(k) || '').split(',').map(Number); return a.length === n && a.every(isFinite) ? a : null; };
-    var st = { km: num('km'), plug: num('plug'), lvl: num('lvl'), x: nums('x', 2), map: q.get('map') === 'close' ? 'close' : nums('map', 3) };
-    return st.km != null || st.x || st.map ? st : null;
-  }
   // The rest of the UI a link carries, applied once when the page loads:
   //   &list=1 the river list open (&area=c:<continent>|b:<basin>|r:<drawn region>, &status=, &sort=)
   //   &h=<tray height px>   &u=ft   feet
@@ -2020,13 +1875,6 @@
     return tdLink(D.id, st);
   }
   // The river's share page when it has one (same parameters, minus td), else the map link.
-  function shareUrl(id, link) {
-    var f = manifest && manifest[id] && manifest[id].f;
-    if (!f || !sharePages[f]) return link;
-    var q = new URL(link).searchParams; q.delete('td');
-    var s = q.toString().replace(/\+/g, '%20');
-    return new URL(BASE + 'r/' + f + '.html', location.href).href + (s ? '?' + s : '');
-  }
   document.getElementById('wgp-share').addEventListener('click', function () {
     if (!D) return;
     var btn = this, link = shareLink(), url = shareUrl(D.id, link);
@@ -2176,65 +2024,23 @@
   // published pour point ("p") with spill depth d (m), lake area a (km²), volume v (km³)
   // and quality flags. Sorting by lake ranks rivers by their biggest such lake, flagged
   // or not: the numbers carry ≥ (a minimum) or ~ (rough) where the flags say so.
-  var LAKE_SORT = { la: 'a', ld: 'd', lv: 'v' };
   // Lake flags: what each says about the numbers (not about the pour point).
-  var LAKE_FLAG = {
-    e: ['open', 'The lake never closes, or reaches the edge of the terrain searched: area, depth and volume are at least what is shown'],
-    w: ['reservoir', 'The river just upstream crosses an existing lake or reservoir, and Copernicus records only its water surface: depth and volume are measured from that surface, so the real ones are larger. The area is fine'],
-    s: ['shallow', 'Under 15 m deep: depth and volume are within the noise of a surface model (forest canopy, buildings). The area is fine'],
-    c: ['coarse', 'Measured on a coarse grid (90 m cells or more): all three numbers are rough, depth ±10–30 m'],
-    x: ['leaks', 'On the page\'s terrain the lake gets around the plug: the volume is at the highest level that holds, so at least what is shown'],
-  };
+
   // Per number: flags that make it only a minimum (≥), or rough (~).
-  var LAKE_MIN = { a: /e/, d: /[ew]/, v: /[ewx]/ }, LAKE_ROUGH = { a: /c/, d: /[sc]/, v: /[sc]/ };
-  function bestLake(r, sort) {
-    if (!r.lakes) return null;
-    var key = LAKE_SORT[sort], best = null;
-    r.lakes.c.concat(r.lakes.p ? [Object.assign({ pub: true }, r.lakes.p)] : []).forEach(function (l) {
-      if (l[key] == null) return;
-      if (!best || l[key] > best[key]) best = l;
-    });
-    return best;
-  }
-  function fmtN(x) { return x >= 100 ? Math.round(x).toLocaleString() : x >= 10 ? x.toFixed(1) : x >= 1 ? x.toFixed(2) : x.toFixed(3); }
-  function lakeCells(l, sort) {
-    var mark = function (k, s) {
-      var q = LAKE_MIN[k].test(l.f) ? '≥' : LAKE_ROUGH[k].test(l.f) ? '~' : '';
-      return q ? '<span class="est" data-tip="' + (q === '≥' ? 'At least this: see the flags' : 'Rough: see the flags') + '">' + q + s + '</span>' : s;
-    };
-    var parts = { a: mark('a', fmtN(l.a) + ' km²'), d: l.d == null ? '' : mark('d', l.d + ' m deep'), v: l.v == null ? '' : mark('v', fmtN(l.v) + ' km³') }, key = LAKE_SORT[sort];
-    var rest = ['a', 'd', 'v'].filter(function (k) { return k !== key && parts[k]; }).map(function (k) { return parts[k]; });
-    var flags = l.f.split('').map(function (f) { var t = LAKE_FLAG[f]; return t ? '<span class="fl" title="' + esc(t[1]) + '">' + t[0] + '</span>' : ''; }).join('');
-    return ['<span class="lk" title="' + (l.pub ? 'At the published pour point' : 'Candidate pour point') + ' at km ' + l.km + '">' + parts[key] + '</span>',
-      '<span class="lk2">' + (l.pub ? 'published, ' : '') + 'km ' + l.km + ' · ' + rest.join(' · ') + flags + '</span>'];
-  }
-  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   // ---- Area: which rivers you are working on. RL.st.region holds '' (all rivers),
   // 'c:<continent>', 'b:<basin>' (search covers basins now)
   // or 'r:<saved region>'; saved regions are shapes drawn on the map (lon/lat polygon
   // plus its bounding box), kept in this browser and in exported picks.
   // A region's shape in a link (rg=): its corners in thousandths of a degree (~100 m),
   // lon,lat of the first, then each next one as the change from the one before.
-  function encodePoly(poly) {
-    var out = [], px = 0, py = 0;
-    poly.forEach(function (c) { var x = Math.round(c[0] * 1000), y = Math.round(c[1] * 1000); out.push(x - px, y - py); px = x; py = y; });
-    return out.join(',');
-  }
-  function decodePoly(s) {
-    var v = String(s).split(',').map(Number), poly = [], x = 0, y = 0;
-    if (v.length < 6 || v.length % 2 || v.some(function (n) { return !isFinite(n); })) return null;
-    for (var i = 0; i < v.length; i += 2) { x += v[i]; y += v[i + 1]; poly.push([x / 1000, y / 1000]); }
-    return poly;
-  }
   function regionParam(area) {
     if (!/^r:/.test(area || '')) return null;
     var g = getRegions().filter(function (x) { return x.name === area.slice(2); })[0];
     return g && g.poly ? encodePoly(g.poly) : null;
   }
   function addRegion(name, poly) {
-    var lons = poly.map(function (c) { return c[0]; }), lats = poly.map(function (c) { return c[1]; });
     var regs = getRegions().filter(function (g) { return g.name !== name; });
-    regs.push({ name: name, poly: poly, bbox: [Math.min.apply(null, lons), Math.min.apply(null, lats), Math.max.apply(null, lons), Math.max.apply(null, lats)] });
+    regs.push({ name: name, poly: poly, bbox: C.polyBox(poly) });
     regs.sort(function (a, b) { return a.name.localeCompare(b.name); });
     putRegions(regs);
   }
@@ -2252,16 +2058,6 @@
   }
   function getRegions() { try { return JSON.parse(localStorage.getItem('wgp-regions') || '[]'); } catch (e) { return []; } }
   function putRegions(a) { try { localStorage.setItem('wgp-regions', JSON.stringify(a)); } catch (e) {} }
-  function inBox(r, b) { return !!b && r.lon >= b[0] && r.lon <= b[2] && r.lat >= b[1] && r.lat <= b[3]; }
-  function inPoly(r, ring) {   // ray casting on lon/lat
-    var inside = false;
-    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
-      if ((yi > r.lat) !== (yj > r.lat) && r.lon < (xj - xi) * (r.lat - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-  }
-  function inRegion(r, g) { return !!g && inBox(r, g.bbox) && (!g.poly || inPoly(r, g.poly)); }
   function areaOf(v) {
     if (!v) return null;
     var key = v.slice(2);
@@ -2326,7 +2122,6 @@
   }
   // Search ignores case and how an id's parts are separated: "60443230-711-1",
   // "60443230 711 1" and "poss_td_60443230_711_1" all find "Poss TD - 60443230 - 711 - 1".
-  function searchText(t) { return t.toLowerCase().replace(/[\s_-]+/g, '-'); }
   function renderAreaOptions() {
     if (!RL.rows) return;
     var picks = getPicks(), rows = RL.rows;
