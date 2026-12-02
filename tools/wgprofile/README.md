@@ -59,7 +59,7 @@ Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8
 ## Publishing (needs the bucket owner)
 1. Create an R2 API token with write access to the bucket.
 2. `rclone config` → new remote `r2`, type S3 / Cloudflare.
-3. Run `wgprofile push r2:<bucket>/profiles/v1`. The bucket's CORS must allow GET from watergaps.com; it already does for the `.fgb` layers.
+3. Run `wgprofile push r2:<bucket>/profiles/v1`. The bucket's CORS must allow GET from watergaps.com; it already does for the `.fgb` layers. `push` uploads in three steps: the data (profiles, terrain, previews), then the index files the page reads first (`manifest.json`, `rivers.json`, `lakes.json`, `og.json`), then removes what `out/` no longer has. That order keeps browsers from caching an old profile under a new version. `out/debug/` and `.state/` stay local. Add `--dry-run` to see what it would do.
 
 ## Releasing a change to profile.js
 `index.html` loads `profile.js?v=<version>`. Bump that version whenever `profile.js` changes. Static hosts let browsers cache the file (GitHub Pages: 10 minutes), so without a new version, visitors can keep running the old script.

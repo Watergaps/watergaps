@@ -1567,6 +1567,8 @@
     if (!D || !D.spill || k == null) return;
     lake.panPending = lake.k !== k;
     lake.k = k;   // in a close-up, the next lake gets its own close-up; locked: pan to it (renderLake)
+    // The info box pinned to the plug (mouse not on the chart) follows it to the new one.
+    if (pinS != null) pinS = D.s_km[D.spill.i[k]];
     if (cand.id === D.id && !(cand.list[cand.i] && cand.list[cand.i].k === k))
       cand.i = cand.list.findIndex(function (c) { return c.k === k; });
     var sd = D.spill.depth[spillKey()][k];

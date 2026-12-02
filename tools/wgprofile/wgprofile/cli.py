@@ -438,15 +438,33 @@ def cmd_status(a):
         print(f"  {s['status']:5} {s['id']}: {s.get('reason', '')[:120]}")
 
 
+# The page reads these to find everything else, so they go up last: a manifest that
+# names a new version of a profile before that profile is uploaded makes browsers cache
+# the old file under the new version.
+INDEX_FILES = ("manifest.json", "rivers.json", "lakes.json", "og.json")
+
+
 def cmd_push(a):
     if not shutil.which("rclone"):
         sys.exit("rclone not found: install it from https://rclone.org/downloads/")
-    cmd = ["rclone", "sync", str(a.out), a.remote, "--checksum", "--exclude", ".state/**", "--retries", "10",
-           "--low-level-retries", "20", "--transfers", "8", "--progress"]
+    # --s3-no-check-bucket: a token limited to one bucket may not create buckets (403 otherwise)
+    common = ["--checksum", "--retries", "10", "--low-level-retries", "20", "--transfers", "8", "--progress",
+              "--s3-no-check-bucket"]
     if a.dry_run:
-        cmd.append("--dry-run")
-    print(" ".join(cmd))
-    sys.exit(subprocess.call(cmd))
+        common.append("--dry-run")
+    # 1. the data (profiles, terrain, previews), without the index files; nothing is deleted yet
+    keep_local = ["--exclude", ".state/**", "--exclude", "debug/**"]     # never published
+    data = ["rclone", "copy", str(a.out), a.remote] + keep_local + \
+           [x for f in INDEX_FILES for x in ("--exclude", "/" + f)] + common
+    # 2. the index files
+    index = ["rclone", "copy", str(a.out), a.remote] + [x for f in INDEX_FILES for x in ("--include", "/" + f)] + common
+    # 3. then remove what out/ no longer has (the index no longer points to it)
+    prune = ["rclone", "sync", str(a.out), a.remote] + keep_local + common
+    for cmd in (data, index, prune):
+        print(" ".join(cmd), flush=True)
+        rc = subprocess.call(cmd)
+        if rc:
+            sys.exit(rc)
 
 
 def main(argv=None):
