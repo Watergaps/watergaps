@@ -42,6 +42,7 @@ from .net import write_atomic  # noqa: E402
 from .spill import SpillParams, seed_stations  # noqa: E402
 
 W, H, DPI = 1200, 630, 100
+BRAND = "#1d4e89"                                  # the site's name on the preview
 RIVER, SPILL, OUTLET, INK, MUTED = "#257de0", "#d8d0c0", "#f08c50", "#191919", "#666666"
 CONT = {"AF": "Africa", "AS": "Asia", "EU": "Europe", "NA": "North America", "SA": "South America",
         "AU-WPAC": "Australia & W. Pacific"}
@@ -186,9 +187,14 @@ def render(prof: dict, river: dict, out: Path, dst: Path, low, below: float = 2)
     else:
         fig.text(xa, y_bot + 0.035, stats, fontsize=13, color=INK, va="bottom", ha=ha, multialignment=ha, linespacing=1.5, bbox=box)
         fig.text(xa, y_bot + 0.175, name, fontsize=26, fontweight="bold", color=INK, va="bottom", ha=ha, bbox=box)
-    cl = not left if not top else not left        # the other side, at the bottom
-    fig.text(0.015 if cl else 0.985, y_bot + 0.025, f"{ww / 1000:,.0f} km across · watergaps.com · Copernicus GLO-30",
-             fontsize=9.5, color=MUTED, ha="left" if cl else "right", va="bottom",
+    # The site's name, prominent, in the bottom corner the text leaves free; the scale
+    # and the data credit small beneath it.
+    cl = not left
+    bx, bha = (0.02, "left") if cl else (0.98, "right")
+    fig.text(bx, y_bot + 0.072, "watergaps.com", fontsize=22, fontweight="bold", color="white", ha=bha, va="bottom",
+             bbox=dict(boxstyle="round,pad=0.45", fc=BRAND, ec="none"))
+    fig.text(bx, y_bot + 0.018, f"{ww / 1000:,.0f} km across · elevation: Copernicus GLO-30",
+             fontsize=9.5, color=MUTED, ha=bha, va="bottom",
              bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="none", alpha=0.85))
 
     # the profile across the bottom: bed, spill level, outlets, the plug and the published pour point
@@ -307,7 +313,6 @@ def write_previews(out: Path, data: Path, site: str | None = None, images: str |
         return force or not img.exists() or not pg.exists() or img.stat().st_mtime < prof.stat().st_mtime
 
     todo = [pid for pid in (ids or sorted(man)) if pid in man and stale(pid)]
-    done = {s for s in old.get("pages", []) if any(v["f"] == s for v in man.values())} if not force else set()
     t0, errs = time.time(), 0
     log(f"previews: {len(todo)} of {len(man)} rivers to draw ({workers} workers)")
     jobs = [(pid, man[pid]["f"], rivers.get(pid, {"id": pid})) for pid in todo]
@@ -323,13 +328,11 @@ def write_previews(out: Path, data: Path, site: str | None = None, images: str |
             if err:
                 errs += 1
                 log(f"  [{n}/{len(jobs)}] ERROR preview {pid}: {err[:150]}")
-            else:
-                done.add(slug)
             if n % 500 == 0:
                 log(f"  previews {n}/{len(jobs)} ({time.time() - t0:.0f}s)")
         if workers > 1:
             ex.shutdown()
-    done |= {man[p]["f"] for p in man if (out / "r" / f"{man[p]['f']}.html").exists() and not force}
+    done = {v["f"] for v in man.values() if (out / "r" / f"{v['f']}.html").exists()}   # every river with a page
     write_atomic(idx, json.dumps({"format": 1, "site": site, "images": images, "pages": sorted(done)}, separators=(",", ":")))
     log(f"previews: {len(todo) - errs} drawn, {errs} errors, {time.time() - t0:.0f}s; og.json lists {len(done)}")
     return errs
