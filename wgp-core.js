@@ -141,8 +141,14 @@
   // Seeds: the nearest stations at least rM + 300 m from the plug centre in a straight
   // line, as the pipeline does. Returns the mask, its size and volume, and whether it
   // reached the river just downstream (the water gets around the plug) or the grid edge.
+  // The returned mask is the grid's own buffer, reused by the next call on that grid
+  // (allocating two grid-sized arrays per call cost more than the fill on large grids):
+  // read it before flooding the same grid again. Only the last fill's box is cleared.
   function floodLake(G, kStation, nStations, rM, level) {
-    var res = G.g.res_m, w = G.w, h = G.h, z = G.z, mask = new Uint8Array(w * h), stack = new Int32Array(w * h), top = 0;
+    var res = G.g.res_m, w = G.w, h = G.h, z = G.z, top = 0;
+    if (!G._mask || G._mask.length !== w * h) { G._mask = new Uint8Array(w * h); G._stack = new Int32Array(w * h); G._box = null; }
+    var mask = G._mask, stack = G._stack, lb = G._box;
+    if (lb) for (var lr = lb[0]; lr <= lb[1]; lr++) mask.fill(0, lr * w + lb[2], lr * w + lb[3] + 1);
     var r0 = G.rc[kStation][0], c0 = G.rc[kStation][1], rr = (rM / res) * (rM / res);
     var need = Math.pow((rM + 300) / res - 0.5, 2);   // half a cell of slack for rounding
     var far = function (i) { var a = G.rc[i][0] - r0, b = G.rc[i][1] - c0; return a * a + b * b >= need; };
@@ -177,6 +183,7 @@
       var rr3 = sdn[0] + dr, cc3 = sdn[1] + dc;
       if (rr3 >= 0 && rr3 < h && cc3 >= 0 && cc3 < w && mask[rr3 * w + cc3]) { reached = true; break; }
     }
+    G._box = rmax >= 0 ? [rmin, rmax, cmin, cmax] : null;
     return { mask: mask, cells: cells, vol: vsum * res * res / 1e9, minZ: minZ, reached: reached, edge: edge, box: [rmin, rmax, cmin, cmax] };
   }
 

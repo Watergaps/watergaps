@@ -191,6 +191,15 @@ test('floodLake: above a low way round, the water reaches the river below the pl
   assert.equal(C.floodLake(grid(30), 45, 60, 500, 35).reached, true);
 });
 
+test('floodLake: flooding one grid again and again gives what a fresh grid gives', () => {
+  // The fill reuses the grid's buffers: a high lake, then a low one, then a way round,
+  // must each match a fresh grid cell for cell (nothing left over from the fill before).
+  const G = grid(30), key = (r) => [r.cells, r.reached, r.edge, r.box.join(), Array.from(r.mask).join('')];
+  for (const level of [35, 50, 12, 25, 35, 11]) {
+    assert.deepEqual(key(C.floodLake(G, 45, 60, 500, level)), key(C.floodLake(grid(30), 45, 60, 500, level)), 'level ' + level);
+  }
+});
+
 test('a terrain gap makes every lake number a minimum', () => {
   const [main, line] = C.lakeCells({ km: 5, a: 120, d: 60, v: 3.2, f: 'g' }, 'la');
   assert.ok(main.includes('≥120 km²') && line.includes('≥60 m deep') && line.includes('≥3.20 km³'));

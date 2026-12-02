@@ -92,6 +92,9 @@
   #wgp-rl .mini { font-size:11px; padding:1px 6px; border:1px solid #ccc; background:#fff; border-radius:3px; cursor:pointer; }
   #wgp-rl .rows { overflow:auto; min-height:60px; }
   #wgp-rl .row { display:grid; grid-template-columns:1fr auto auto; gap:2px 8px; padding:5px 8px; border-bottom:1px solid #f2f2f2; cursor:pointer; }
+  /* one height per row (the list draws only the rows in view, placed by index) */
+  #wgp-rl .row[data-i] { box-sizing:border-box; height:41px; overflow:hidden; }
+  #wgp-rl .rows.lk .row[data-i] { height:57px; }
   #wgp-rl .row:hover { background:#f5f8fc; }
   #wgp-rl .row .lk { color:#222; font-weight:600; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   #wgp-rl .row .lk2 { grid-column:1 / span 2; color:#555; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
@@ -1505,15 +1508,24 @@
           document.getElementById('wgp-level').value = lake.level;
         }
         var level = bed + lake.level;
-        var res = floodLake(G, lake.k, level), m = res.mask;
-        var c = document.createElement('canvas'); c.width = G.w; c.height = G.h;
-        var cx = c.getContext('2d'), img = cx.createImageData(G.w, G.h), a = img.data;
-        for (var q = 0; q < m.length; q++) if (m[q]) { a[4 * q] = 37; a[4 * q + 1] = 125; a[4 * q + 2] = 224; a[4 * q + 3] = 150; }
-        cx.putImageData(img, 0, 0);
-        var g = G.g, ext = [g.x0, g.y1 - G.h * g.res_m, g.x0 + G.w * g.res_m, g.y1];
-        var src = new ol.source.ImageStatic({ url: c.toDataURL(), imageExtent: ext, projection: G.code });
-        if (!lake.layer) { lake.layer = new ol.layer.Image({ source: src, zIndex: 99980, opacity: window.wgpLakeOpacity() }); map.addLayer(lake.layer); }
-        else lake.layer.setSource(src);
+        var res = floodLake(G, lake.k, level), m = res.mask, g = G.g;
+        // Paint only the lake's box (not the whole grid: up to 4,000 cells a side), on one
+        // canvas reused from render to render.
+        if (res.cells) {
+          var bx = res.box, bw = bx[3] - bx[2] + 1, bh = bx[1] - bx[0] + 1;
+          var c = lake.canvas || (lake.canvas = document.createElement('canvas'));
+          c.width = bw; c.height = bh;
+          var cx = c.getContext('2d'), img = cx.createImageData(bw, bh), a = img.data;
+          for (var rr = 0; rr < bh; rr++) {
+            var q0 = (bx[0] + rr) * G.w + bx[2], o = rr * bw * 4;
+            for (var cc = 0; cc < bw; cc++, o += 4) if (m[q0 + cc]) { a[o] = 37; a[o + 1] = 125; a[o + 2] = 224; a[o + 3] = 150; }
+          }
+          cx.putImageData(img, 0, 0);
+          var ext = [g.x0 + bx[2] * g.res_m, g.y1 - (bx[1] + 1) * g.res_m, g.x0 + (bx[3] + 1) * g.res_m, g.y1 - bx[0] * g.res_m];
+          var src = new ol.source.ImageStatic({ url: c.toDataURL(), imageExtent: ext, projection: G.code });
+          if (!lake.layer) { lake.layer = new ol.layer.Image({ source: src, zIndex: 99980, opacity: window.wgpLakeOpacity() }); map.addLayer(lake.layer); }
+          else { lake.layer.setSource(src); lake.layer.setVisible(true); }
+        } else if (lake.layer) lake.layer.setVisible(false);
         // plug disc on the map
         var poly = ol.geom.Polygon.circular([D.lon[kStation], D.lat[kStation]], +spillKey(), 72).transform('EPSG:4326', 'EPSG:3857');
         if (!lake.plugF || !mapSrc.hasFeature(lake.plugF)) { lake.plugF = ourFeature('plug'); mapSrc.addFeature(lake.plugF); }
@@ -2183,7 +2195,7 @@
     RL.st.region = v;
     var a = areaOf(v); if (a && a.box) fitBox(a.box);
     showRegionOutline(a && a.region);
-    saveListState(); renderAreaOptions(); renderList(); syncList();
+    saveListState(); renderAreaOptions(); renderList(); syncList(true);
     if (D) renderProgress();
   }
   // Short description of the active region / pick filters ('' when none)
@@ -2193,25 +2205,56 @@
     if (RL.st.status) parts.push({ todo: 'not reviewed', done: 'reviewed', confirmed: 'confirmed', corrected: 'corrected' }[RL.st.status] || RL.st.status);
     return parts.join(', ');
   }
+  function rowHtml(r, i) {
+    var picks = RL.picks, n = (picks[r.id] || []).length, rv = reviewOf(picks[r.id]), lc = LAKE_SORT[RL.st.sort] && r._lk ? lakeCells(r._lk, RL.st.sort) : null;
+    return '<div class="row' + (r.id === currentId ? ' cur' : '') + '" data-i="' + i + '" title="TD ' + esc(r.id) + '">' +
+      '<span class="nm">' + esc(r.title) + '</span>' + (lc ? lc[0] : '<span class="km">' + (r.km ? Math.round(r.km) + ' km' : '') + '</span>') +
+      '<span class="pk" title="' + REVIEW_LABEL[rv] + (n ? ' (' + n + ' pick' + (n > 1 ? 's' : '') + ')' : '') + '"' + (rv === 'corrected' ? ' style="color:#1a56b0"' : '') + '>' +
+      (rv === 'confirmed' ? '✓' : rv === 'corrected' ? '✎' + (n > 1 ? n : '') : '') + '</span>' +
+      '<span class="rg">' + esc(r.region || r.id) + '</span>' + (lc ? lc[1] : '<span class="dm">' + (r.dem === '3dep' ? 'USGS 10 m' : r.dem ? 'Copernicus 30 m' : '') + '</span>') + '</div>';
+  }
+  // Only the rows in view (and a screenful either side) are in the page: thousands of
+  // rows rebuilt on every keystroke and every river change were what made the list slow.
+  // Rows have one height (CSS), so a row's place is its index times that height.
+  var RL_PAD = 20;
+  function paintRows(force) {
+    var box = document.getElementById('wgp-rl-rows'), N = RL.shown.length, H = RL.rowH;
+    if (!N) return;
+    var a = Math.max(0, Math.floor(box.scrollTop / H) - RL_PAD), b = Math.min(N, a + Math.ceil(box.clientHeight / H) + 2 * RL_PAD);
+    if (!force && RL.win && RL.win[0] === a && RL.win[1] === b) return;
+    RL.win = [a, b];
+    var html = '<div class="sp" style="height:' + a * H + 'px"></div>';
+    for (var i = a; i < b; i++) html += rowHtml(RL.shown[i], i);
+    html += '<div class="sp" style="height:' + (N - b) * H + 'px"></div>' + RL.tail;
+    var st = box.scrollTop;
+    box.innerHTML = html;
+    box.scrollTop = st;
+  }
   function renderList() {
     if (!RL.rows) return;
     RL.shown = listed();
-    var picks = getPicks();
+    RL.picks = getPicks();
     document.getElementById('wgp-rl-n').textContent = RL.shown.length === RL.rows.length ? RL.rows.length + '' : RL.shown.length + ' of ' + RL.rows.length;
-    document.getElementById('wgp-rl-rows').innerHTML = RL.shown.map(function (r, i) {
-      var n = (picks[r.id] || []).length, rv = reviewOf(picks[r.id]), lc = LAKE_SORT[RL.st.sort] && r._lk ? lakeCells(r._lk, RL.st.sort) : null;
-      return '<div class="row' + (r.id === currentId ? ' cur' : '') + '" data-i="' + i + '" title="TD ' + esc(r.id) + '">' +
-        '<span class="nm">' + esc(r.title) + '</span>' + (lc ? lc[0] : '<span class="km">' + (r.km ? Math.round(r.km) + ' km' : '') + '</span>') +
-        '<span class="pk" title="' + REVIEW_LABEL[rv] + (n ? ' (' + n + ' pick' + (n > 1 ? 's' : '') + ')' : '') + '"' + (rv === 'corrected' ? ' style="color:#1a56b0"' : '') + '>' +
-        (rv === 'confirmed' ? '✓' : rv === 'corrected' ? '✎' + (n > 1 ? n : '') : '') + '</span>' +
-        '<span class="rg">' + esc(r.region || r.id) + '</span>' + (lc ? lc[1] : '<span class="dm">' + (r.dem === '3dep' ? 'USGS 10 m' : r.dem ? 'Copernicus 30 m' : '') + '</span>') + '</div>';
-    }).join('') || '<div class="row" style="cursor:default;color:#777">No rivers match.</div>';
+    var box = document.getElementById('wgp-rl-rows'), lk = !!LAKE_SORT[RL.st.sort];
+    box.classList.toggle('lk', lk);
+    RL.rowH = lk ? 57 : 41;
     // Rivers the region / pick filters hide (that match the search): offer to show them.
     var hidden = (RL.st.region || RL.st.status) ? listed(false).length - RL.shown.length : 0;
-    if (hidden > 0) document.getElementById('wgp-rl-rows').insertAdjacentHTML('beforeend',
-      '<div class="row more" style="cursor:pointer;color:#257de0;font-weight:600" data-act="showall">' + hidden + ' more ' +
-      (RL.st.q.trim() ? 'match' + (hidden === 1 ? 'es' : '') + ' ' : '') + 'outside ' + esc(filterLabel()) + ' — show all</div>');
-    var cur = rl.querySelector('.row.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+    RL.tail = hidden > 0 ? '<div class="row more" style="cursor:pointer;color:#257de0;font-weight:600" data-act="showall">' + hidden + ' more ' +
+      (RL.st.q.trim() ? 'match' + (hidden === 1 ? 'es' : '') + ' ' : '') + 'outside ' + esc(filterLabel()) + ' — show all</div>' : '';
+    if (!RL.shown.length) {
+      RL.win = null;
+      box.innerHTML = '<div class="row" style="cursor:default;color:#777">No rivers match.</div>' + RL.tail;
+      fitListHeight(); return;
+    }
+    // the open river in view (as scrollIntoView 'nearest' did)
+    var ci = RL.shown.findIndex(function (r) { return r.id === currentId; });
+    if (ci >= 0 && box.clientHeight) {
+      var top = ci * RL.rowH, bot = top + RL.rowH;
+      if (top < box.scrollTop) box.scrollTop = top;
+      else if (bot > box.scrollTop + box.clientHeight) box.scrollTop = bot - box.clientHeight;
+    }
+    paintRows(true);
     fitListHeight();
   }
   function fitListHeight() {   // the docked column runs to the bottom of the window
@@ -2245,7 +2288,7 @@
     ['wgp-scale', 'wgp-lock'].forEach(function (id) { var e = document.getElementById(id); if (e) e.style.left = '56px'; });
   }
   // Keep the ◀ n / N ▶ counter and the highlighted row in step with the open river.
-  function syncList() {
+  function syncList(drawn) {   // drawn: the caller has just drawn the list
     var pos = document.getElementById('wgp-pos'), prev = document.getElementById('wgp-prev'), next = document.getElementById('wgp-next');
     loadRivers().then(function () {
       if (!RL.shown.length || RL.shown.length !== listed().length) RL.shown = listed();
@@ -2258,7 +2301,7 @@
       var nb = function (j) { var r = RL.shown[j]; return r ? ': ' + r.title : ''; };
       if (rb) { rb.disabled = prev.disabled; rb.setAttribute('data-tip', 'Previous river in the list' + nb(i < 0 ? RL.shown.length - 1 : i - 1) + ' (key P)'); rb.removeAttribute('title'); }
       if (rf) { rf.disabled = next.disabled; rf.setAttribute('data-tip', 'Next river in the list' + nb(i < 0 ? 0 : i + 1) + ' (key N)'); rf.removeAttribute('title'); }
-      if (rl.classList.contains('open')) renderList();
+      if (rl.classList.contains('open') && !drawn) renderList();
     });
   }
   function step(d) {
@@ -2299,16 +2342,24 @@
     if (ev.target.closest('[data-act=showall]')) {
       RL.st.region = ''; RL.st.status = '';
       renderAreaOptions(); document.getElementById('wgp-rl-status').value = '';
-      saveListState(); renderList(); syncList(); return;
+      saveListState(); renderList(); syncList(true); return;
     }
     var row = ev.target.closest('.row[data-i]'); if (row) go(RL.shown[+row.dataset.i].id, lakeState(RL.shown[+row.dataset.i]));
   });
-  var rlQ = document.getElementById('wgp-rl-q');
-  rlQ.addEventListener('input', function () { RL.st.q = rlQ.value; renderList(); syncList(); });
+  var rlRaf = 0;
+  document.getElementById('wgp-rl-rows').addEventListener('scroll', function () {
+    if (!rlRaf) rlRaf = requestAnimationFrame(function () { rlRaf = 0; paintRows(false); });
+  });
+  // Search as you type, once typing pauses (syncList redraws the list when it is open).
+  var rlQ = document.getElementById('wgp-rl-q'), rlT = 0;
+  rlQ.addEventListener('input', function () {
+    clearTimeout(rlT);
+    rlT = setTimeout(function () { RL.st.q = rlQ.value; renderList(); syncList(true); }, 150);
+  });
   ['status', 'sort'].forEach(function (k) {
     var el = document.getElementById('wgp-rl-' + k);
     el.value = RL.st[k];
-    el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); renderList(); syncList(); });
+    el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); renderList(); syncList(true); });
   });
   document.getElementById('wgp-rl-region').addEventListener('change', function (e) { chooseArea(e.target.value); });
   document.getElementById('wgp-rl-regcancel').addEventListener('click', cancelDraw);
