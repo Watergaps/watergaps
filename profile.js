@@ -196,6 +196,12 @@
     padding:5px 6px; border-radius:4px; font-size:10.5px; font-weight:600; cursor:pointer; text-decoration:none; border:0; width:100%; }
   .popup-profile-btn:hover { background:#1a64b8; }
   `;
+  // Explore mode: everything except the review workflow. Hidden: the review pane,
+  // picking (and its keys), the detection settings and the prediction-vs-published status.
+  css += `
+  #wgp.explore #wgp-review, #wgp.explore #wgp-set-btn, #wgp.explore #wgp-set-badge, #wgp.explore #wgp-settings,
+  #wgp.explore #wgp-ppstatus, #wgp.explore #wgp-tools .wgp-i, #wgp.explore #wgp-outlets button.pick { display:none !important; }
+  `;
   var style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
 
   var root = document.createElement('div'); root.id = 'wgp';
@@ -205,6 +211,7 @@
       <span class="wgp-nav" title="Step through the river list (N / P, or ] [ )"><button id="wgp-prev" title="Previous river in the list (P)">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list (N)">▶</button><button id="wgp-listbtn" title="Show the list of rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <button id="wgp-share" title="Copy a link to this river as you see it: plug, lake, water level, zooms, river list, tray height and units">🔗 Copy link</button>
+      <span class="seg" id="wgp-mode" title="Review: check pour points and record your picks. Explore: the same profile, lakes, candidate gaps and cross-section, without the review tools"><button data-v="review" class="on">Review</button><button data-v="explore">Explore</button></span>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
     </header>
@@ -212,7 +219,7 @@
       <div class="main">
         <div class="legend" id="wgp-legend"></div>
         <div class="tools wrap" id="wgp-tools">
-          <label title="Radius of the disc that plugs the valley at each test point">Plug radius
+          <label id="wgp-plug-ctl" title="Radius of the disc that plugs the valley at each test point">Plug radius
             <input type="range" id="wgp-plug" min="0" max="4" step="1" value="0"></label><b id="wgp-plug-v">0.5 km</b>
           <button id="wgp-set-btn" title="How basin outlets are detected and the prediction matched (thresholds)">⚙ Detection</button><span id="wgp-set-badge" class="custom" title="The detection settings differ from the defaults" style="display:none">custom</span>
           <span id="wgp-flags" style="color:#666"></span>
@@ -644,7 +651,7 @@
       '<span title="' + (opt.detect === 'basin' ? 'Where a wide, shallow lake would back up behind the plug: a basin draining through a gap' : 'Where water would have to rise a lot to get around the plug') + '"><i style="background:' + V('--rise') + '"></i>' + (opt.detect === 'basin' ? 'Basin outlet' : 'High spill') + '</span>' +
       '<span class="wgp-help" data-help="predict">' + dia('#191919') + ' Predicted <span class="wgp-i">ⓘ</span></span>' +
       (opt.detect === 'basin' ? '<span>' + dia('#fff') + ' Other outlets</span>' : '') +
-      '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Published</span>';
+      '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Published <span class="wgp-i" data-tip="' + esc(ppText()) + '">ⓘ</span></span>';
   }
 
 
@@ -1437,6 +1444,15 @@
     interact(svg, m.t, base);
   }
 
+  // Why the published pour point can sit off the gap this profile shows.
+  function ppText() {
+    var p = (D && D.pp) || {};
+    return 'Where the pour point sits in the published database (Lee 2026). It was located on coarser global data' +
+      (p.dem ? ' (' + p.dem + ' elevation, about 90 m, and a river network of about 500 m)' : ' (about 90 m elevation and a river network of about 500 m)') +
+      ' than this profile (30 m elevation along the traced river), so it can be a few km, occasionally up to ~10 km, from where the river cuts through the ridge.' +
+      (p.snap_m ? ' Moved ' + (p.snap_m >= 1000 ? (p.snap_m / 1000).toFixed(1) + ' km' : Math.round(p.snap_m) + ' m') + ' onto this river line.' : '');
+  }
+  function ppNote() { return '<b>Published pour point</b><br><span class="k">' + esc(ppText()) + '</span>'; }
   function tipAt(i) {
     var j = spillNearest(D.s_km[i]), sp = D.spill, NO = sp.no_escape;
     var fmtSd = function (v) { return v == null ? '–' : v === NO ? '∞' : fmt(v); };
@@ -1450,6 +1466,7 @@
         return '<span class="k">Lake below spill</span> ' + a[j] + ' km²' + (v && v !== NO ? ' · ' + (a[j] / Math.max(v, 1)).toFixed(2) + ' km²/m' : '') + '<br>';
       })() +
       '<span class="k">Other plug sizes</span> ' + all + '<br>' +
+      (D.pp && Math.abs(D.s_km[i] - D.pp.s_km) <= 0.6 ? '<div style="margin:3px 0;padding-top:3px;border-top:1px solid #eee">' + ppNote() + '</div>' : '') +
       '<span class="k">Click to plug the river here</span>';
   }
 
@@ -1701,6 +1718,21 @@
       fn(b.dataset.v); if (D) drawAll();
     });
   }
+  // ---- Review / Explore mode (remembered in this browser; a link's mode= wins)
+  function isExplore() { return root.classList.contains('explore'); }
+  function setMode(v) {
+    var ex = v === 'explore';
+    root.classList.toggle('explore', ex);
+    document.querySelectorAll('#wgp-mode button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === (ex ? 'explore' : 'review')); });
+    try { localStorage.setItem('wgp-mode', ex ? 'explore' : 'review'); } catch (e) {}
+    if (typeof fitSide === 'function') setTimeout(fitSide, 0);
+  }
+  seg('wgp-mode', setMode);
+  (function () {
+    var q = new URLSearchParams(location.search).get('mode'), saved = null;
+    try { saved = localStorage.getItem('wgp-mode'); } catch (e) {}
+    if (q === 'explore' || q === 'review') setMode(q); else if (saved === 'explore') setMode('explore');
+  })();
   seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
   // ---- tray layout: drag the top edge to resize (remembered); lake opacity
   (function () {
@@ -1898,7 +1930,7 @@
   // ?td=<TD_INDEX_NO> centres the map on that TD's pour point, opens its popup,
   // and opens its profile when there is one. Works for every TD, profile or not.
   // The plug and the UI state a link can carry (see shareLink).
-  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'rg', 'status', 'sort', 'lakes', 'h', 'u'];
+  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'rg', 'status', 'sort', 'lakes', 'h', 'u', 'mode'];
   function tdLink(id, st) {
     var q = new URLSearchParams(location.search);
     q.set('td', id);
@@ -1975,6 +2007,7 @@
     }
     st.h = Math.round(root.getBoundingClientRect().height);
     if (ft) st.u = 'ft';
+    if (isExplore()) st.mode = 'explore';
     return tdLink(D.id, st);
   }
   document.getElementById('wgp-share').addEventListener('click', function () {
@@ -2485,6 +2518,7 @@
     // Review keys act once per press, and only on a river that has been on screen a
     // moment: a held key (auto-repeat), or one still down from the address bar or the
     // previous river, must not pick or move on for a river you haven't seen yet.
+    if (isExplore() && /^(Enter| |Delete|Backspace)$/.test(k)) return;   // picking and review steps
     if (/^([0-9]|Enter| |Delete|Backspace|n|N|p|P)$/.test(k)) {
       if (ev.repeat || currentId !== D.id || cand.id !== D.id || Date.now() - openedAt < 500) { ev.preventDefault(); return; }
     }
