@@ -168,6 +168,8 @@ Profiles live in R2, not in the site, so the site stays a handful of files on Cl
 
 Compute time, download and output sizes, and the monthly R2 cost for a whole-world run are in [world-run-estimate.md](world-run-estimate.md).
 
+**Link previews carry two addresses**: where a share page sends people (the map) and where its image is published. They are not in the code: the first run that writes previews is given them (`--site https://watergaps.com/ --public-url <the bucket's public URL>/profiles/v1/`), and later runs reuse them from `out/og.json`. An `out/` used for a test site keeps the test site's addresses, so give the production ones on the first production run; changing them redraws every page. `push` prints both before uploading. A share page opened on a local server (localhost) opens the local map instead.
+
 ## Suggestion (separate from this feature): faster map loading
 
 The red TD lines take about 8 s to appear on both watergaps.com (8.3 s) and the staging copy (7.9 s). This feature doesn't cause it; it comes from how `index.html` loads its layers:

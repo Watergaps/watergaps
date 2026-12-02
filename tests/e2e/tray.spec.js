@@ -165,3 +165,62 @@ test('the water level goes only a little past the spill level, and past it is ov
   await expect(lakeInfo(page)).toContainText('Lake –');
   await expect(page.locator('#wgp-level-over')).toBeVisible();
 });
+
+test('the cross-section shows the water level of the lake on the map', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(lakeInfo(page)).toContainText('held behind the plug');
+  await expect(page.locator('#wgp-xs text').filter({ hasText: /^(lake|water level)/ })).toHaveCount(1);
+  // pushed into overflow, it says so
+  await page.locator('#wgp-level').evaluate((el) => { el.value = el.max; el.dispatchEvent(new Event('input')); });
+  await expect(page.locator('#wgp-xs text').filter({ hasText: /^overflow/ })).toHaveCount(1);
+});
+
+test('the Simple explore view shows only the prediction, and a link keeps the view', async ({ page }) => {
+  await page.goto(url(R1, '&mode=explore&view=simple'));
+  await expect(lakeInfo(page)).toContainText('held behind the plug');
+  await expect(page.locator('#wgp-view')).toHaveValue('simple');
+  await expect(page.locator('#wgp-outlets')).toBeHidden();
+  await expect(page.locator('#wgp-plug')).toBeHidden();
+  await expect(page.locator('#wgp-level')).toBeHidden();
+  await page.locator('#wgp-share').click();
+  await expect.poll(() => page.evaluate(() => window.__copied.length)).toBe(1);
+  expect(new URL(await page.evaluate(() => window.__copied[0])).searchParams.get('view')).toBe('simple');
+  await page.locator('#wgp-view').selectOption('standard');
+  await expect(page.locator('#wgp-level')).toBeVisible();
+});
+
+test('the Lake tour steps through the candidate lakes without the table', async ({ page }) => {
+  await page.goto(url(R1, '&mode=explore&view=lakes'));
+  await expect(lakeInfo(page)).toContainText('Plug km');
+  await expect(page.locator('#wgp-outlets')).toBeHidden();
+  await expect(page.locator('#wgp-lake-op')).toBeHidden();
+  await expect(page.locator('#wgp-lake-hide')).toBeHidden();
+  const tour = page.locator('#wgp-tour-v');
+  await expect(tour).toContainText(' of ');
+  const before = await tour.innerText(), plugBefore = await lakeInfo(page).innerText();
+  await page.locator(before.startsWith('Published') ? '#wgp-tour-next' : '#wgp-tour-prev').click();
+  await expect(tour).not.toHaveText(before);
+  await expect(lakeInfo(page)).not.toHaveText(plugBefore);
+});
+
+test('the water level readout explains itself in a tooltip', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(lakeInfo(page)).toContainText('held behind the plug');
+  await expect(page.locator('#wgp-level-v')).toHaveAttribute('data-tip', /above the river bed at the plug.*above sea level \(asl\)/);
+  await expect(page.locator('#wgp-level-v')).not.toHaveAttribute('title', /.+/);
+});
+
+test('Reset (and a double-click on the slider) puts the water level back to the fullest lake that holds', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(lakeInfo(page)).toContainText('held behind the plug');
+  const held = await page.locator('#wgp-level').inputValue();
+  await page.locator('#wgp-level').evaluate((el) => { el.value = 1; el.dispatchEvent(new Event('input')); });
+  await expect(page.locator('#wgp-level')).toHaveValue('1');
+  await page.locator('#wgp-lake-spill').click();
+  await expect(page.locator('#wgp-level')).toHaveValue(held);
+  await expect(page.locator('#wgp-lake-spill')).toHaveText('Reset');
+  // double-clicking the slider does the same
+  await page.locator('#wgp-level').evaluate((el) => { el.value = 1; el.dispatchEvent(new Event('input')); });
+  await page.locator('#wgp-level').dblclick();
+  await expect(page.locator('#wgp-level')).toHaveValue(held);
+});

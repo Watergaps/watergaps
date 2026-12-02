@@ -222,7 +222,7 @@
 
   // ---------------------------------------------------------------- links
   // The plug and the UI state a link can carry (see shareLink in profile.js).
-  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'rg', 'status', 'sort', 'lakes', 'h', 'u', 'mode'];
+  var LINK_KEYS = ['km', 'plug', 'lvl', 'x', 'map', 'list', 'area', 'rg', 'status', 'sort', 'lakes', 'h', 'u', 'mode', 'view'];
   // A link to river `id` from the page at `href`, with state `st` (keys not in st are
   // removed; other parameters of the page, e.g. ?profiles=, are kept).
   function buildLink(href, id, st) {

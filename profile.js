@@ -142,6 +142,8 @@
   #wgp .wgp-chip.warn { background:#fdecea; color:#a1260d; font-weight:600; }
   #wgp .wgp-chip.note { background:none; color:#666; padding-left:2px; }
   #wgp .wgp-lv { position:relative; display:inline-block; vertical-align:middle; }
+  #wgp #wgp-level-v { display:inline-block; min-width:128px; }
+
   #wgp #wgp-level-over { position:absolute; top:50%; height:4px; margin-top:-2px; border-radius:2px; background:#d62728; display:none; pointer-events:none; }
   #wgp #wgp-level-tick { position:absolute; top:-4px; width:2px; height:20px; background:#1e6b40; display:none; pointer-events:none; }
   #wgp #wgp-level-tick::after { content:''; position:absolute; top:-4px; left:-3px; border:4px solid transparent; border-top-color:#1e6b40; }
@@ -230,6 +232,25 @@
   css += `
   #wgp.explore #wgp-review, #wgp.explore #wgp-set-btn, #wgp.explore #wgp-set-badge, #wgp.explore #wgp-settings,
   #wgp.explore #wgp-ppstatus, #wgp.explore #wgp-tools .wgp-i, #wgp.explore #wgp-outlets button.pick { display:none !important; }
+  /* Explore views, from least to most: Simple (the predicted gap and its lake), Standard
+     (+ water level and the other candidate gaps), Full (+ plug size and the lake-area
+     strip), and Lake tour (the candidate lakes one by one, close up). */
+  #wgp-view { display:none; font-size:11px; padding:1px 2px; border:1px solid #bbb; border-radius:3px; margin-left:4px; }
+  #wgp.explore #wgp-view { display:inline-block; }
+  #wgp.explore.v-simple #wgp-plug-ctl, #wgp.explore.v-simple #wgp-plug-v, #wgp.explore.v-simple #wgp-flags,
+  #wgp.explore.v-simple #wgp-outlets, #wgp.explore.v-simple #wgp-strips, #wgp.explore.v-simple .lg-oth,
+  #wgp.explore.v-simple #wgp-lake-row > label, #wgp.explore.v-simple #wgp-level-v,
+  #wgp.explore.v-simple #wgp-lake-spill, #wgp.explore.v-simple #wgp-lake-hide,
+  #wgp.explore.v-standard #wgp-plug-ctl, #wgp.explore.v-standard #wgp-plug-v, #wgp.explore.v-standard #wgp-flags,
+  #wgp.explore.v-standard #wgp-strips,
+  #wgp.explore.v-lakes #wgp-plug-ctl, #wgp.explore.v-lakes #wgp-plug-v, #wgp.explore.v-lakes #wgp-flags,
+  #wgp.explore.v-lakes #wgp-strips, #wgp.explore.v-lakes #wgp-outlets, #wgp.explore.v-lakes #wgp-op-ctl,
+  #wgp.explore.v-lakes #wgp-lake-hide { display:none !important; }
+  #wgp.explore.v-lakes #wgp-lake-stats { font-size:13px; }
+  /* Lake tour: step through the candidate lakes (in place of the candidate table) */
+  #wgp-tour { display:none; align-items:center; gap:4px; }
+  #wgp.explore.v-lakes #wgp-tour { display:inline-flex; }
+  #wgp-tour b { min-width:150px; text-align:center; font-weight:600; }
   `;
   var style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
 
@@ -240,7 +261,7 @@
       <span class="wgp-nav" title="Step through the river list (N / P, or ] [ )"><button id="wgp-prev" title="Previous river in the list (P)">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list (N)">▶</button><button id="wgp-listbtn" title="Show the list of rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <button id="wgp-share" title="Copy a link to this river as you see it: plug, lake, water level, zooms, river list, tray height and units">🔗 Copy link</button>
-      <span class="seg" id="wgp-mode" title="Review: check pour points and record your picks. Explore: the same profile, lakes, candidate gaps and cross-section, without the review tools"><button data-v="review" class="on">Review</button><button data-v="explore">Explore</button></span>
+      <span class="seg" id="wgp-mode" title="Review: check pour points and record your picks. Explore: the same profile, lakes, candidate gaps and cross-section, without the review tools"><button data-v="review" class="on">Review</button><button data-v="explore">Explore</button></span><select id="wgp-view" title="How much to show in Explore"><option value="simple">Simple</option><option value="standard">Standard</option><option value="full">Full</option><option value="lakes">Lake tour</option></select>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
     </header>
@@ -284,10 +305,10 @@
           <!-- Controls first and the caption after them at a fixed height, so a longer
                caption never moves the slider out from under the mouse. -->
           <label title="Water level above the river at the plug. Starts just below the spill level (the green mark), where the lake would overflow around the plug">Water level
-            <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="0.1" value="0" style="width:160px"><i id="wgp-level-over"></i><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><b id="wgp-level-v" style="min-width:128px"></b>
-          <button id="wgp-lake-spill" title="Set the water level to the fullest lake that still stays behind the plug (just below the spill level)">Spill level</button>
+            <span class="wgp-lv"><input type="range" id="wgp-level" min="0" max="600" step="0.1" value="0" style="width:160px"><i id="wgp-level-over"></i><i id="wgp-level-tick" title="Spill level: above this the water gets around the plug"></i></span></label><button id="wgp-lake-spill" class="wgp-reset" data-tip="Back to the fullest lake that stays behind the plug, just below the spill level (the green mark). Double-clicking the slider does the same.">Reset</button><b id="wgp-level-v"></b>
           <button id="wgp-lake-hide">Hide lake</button>
-          <label title="How see-through the lake is on the map">Opacity <input type="range" id="wgp-lake-op" min="0.15" max="1" step="0.05" value="1" style="width:60px"></label>
+          <span id="wgp-tour"><button id="wgp-tour-prev" aria-label="Previous lake (↑)">◀</button><b id="wgp-tour-v"></b><button id="wgp-tour-next" aria-label="Next lake (↓)">▶</button></span>
+          <label id="wgp-op-ctl" title="How see-through the lake is on the map">Opacity <input type="range" id="wgp-lake-op" min="0.15" max="1" step="0.05" value="1" style="width:60px"></label>
           <button id="wgp-closeup" title="Zoom in on this lake (Z), and on each lake as you step through the candidates (releases a zoom lock). Press again for the river's full view">🔍 Close-up<kbd>Z</kbd></button>
         </div>
         <!-- The lake's stats on their own line, so they never move the controls above. -->
@@ -461,7 +482,7 @@
       var ui = restore; restore = null;
       var rs = ui && ui.km != null ? ui : null;
       if (ui && ui.x && ui.x[1] > ui.x[0]) view = [Math.max(view[0], ui.x[0]), Math.min(view[1], ui.x[1])];   // the link's profile zoom
-      if (ui && ui.map === 'close') {   // the lake's close-up, fitted to this screen
+      if ((ui && ui.map === 'close') || (exView() === 'lakes' && !(ui && ui.map))) {   // the lake's close-up (a link's, or the Lake tour's)
         mapMode = 'close';
         var cb = document.getElementById('wgp-closeup'); if (cb) cb.classList.add('on');
       }
@@ -685,7 +706,7 @@
       '<span title="River bed + spill depth: how high water would rise behind a plug there"><i style="background:' + V('--land') + '"></i>Spill level</span>' +
       '<span title="' + (opt.detect === 'basin' ? 'Where a wide, shallow lake would back up behind the plug: a basin draining through a gap' : 'Where water would have to rise a lot to get around the plug') + '"><i style="background:' + V('--rise') + '"></i>' + (opt.detect === 'basin' ? 'Basin outlet' : 'High spill') + '</span>' +
       '<span class="wgp-help" data-help="predict">' + dia('#191919') + ' Predicted <span class="wgp-i">ⓘ</span></span>' +
-      (opt.detect === 'basin' ? '<span>' + dia('#fff') + ' Other outlets</span>' : '') +
+      (opt.detect === 'basin' ? '<span class="lg-oth">' + dia('#fff') + ' Other outlets</span>' : '') +
       '<span><svg width="12" height="12" style="display:inline;width:12px;vertical-align:-2px"><circle cx="6" cy="6" r="4.5" fill="#fff" stroke="#191919" stroke-width="2"/></svg> Published <span class="wgp-i" data-tip="' + esc(ppText()) + '">ⓘ</span></span>';
   }
 
@@ -804,8 +825,11 @@
   var explain = document.createElement('div'); explain.id = 'wgp-explain'; document.body.appendChild(explain);
   function predictHelp() {
     var r = D && D.spill ? (+spillKey() / 1000) + ' km' : 'the chosen';
-    var test = '<li>Every km along the river, the valley is plugged with a disc (radius ' + r + ') and the water behind it rises until it finds a way around. ' +
-      '<b>Spill depth</b> = how high it had to rise; <b>lake</b> = the area flooded just below that level.</li>';
+    var test = '<li>The river is traced along the valley floor in the terrain (10 m USGS 3DEP in the US, 30 m Copernicus elsewhere). ' +
+      'Every km along it, the valley is plugged with a disc (radius ' + r + ', sized to span the valley floor) and the water behind it rises until it gets out: ' +
+      'back into the river below the plug, to the sea, or into open low ground. <b>Spill depth</b> = how high it rose.</li>' +
+      '<li>The search starts ±30 km around the river; a lake that reaches the edge is searched again wider (±60 km, then up to ±600 km on coarser terrain). ' +
+      '<b>Lake</b> = its area at the fullest level that still stays behind the plug.</li>';
     var tail = '<p class="k">Published pour points can be up to ~10 km off, so “Match within” sets how close a prediction must be to count as detected.</p>';
     if (opt.detect === 'basin') return '<h4>How the predicted pour point is chosen (Basin outlet)</h4><ol>' + test +
       '<li>A point is a <b>basin outlet</b> when spill ≥ ' + opt.bSmin + ' m, lake ≥ ' + opt.bAmin + ' km², and lake ÷ spill ≥ ' + opt.bRatio.toFixed(2) +
@@ -891,7 +915,7 @@
         el('text', { x: X(ps) + 4, y: base - 6, style: 'fill:' + V('--river') + ';font-weight:600' }, svg).textContent = 'plug';
       }
     }
-    (Q.others || []).forEach(function (q) {
+    (exView() === 'simple' ? [] : Q.others || []).forEach(function (q) {
       if (q.s < view[0] || q.s > view[1]) return;
       var qx = X(q.s), qy = Y(bedAt(q.s));
       el('path', { d: 'M' + qx + ',' + (qy - 8) + 'l6,8l-6,8l-6,-8z', fill: '#fff', stroke: '#191919', 'stroke-width': 1.5 }, svg);
@@ -1068,7 +1092,8 @@
     var key = spillKey(), sd = D.spill.depth[key];
     var all = rankedOutlets(Q), curC = cand.id === D.id ? cand.list[cand.i] : null;
     var top = all.slice(0, Math.max(3, curC && curC.kind === 'outlet' ? curC.rank : 0)), picks = myPicks(), nAll = all.length;
-    setMarks(top.map(function (o, r) { return { k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; }));
+    setMarks(top.map(function (o, r) { return { k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; })
+      .filter(function (o) { return exView() !== 'simple' || o.predicted; }));
     var near = function (s) { return picks.some(function (p) { return p.source !== 'published pour point' && Math.abs(p.s_km - s) < 0.6; }); };
     var ppPicked = picks.some(function (p) { return p.source === 'published pour point'; });
     var rows = top.map(function (o, r) {
@@ -1146,6 +1171,15 @@
     cand.i = Math.max(0, Math.min(cand.list.length - 1, i));
     setPlug(cand.list[cand.i].k, null);
     lake.panPending = true;   // locked: bring it into view even if it was already selected
+  }
+  // Lake tour: which candidate lake is shown ("#1 predicted · 2 of 4")
+  function tourLabel() {
+    var v = document.getElementById('wgp-tour-v'); if (!v || !D) return;
+    var c = cand.id === D.id ? cand.list[cand.i] : null, n = cand.list.length;
+    v.textContent = c ? (c.kind === 'published' ? 'Published pour point' : '#' + c.rank + (c.predicted ? ' predicted' : '')) + ' · ' + (cand.i + 1) + ' of ' + n
+      : lake.k != null ? 'Plug at km ' + D.s_km[D.spill.i[lake.k]].toFixed(1) : '';
+    document.getElementById('wgp-tour-prev').disabled = !c || cand.i <= 0;
+    document.getElementById('wgp-tour-next').disabled = !n || (c && cand.i >= n - 1);
   }
   function candPicked(c) {
     return myPicks().some(function (p) {
@@ -1486,6 +1520,7 @@
     drawProfile();
     var i = xsRest(); mapHover(i, drawXs(i));
     renderLake();
+    tourLabel();
   }
   function overMax(spill) { return Math.ceil((spill + Math.max(5, 0.15 * spill)) * 10) / 10; }
   // The spill level marked on the water-level slider (thumb ~14 px wide), and the stretch
@@ -1521,6 +1556,14 @@
         // is overflow, not a lake: drawn red, and no lake numbers.
         var over = res.reached || (lake.spillAbove != null && lake.level > lake.spillAbove + 1e-6);
         var col = over ? [214, 39, 40] : [37, 125, 224];
+        // A copy of the drawn water (its box) for the cross-section: the fill buffer is
+        // reused by every later flood on this grid.
+        var wb = null;
+        if (res.cells) {
+          var b0 = res.box, ww = b0[3] - b0[2] + 1, hh = b0[1] - b0[0] + 1; wb = new Uint8Array(ww * hh);
+          for (var r0 = 0; r0 < hh; r0++) wb.set(m.subarray((b0[0] + r0) * G.w + b0[2], (b0[0] + r0) * G.w + b0[3] + 1), r0 * ww);
+        }
+        lake.wet = { id: D.id, k: lake.k, code: G.code, g: G.g, box: res.box, bits: wb, level: level, over: over };
         // Paint only the lake's box (not the whole grid: up to 4,000 cells a side), on one
         // canvas reused from render to render.
         if (res.cells) {
@@ -1547,15 +1590,19 @@
         lake.ext = res.cells > 0 ? ol.extent.extend(gridBoxExtent(G, res.box), pe) : pe.slice();
         if (mapMode === 'close') map.getView().fit(lake.ext, { padding: mapPad(), duration: 300, maxZoom: 14 });
         else if (zoomLock && lake.panPending) { lake.panPending = false; panToPlug(); }
+        if (xsCur != null) drawXs(xsCur);
         var area = res.cells * g.res_m * g.res_m / 1e6, depth = level - res.minZ, big = bigOutlet(lake.k);
         var lv = function (m) { return ft || m % 1 === 0 ? fmt(m) : (Math.round(m * 10) / 10).toFixed(1) + ' m'; };
-        document.getElementById('wgp-level-v').textContent = '+' + lv(lake.level) + ' · ' + lv(level) + ' asl';
+        var lvEl = document.getElementById('wgp-level-v');
+        lvEl.textContent = '+' + lv(lake.level) + ' · ' + lv(level) + ' asl';
+        lvEl.setAttribute('data-tip', 'The water surface: ' + lv(lake.level) + ' above the river bed at the plug (the bed is at ' + lv(bed) +
+          '), which is ' + lv(level) + ' above sea level (asl).' + (lake.spillAbove != null ? ' Above +' + lv(lake.spillAbove) + ' (the spill level, the green mark) the water gets around the plug.' : ''));
         var chip = function (cls, label, val) { return '<span class="wgp-chip ' + cls + '">' + (label ? label + ' ' : '') + '<b>' + val + '</b></span>'; };
         // A pass-3 result that never closed: the water reached the edge of the largest
         // window searched, so it most likely gets away (e.g. down into a lowland next
         // door). Draw where it goes, but don't present it as a lake.
         var open = big && big.status !== 'bounded';
-        var status = over ? '<span class="wgp-chip warn" data-tip="Above the spill level the water gets around the plug and flows on downstream: the red area shows where it spreads, not a lake. Lower the water level to the spill mark (or press Spill level) for the lake the plug holds.">⚠ overflows around the plug' +
+        var status = over ? '<span class="wgp-chip warn" data-tip="Above the spill level the water gets around the plug and flows on downstream: the red area shows where it spreads, not a lake. Lower the water level to the spill mark (or press Reset) for the lake the plug holds.">⚠ overflows around the plug' +
             (lake.spillAbove != null ? ' above +' + fmt(lake.spillAbove) : '') + '</span>'
           : open ? '<span class="wgp-chip warn" data-tip="Even the largest search area (±' + Math.round(big.win_m / 1000) + ' km) has no closed basin: the water reaches its edge, so it most likely gets away (for example down into a lowland next door). The blue area only shows where it spreads.">⚠ no closed basin within ±' + Math.round(big.win_m / 1000) + ' km: probably no lake</span>'
           : res.edge ? chip('warn', '', '⚠ reaches the edge of the terrain grid (may be bigger)')
@@ -1580,7 +1627,7 @@
     if (lake.layer && typeof map !== 'undefined') { map.removeLayer(lake.layer); }
     lake.layer = null;
     if (lake.plugF && mapSrc && mapSrc.hasFeature(lake.plugF)) mapSrc.removeFeature(lake.plugF);
-    lake.plugF = null; lake.k = null;
+    lake.plugF = null; lake.k = null; lake.wet = null;
     var info = document.getElementById('wgp-lake-info');
     if (info) { info.textContent = 'Click the chart to plug the river there and see the lake that backs up behind it.'; info.title = ''; }
     lake.spillAbove = null;
@@ -1604,7 +1651,27 @@
     return (D._xsRange = [lo - pad, hi + pad]);
   }
 
+  function fmt1(m) { return ft || Math.abs(m % 1) < 0.05 ? fmt(Math.round(m * 10) / 10) : (Math.round(m * 10) / 10).toFixed(1) + ' m'; }
+  var xsCur = null;
+  // Where the drawn lake (lake.wet) covers a cross-section: sampled from the flooded
+  // cells of the terrain grid along the transect (station to each tip).
+  function xsWet(row, OFF) {
+    var W = lake.wet, g = W.g, b = W.box, bw = b[3] - b[2] + 1;
+    if (!W.bits || !row.tip_l || !row.tip_r) return null;
+    var P = function (ll) { return proj4('EPSG:4326', W.code, ll); };
+    var c = P([D.lon[row.i], D.lat[row.i]]), L = P(row.tip_l), R = P(row.tip_r), W2 = OFF[OFF.length - 1];
+    var at = function (x, y) {
+      var rr = Math.floor((g.y1 - y) / g.res_m), cc = Math.floor((x - g.x0) / g.res_m);
+      return rr >= b[0] && rr <= b[1] && cc >= b[2] && cc <= b[3] && W.bits[(rr - b[0]) * bw + (cc - b[2])] === 1;
+    };
+    var wet = [], j, f;
+    for (j = OFF.length - 1; j >= 0; j--) { f = OFF[j] / W2; wet.push(at(c[0] + f * (L[0] - c[0]), c[1] + f * (L[1] - c[1]))); }
+    wet.push(at(c[0], c[1]));
+    for (j = 0; j < OFF.length; j++) { f = OFF[j] / W2; wet.push(at(c[0] + f * (R[0] - c[0]), c[1] + f * (R[1] - c[1]))); }
+    return wet;
+  }
   function drawXs(i) {
+    xsCur = i;
     var rows = D.xsec.rows, row = rows[0];
     rows.forEach(function (r) { if (Math.abs(r.i - i) < Math.abs(row.i - i)) row = r; });
     var k = row.i, OFF = D.xsec.offsets_m, svg = document.getElementById('wgp-xs'); svg.innerHTML = '';
@@ -1632,6 +1699,25 @@
     [-W2, 0, W2].forEach(function (t, q) { el('text', { x: fx(t), y: h - 6, 'text-anchor': ['start', 'middle', 'end'][q] }, svg).textContent = (t / 1000) + ' km'; });
     var d = ''; pts.forEach(function (p) { if (p[1] != null) d += (d ? 'L' : 'M') + fx(p[0]).toFixed(1) + ',' + fy(p[1]).toFixed(1); });
     el('path', { d: d + 'L' + fx(W2) + ',' + (h - m.b) + 'L' + fx(-W2) + ',' + (h - m.b) + 'Z', fill: V('--land') }, plot);
+    // The water of the lake on the map, where it covers this cross-section (red: overflow)
+    if (lake.k != null && lake.wet && lake.wet.id === D.id) {
+      var lv = lake.wet.level, wcol = lake.wet.over ? '#d62728' : '#257de0', wet = xsWet(row, OFF) || [], yl = fy(lv), any = false;
+      for (var a = 0; a < pts.length; a++) {
+        if (!wet[a] || pts[a][1] == null) continue;
+        var b = a; while (b + 1 < pts.length && wet[b + 1] && pts[b + 1][1] != null) b++;
+        var half = (pts[Math.min(b + 1, pts.length - 1)][0] - pts[b][0]) / 2 || 50, x0 = fx(pts[a][0] - half), x1 = fx(pts[b][0] + half);
+        var wp = 'M' + x0.toFixed(1) + ',' + yl.toFixed(1) + 'L' + x1.toFixed(1) + ',' + yl.toFixed(1);
+        for (var q = b; q >= a; q--) wp += 'L' + fx(pts[q][0]).toFixed(1) + ',' + fy(Math.min(pts[q][1], lv)).toFixed(1);
+        el('path', { d: wp + 'Z', fill: wcol, 'fill-opacity': 0.45 }, plot);
+        el('line', { x1: x0, x2: x1, y1: yl, y2: yl, stroke: wcol, 'stroke-width': 1.5 }, plot);
+        any = true; a = b;
+      }
+      // the water level, also where the lake doesn't reach this cross-section
+      if (!any) el('line', { x1: m.l, x2: w - m.r, y1: yl, y2: yl, stroke: wcol, 'stroke-width': 1, 'stroke-dasharray': '4 3' }, plot);
+      el('text', { x: w - m.r - 2, y: yl - 3, 'text-anchor': 'end', style: 'fill:' + wcol + ';font-size:10px' }, plot).textContent =
+        (lake.wet.over ? 'overflow ' : any ? 'lake ' : k === D.spill.i[lake.k] ? 'water level behind the plug ' : 'water level (not here) ') +
+        (lv - bedK >= 0 ? '+' : '') + fmt1(lv - bedK);
+    }
     el('path', { d: d, fill: 'none', stroke: V('--t2'), 'stroke-width': 1.2 }, plot);
     el('circle', { cx: fx(0), cy: fy(D.bed[k]), r: 4, fill: V('--river') }, svg);
     el('text', { x: m.l + 2, y: m.t - 4, style: 'fill:#191919' }, svg).textContent = 'left';
@@ -1652,6 +1738,19 @@
   }
   // ---- Review / Explore mode (remembered in this browser; a link's mode= wins)
   function isExplore() { return root.classList.contains('explore'); }
+  var VIEWS = ['simple', 'standard', 'full', 'lakes'], exploreView = 'standard';
+  function exView() { return isExplore() ? exploreView : null; }
+  function setView(v) {
+    if (VIEWS.indexOf(v) < 0) v = 'standard';
+    exploreView = v;
+    VIEWS.forEach(function (x) { root.classList.toggle('v-' + x, x === v); });
+    document.getElementById('wgp-view').value = v;
+    try { localStorage.setItem('wgp-view', v); } catch (e) {}
+    // Lake tour: each lake close up as you step through the candidates
+    if (v === 'lakes' && isExplore() && typeof closeUp === 'function' && typeof map !== 'undefined' && mapMode !== 'close' && D) closeUp(true);
+    if (D) drawAll();
+    if (typeof fitSide === 'function') setTimeout(fitSide, 0);
+  }
   function setMode(v) {
     var ex = v === 'explore';
     root.classList.toggle('explore', ex);
@@ -1659,11 +1758,15 @@
     try { localStorage.setItem('wgp-mode', ex ? 'explore' : 'review'); } catch (e) {}
     if (typeof fitSide === 'function') setTimeout(fitSide, 0);
   }
-  seg('wgp-mode', setMode);
+  seg('wgp-mode', function (v) { setMode(v); setView(exploreView); });
+  document.getElementById('wgp-view').addEventListener('change', function (e) { setView(e.target.value); e.target.blur(); });
+  document.getElementById('wgp-tour-prev').addEventListener('click', function () { if (shown()) showCand(cand.i - 1); });
+  document.getElementById('wgp-tour-next').addEventListener('click', function () { if (shown()) showCand(cand.i < 0 ? 0 : cand.i + 1); });
   (function () {
-    var q = new URLSearchParams(location.search).get('mode'), saved = null;
-    try { saved = localStorage.getItem('wgp-mode'); } catch (e) {}
+    var u = new URLSearchParams(location.search), q = u.get('mode'), saved = null, sv = null;
+    try { saved = localStorage.getItem('wgp-mode'); sv = localStorage.getItem('wgp-view'); } catch (e) {}
     if (q === 'explore' || q === 'review') setMode(q); else if (saved === 'explore') setMode('explore');
+    setView(u.get('view') || sv || 'standard');
   })();
   seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
   // ---- tray layout: drag the top edge to resize (remembered); lake opacity
@@ -1810,6 +1913,7 @@
       lake.level = v; renderLake();
     });
     q('wgp-lake-spill').addEventListener('click', function () { if (lake.k != null) setPlug(lake.k, null); });
+    q('wgp-level').addEventListener('dblclick', function () { if (lake.k != null) setPlug(lake.k, null); });
     q('wgp-outlets').addEventListener('click', function (ev) {
       if (!shown()) return;
       var b = ev.target.closest('button');
@@ -1926,7 +2030,7 @@
     }
     st.h = Math.round(root.getBoundingClientRect().height);
     if (ft) st.u = 'ft';
-    if (isExplore()) st.mode = 'explore';
+    if (isExplore()) { st.mode = 'explore'; st.view = exploreView; }
     return tdLink(D.id, st);
   }
   // The river's share page when it has one (same parameters, minus td), else the map link.
