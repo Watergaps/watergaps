@@ -733,7 +733,23 @@
       searchLayer: L.layerGroup().addTo(map)
     };
 
-    const pointLayersList = [layers.pourPoints, layers.downstreamPts, layers.upstreamPts];
+    // Zero-overhead zoom-scaled CircleMarker: computes radius during Canvas draw pass
+    // instead of looping through thousands of markers on zoomend.
+    const ZoomScaledMarker = L.CircleMarker.extend({
+      _updatePath: function () {
+        const z = this._map ? this._map.getZoom() : 2;
+        if (z <= 3) {
+          this._radius = 1.8;
+        } else if (z <= 5) {
+          this._radius = 2.5;
+        } else if (z <= 7) {
+          this._radius = 3.5;
+        } else {
+          this._radius = 4.5;
+        }
+        L.CircleMarker.prototype._updatePath.call(this);
+      }
+    });
 
     let profilesData = {};
     let profilesLoadPromise = null;
@@ -743,32 +759,6 @@
     let searchMarker = null;
     let hoverMapMarker = null;
     let currentPlotLayout = null;
-
-    function getZoomScaledPointStyle(zoom) {
-      if (zoom <= 3) return { radius: 1.8, weight: 0.7 };
-      if (zoom <= 5) return { radius: 2.5, weight: 0.9 };
-      if (zoom <= 7) return { radius: 3.5, weight: 1.1 };
-      return { radius: 4.5, weight: 1.4 };
-    }
-
-    function updatePointMarkerSizes() {
-      const z = map.getZoom();
-      const { radius, weight } = getZoomScaledPointStyle(z);
-      pointLayersList.forEach(group => {
-        group.eachLayer(fgbLayer => {
-          if (!fgbLayer || typeof fgbLayer.eachLayer !== "function") return;
-          fgbLayer.eachLayer(marker => {
-            if (typeof marker.setRadius === "function") {
-              marker.setRadius(radius);
-              const isUpstream = group === layers.upstreamPts;
-              marker.setStyle({ weight: isUpstream ? weight + 0.3 : weight });
-            }
-          });
-        });
-      });
-    }
-
-    map.on("zoomend", updatePointMarkerSizes);
 
     function showToast(msg, durationMs = 2400) {
       const el = document.getElementById("statusToast");
@@ -825,6 +815,7 @@
         weight: 2.8,
         opacity: 0.94,
         dashArray: null,
+        smoothFactor: 1.5,
         pane: "paneReach",
         renderer: renderers.reach
       };
@@ -836,6 +827,7 @@
         weight: 2.4,
         opacity: 0.94,
         dashArray: "6, 5",
+        smoothFactor: 1.5,
         pane: "paneReach",
         renderer: renderers.reach
       };
@@ -846,6 +838,7 @@
         color: "#1f78b4",
         weight: 2,
         opacity: 0.88,
+        smoothFactor: 1.5,
         pane: "paneStreams",
         renderer: renderers.streams
       };
@@ -856,6 +849,7 @@
         color: "#845232",
         weight: 2,
         opacity: 0.88,
+        smoothFactor: 1.5,
         pane: "paneStreams",
         renderer: renderers.streams
       };
@@ -1321,7 +1315,7 @@
         const buf = await resp.arrayBuffer();
         const geojson = flatgeobuf.deserialize(new Uint8Array(buf));
         const layer = L.geoJSON(geojson, {
-          pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+          pointToLayer: (feature, latlng) => new ZoomScaledMarker(latlng, {
             ...pointStyle,
             renderer: renderers.points
           }),
@@ -1370,15 +1364,13 @@
       const q = document.getElementById("searchInput").value.trim();
       if (!q) return;
 
-      await ensureProfilesLoaded();
-
-      const streamMatchKey = Object.keys(profilesData).find(k => k.toLowerCase() === q.toLowerCase());
-      if (streamMatchKey) {
+      // Only check stream index keys if profilesData is already loaded, avoiding a multi-MB stall during location search
+      if (Object.keys(profilesData).length > 0 && Object.prototype.hasOwnProperty.call(profilesData, q)) {
         let foundLatLng = null;
         [layers.tdReachRem, layers.tdReachVisual].forEach(reachGrp => {
           reachGrp.eachLayer(grp => {
             grp.eachLayer(lyr => {
-              if (!foundLatLng && lyr.feature && getStreamKey(lyr.feature.properties) === streamMatchKey) {
+              if (!foundLatLng && lyr.feature && getStreamKey(lyr.feature.properties) === q) {
                 const b = lyr.getBounds ? lyr.getBounds() : null;
                 if (b && b.isValid()) foundLatLng = b.getCenter();
               }
@@ -1387,7 +1379,7 @@
         });
         if (foundLatLng) {
           map.setView(foundLatLng, 10);
-          setSearchMarker(foundLatLng.lat, foundLatLng.lng, streamMatchKey);
+          setSearchMarker(foundLatLng.lat, foundLatLng.lng, q);
           return;
         }
       }
@@ -1499,8 +1491,6 @@
     });
 
     async function initApp() {
-      const initialScale = getZoomScaledPointStyle(map.getZoom());
-
       // Load primary stream and reach lines first so the map becomes interactive immediately
       await Promise.all([
         loadTdReachLayers(ASSETS.tdReach),
@@ -1511,25 +1501,25 @@
       // Load point overlays next
       await Promise.all([
         loadFlatGeobufPointLayer(ASSETS.pourPoints, layers.pourPoints, {
-          radius: initialScale.radius,
+          radius: 1.8,
           color: "#ffffff",
-          weight: initialScale.weight,
+          weight: 0.9,
           fillColor: "#e31a1c",
           fillOpacity: 0.95,
           pane: "panePoints"
         }),
         loadFlatGeobufPointLayer(ASSETS.downstreamPts, layers.downstreamPts, {
-          radius: initialScale.radius,
+          radius: 1.8,
           color: "#ffffff",
-          weight: initialScale.weight,
+          weight: 0.9,
           fillColor: "#6a3d9a",
           fillOpacity: 0.92,
           pane: "panePoints"
         }),
         loadFlatGeobufPointLayer(ASSETS.upstreamPts, layers.upstreamPts, {
-          radius: initialScale.radius,
+          radius: 1.8,
           color: "#111827",
-          weight: initialScale.weight + 0.3,
+          weight: 1.2,
           fillColor: "#ffffff",
           fillOpacity: 0.95,
           pane: "panePoints"
@@ -1537,7 +1527,6 @@
       ]);
 
       syncLayerVisibility();
-      updatePointMarkerSizes();
 
       // Defer stream_profiles.json until vector layers are already rendered
       profilesLoadPromise = loadProfilesJson();
