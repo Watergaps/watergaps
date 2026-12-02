@@ -21,6 +21,10 @@
       color: #1f2937;
     }
 
+    .leaflet-interactive {
+      cursor: pointer !important;
+    }
+
     .leaflet-top.leaflet-left {
       top: 12px;
       left: 12px;
@@ -656,6 +660,8 @@
       profiles: R2_BASE + "stream_profiles.json"
     };
 
+    const canvasRenderer = L.canvas({ tolerance: 10 });
+
     const map = L.map("map", {
       center: [20, 0],
       zoom: 2,
@@ -663,7 +669,8 @@
       maxZoom: 19,
       worldCopyJump: true,
       zoomControl: false,
-      preferCanvas: true
+      preferCanvas: true,
+      renderer: canvasRenderer
     });
 
     L.control.zoom({ position: "topleft" }).addTo(map);
@@ -702,25 +709,6 @@
     };
     basemaps.openTopo.addTo(map);
 
-    map.createPane("paneStreams");
-    map.getPane("paneStreams").style.zIndex = 410;
-
-    map.createPane("paneReach");
-    map.getPane("paneReach").style.zIndex = 425;
-
-    map.createPane("panePoints");
-    map.getPane("panePoints").style.zIndex = 440;
-
-    map.createPane("paneCursor");
-    map.getPane("paneCursor").style.zIndex = 460;
-
-    const renderers = {
-      streams: L.canvas({ pane: "paneStreams" }),
-      reach: L.canvas({ pane: "paneReach" }),
-      points: L.canvas({ pane: "panePoints" }),
-      cursor: L.canvas({ pane: "paneCursor" })
-    };
-
     const layers = {
       endorheic: L.layerGroup().addTo(map),
       exorheic: L.layerGroup().addTo(map),
@@ -733,8 +721,6 @@
       searchLayer: L.layerGroup().addTo(map)
     };
 
-    // Zero-overhead zoom-scaled CircleMarker: computes radius during Canvas draw pass
-    // instead of looping through thousands of markers on zoomend.
     const ZoomScaledMarker = L.CircleMarker.extend({
       _updatePath: function () {
         const z = this._map ? this._map.getZoom() : 2;
@@ -816,8 +802,8 @@
         opacity: 0.94,
         dashArray: null,
         smoothFactor: 1.5,
-        pane: "paneReach",
-        renderer: renderers.reach
+        interactive: true,
+        renderer: canvasRenderer
       };
     }
 
@@ -828,8 +814,8 @@
         opacity: 0.94,
         dashArray: "6, 5",
         smoothFactor: 1.5,
-        pane: "paneReach",
-        renderer: renderers.reach
+        interactive: true,
+        renderer: canvasRenderer
       };
     }
 
@@ -839,8 +825,8 @@
         weight: 2,
         opacity: 0.88,
         smoothFactor: 1.5,
-        pane: "paneStreams",
-        renderer: renderers.streams
+        interactive: true,
+        renderer: canvasRenderer
       };
     }
 
@@ -850,9 +836,18 @@
         weight: 2,
         opacity: 0.88,
         smoothFactor: 1.5,
-        pane: "paneStreams",
-        renderer: renderers.streams
+        interactive: true,
+        renderer: canvasRenderer
       };
+    }
+
+    function bindInteractiveCursor(lyr) {
+      lyr.on("mouseover", () => {
+        map.getContainer().style.cursor = "pointer";
+      });
+      lyr.on("mouseout", () => {
+        map.getContainer().style.cursor = "";
+      });
     }
 
     function openInfoCard(props) {
@@ -1034,12 +1029,13 @@
           weight: 2.5,
           fillColor: "#f59e0b",
           fillOpacity: 1,
-          pane: "paneCursor",
-          renderer: renderers.cursor
+          interactive: false,
+          renderer: canvasRenderer
         }).addTo(layers.cursorLayer);
       } else {
         hoverMapMarker.setLatLng(latlng);
       }
+      hoverMapMarker.bringToFront();
     }
 
     function drawProfileChart(pts, hoverIdx) {
@@ -1066,7 +1062,6 @@
       const elevs = pts.map(p => Number(p[1]));
       const rels = pts.map(p => Number(p[2]));
 
-      // Left axis: Relative Elevation; Right axis: River Elevation
       const rawMinRel = Math.min(0, ...rels);
       const rawMaxRel = Math.max(1, ...rels);
       const relSpan = Math.max(1, rawMaxRel - rawMinRel);
@@ -1084,7 +1079,6 @@
       const yRel = (v) => padTop + plotH - ((v - minRel) / (maxRel - minRel)) * plotH;
       const yElev = (v) => padTop + plotH - ((v - minElev) / (maxElev - minElev)) * plotH;
 
-      // Titles directly above each vertical axis
       ctx.font = "600 11px sans-serif";
       ctx.textBaseline = "bottom";
       ctx.fillStyle = "#4b5563";
@@ -1251,6 +1245,7 @@
         const layer = L.geoJSON(geojson, {
           style: styleFn,
           onEachFeature: (feature, lyr) => {
+            bindInteractiveCursor(lyr);
             lyr.on("click", (ev) => {
               L.DomEvent.stopPropagation(ev);
               handleStreamClick(feature);
@@ -1283,7 +1278,8 @@
           }
         }
 
-        const bindClick = (feature, lyr) => {
+        const bindInteractions = (feature, lyr) => {
+          bindInteractiveCursor(lyr);
           lyr.on("click", (ev) => {
             L.DomEvent.stopPropagation(ev);
             handleStreamClick(feature);
@@ -1293,14 +1289,14 @@
         layers.tdReachRem.addLayer(
           L.geoJSON({ type: "FeatureCollection", features: remFeatures }, {
             style: styleTdReachRem,
-            onEachFeature: bindClick
+            onEachFeature: bindInteractions
           })
         );
 
         layers.tdReachVisual.addLayer(
           L.geoJSON({ type: "FeatureCollection", features: visualFeatures }, {
             style: styleTdReachVisual,
-            onEachFeature: bindClick
+            onEachFeature: bindInteractions
           })
         );
       } catch (err) {
@@ -1317,9 +1313,11 @@
         const layer = L.geoJSON(geojson, {
           pointToLayer: (feature, latlng) => new ZoomScaledMarker(latlng, {
             ...pointStyle,
-            renderer: renderers.points
+            interactive: true,
+            renderer: canvasRenderer
           }),
           onEachFeature: (feature, lyr) => {
+            bindInteractiveCursor(lyr);
             lyr.on("click", (ev) => {
               L.DomEvent.stopPropagation(ev);
               openInfoCard(feature.properties);
@@ -1352,8 +1350,7 @@
         weight: 2,
         fillColor: "#ffffff",
         fillOpacity: 1,
-        pane: "paneCursor",
-        renderer: renderers.cursor
+        renderer: canvasRenderer
       }).addTo(layers.searchLayer);
       if (label) {
         searchMarker.bindPopup(label);
@@ -1364,7 +1361,6 @@
       const q = document.getElementById("searchInput").value.trim();
       if (!q) return;
 
-      // Only check stream index keys if profilesData is already loaded, avoiding a multi-MB stall during location search
       if (Object.keys(profilesData).length > 0 && Object.prototype.hasOwnProperty.call(profilesData, q)) {
         let foundLatLng = null;
         [layers.tdReachRem, layers.tdReachVisual].forEach(reachGrp => {
@@ -1424,6 +1420,12 @@
       document.getElementById("layerSwitcher").classList.toggle("collapsed");
     });
 
+    function bringGroupToFront(grp) {
+      grp.eachLayer(lyr => {
+        if (typeof lyr.bringToFront === "function") lyr.bringToFront();
+      });
+    }
+
     function syncLayerVisibility() {
       const overlaysOn = document.getElementById("chkOverlaysGroup").checked;
       const toggleGroup = (chkId, grp) => {
@@ -1435,13 +1437,19 @@
         }
       };
 
-      toggleGroup("chkPourPoints", layers.pourPoints);
-      toggleGroup("chkDownstreamPts", layers.downstreamPts);
-      toggleGroup("chkUpstreamPts", layers.upstreamPts);
+      toggleGroup("chkEndorheic", layers.endorheic);
+      toggleGroup("chkExorheic", layers.exorheic);
       toggleGroup("chkTdReachRem", layers.tdReachRem);
       toggleGroup("chkTdReachVisual", layers.tdReachVisual);
-      toggleGroup("chkExorheic", layers.exorheic);
-      toggleGroup("chkEndorheic", layers.endorheic);
+      toggleGroup("chkUpstreamPts", layers.upstreamPts);
+      toggleGroup("chkDownstreamPts", layers.downstreamPts);
+      toggleGroup("chkPourPoints", layers.pourPoints);
+
+      bringGroupToFront(layers.tdReachRem);
+      bringGroupToFront(layers.tdReachVisual);
+      bringGroupToFront(layers.upstreamPts);
+      bringGroupToFront(layers.downstreamPts);
+      bringGroupToFront(layers.pourPoints);
     }
 
     [
@@ -1491,44 +1499,39 @@
     });
 
     async function initApp() {
-      // Load primary stream and reach lines first so the map becomes interactive immediately
       await Promise.all([
-        loadTdReachLayers(ASSETS.tdReach),
         loadFlatGeobufLineLayer(ASSETS.endorheic, layers.endorheic, styleEndorheic),
         loadFlatGeobufLineLayer(ASSETS.exorheic, layers.exorheic, styleExorheic)
       ]);
 
-      // Load point overlays next
+      await loadTdReachLayers(ASSETS.tdReach);
+
       await Promise.all([
-        loadFlatGeobufPointLayer(ASSETS.pourPoints, layers.pourPoints, {
+        loadFlatGeobufPointLayer(ASSETS.upstreamPts, layers.upstreamPts, {
           radius: 1.8,
-          color: "#ffffff",
-          weight: 0.9,
-          fillColor: "#e31a1c",
-          fillOpacity: 0.95,
-          pane: "panePoints"
+          color: "#111827",
+          weight: 1.2,
+          fillColor: "#ffffff",
+          fillOpacity: 0.95
         }),
         loadFlatGeobufPointLayer(ASSETS.downstreamPts, layers.downstreamPts, {
           radius: 1.8,
           color: "#ffffff",
           weight: 0.9,
           fillColor: "#6a3d9a",
-          fillOpacity: 0.92,
-          pane: "panePoints"
+          fillOpacity: 0.92
         }),
-        loadFlatGeobufPointLayer(ASSETS.upstreamPts, layers.upstreamPts, {
+        loadFlatGeobufPointLayer(ASSETS.pourPoints, layers.pourPoints, {
           radius: 1.8,
-          color: "#111827",
-          weight: 1.2,
-          fillColor: "#ffffff",
-          fillOpacity: 0.95,
-          pane: "panePoints"
+          color: "#ffffff",
+          weight: 0.9,
+          fillColor: "#e31a1c",
+          fillOpacity: 0.95
         })
       ]);
 
       syncLayerVisibility();
 
-      // Defer stream_profiles.json until vector layers are already rendered
       profilesLoadPromise = loadProfilesJson();
     }
 
