@@ -339,8 +339,10 @@ def cmd_rivers(a):
 
 def _annotate(out: Path, idx: dict, lay: dict) -> None:
     """The TDs on each river (tds.py), added to every profile: they need no terrain, so this
-    runs over all of them each time and rewrites only those that changed."""
+    runs over all of them each time and rewrites only those that changed. Each river's row in
+    the list is refreshed from its profile on the way (a new list field needs no recompute)."""
     from . import tds
+    from .rivers import list_row
     info = tds.load(lay["reach"], lay["pp"], lay.get("segments"))
     changed = 0
     for i, e in idx.items():
@@ -348,6 +350,7 @@ def _annotate(out: Path, idx: dict, lay: dict) -> None:
         if not f.exists():
             continue
         prof = json.loads(f.read_text())
+        e["row"] = list_row(prof)                            # the list's row, as this code writes it
         if tds.annotate(prof, info.get(i)):
             text = json.dumps(prof, separators=(",", ":"), allow_nan=False)   # NaN is not JSON: browsers reject the file
             write_atomic(f, text)

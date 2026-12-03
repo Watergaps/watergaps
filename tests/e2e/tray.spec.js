@@ -98,7 +98,7 @@ test('a link opens the river at its sea level and zoom', async ({ page }) => {
 });
 
 test('▶ and P step through the list (sorted by name); Esc closes the tray', async ({ page }) => {
-  await page.goto(url(R1, '&list=1'));
+  await page.goto(url(R1, '&list=1&sort=name'));
   const title = page.locator('#wgp-title');
   await expect(title).toHaveText('Down River — river profile');                    // 2nd of 3 by name
   await page.locator('#wgp-next').click();
@@ -337,4 +337,58 @@ test('the TD IDs label their reaches above the profile', async ({ page }) => {
   await L.first().dblclick();                                                  // selectable, to copy
   expect(await page.evaluate(() => window.getSelection().toString())).toMatch(/1|3/);
   expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at km \d+$/);
+});
+
+test('the list starts longest first; "most watergaps" sorts by their number', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]');
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('#wgp-rl-sort')).toHaveValue('km');
+  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+  await expect(rows.first()).toContainText('Down River');                    // 70 km, the longest
+  await page.locator('#wgp-rl-sort').selectOption('tds');
+  await expect(rows.first()).toContainText('2 TDs');
+});
+
+test('"In map view" lists only the rivers crossing the map, follows your panning, and can be undone', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]');
+  await expect(rows).toHaveCount(3);
+  await page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); });
+  await page.locator('#wgp-rl-inview').check();
+  await expect(rows).toHaveCount(3);
+  await page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30])));   // far away
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('#wgp-rl-n')).toHaveText('0 of 3');
+  const more = page.locator('#wgp-rl [data-act=showall]');
+  await expect(more).toContainText('3 more outside the map view');
+  await more.click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+});
+
+test('a map popup opened just above the tray is moved clear of it', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.waitForTimeout(600);                                           // the map's own move to the river
+  await page.evaluate(() => {
+    const tray = document.getElementById('wgp').getBoundingClientRect(), m = map.getTargetElement().getBoundingClientRect();
+    document.getElementById('popup-content').innerHTML = '<div style="height:300px">a tall info box</div>';
+    overlay.setPosition(map.getCoordinateFromPixel([400, tray.top - m.top - 30]));
+  });
+  await expect.poll(async () => page.evaluate(() =>
+    document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
+});
+
+test('… also when the page first pans the map to fit the popup in the window', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {   // so low that the popup runs off the window: the page's own pan (autoPan) runs first
+    const m = map.getTargetElement().getBoundingClientRect();
+    document.getElementById('popup-content').innerHTML = '<div style="height:380px">a tall info box</div>';
+    overlay.setPosition(map.getCoordinateFromPixel([400, window.innerHeight - m.top - 40]));
+  });
+  await expect.poll(async () => page.evaluate(() =>
+    document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
 });

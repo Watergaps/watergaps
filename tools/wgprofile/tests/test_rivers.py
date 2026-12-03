@@ -265,6 +265,8 @@ def test_only_rivers_with_a_td_are_published_and_an_older_profile_without_one_is
     cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
     rows = json.loads((out / "rivers.json").read_text())["rivers"]
     assert sorted(r["id"] for r in rows) == ["1 - 1", "2 - 1", "3 - 1"] and all(r["tds"] >= 1 for r in rows)
+    down = next(r for r in rows if r["id"] == "1 - 1")                     # its extent, for "in the map view"
+    assert down["bb"][0] <= 6.06 and down["bb"][2] >= 6.94 and down["bb"][1] <= 45.5 <= down["bb"][3]
     assert not (out / "rivers" / "r_4_1.json").exists()
 
 

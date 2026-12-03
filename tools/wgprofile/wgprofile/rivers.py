@@ -225,4 +225,7 @@ def list_row(prof: dict) -> dict:
     m, sm = prof["meta"], prof["summary"]
     return {"id": prof["id"], "name": m.get("RIVER_NAME") or m.get("NAME") or None, "main": m.get("MAIN_RIV_NAME"),
             "basin": m.get("MAIN_BAS_NAME"), "cont": m.get("CONTINENT"),
-            "lon": prof["lon"][len(prof["lon"]) // 2], "lat": prof["lat"][len(prof["lat"]) // 2], **sm}
+            "lon": prof["lon"][len(prof["lon"]) // 2], "lat": prof["lat"][len(prof["lat"]) // 2],
+            # its extent [west, south, east, north] (0.01°), so the list can tell which rivers cross the map view
+            "bb": [round(min(prof["lon"]) - 0.005, 2), round(min(prof["lat"]) - 0.005, 2),
+                   round(max(prof["lon"]) + 0.005, 2), round(max(prof["lat"]) + 0.005, 2)], **sm}

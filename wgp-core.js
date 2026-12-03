@@ -152,6 +152,24 @@
     return inside;
   }
   function inRegion(r, g) { return !!g && inBox(r, g.bbox) && (!g.poly || inPoly(r, g.poly)); }
+  // The map view as lon/lat [west, south, east, north] from its corners (any longitudes, e.g.
+  // after panning round the world): west > east when it spans the antimeridian; null: the
+  // whole world across.
+  function viewBox(w, s, e, n) {
+    if (e - w >= 360) return [-180, s, 180, n];
+    var wrap = function (x) { return ((x + 180) % 360 + 360) % 360 - 180; };
+    return [wrap(w), s, wrap(e), n];
+  }
+  // Whether river r crosses the view: its extent (bb, else its midpoint) overlaps it.
+  function inView(r, v) {
+    if (!v) return true;
+    var b = r.bb || [r.lon, r.lat, r.lon, r.lat];
+    if (b[1] > v[3] || b[3] < v[1]) return false;
+    return v[0] <= v[2] ? b[0] <= v[2] && b[2] >= v[0] : b[2] >= v[0] || b[0] <= v[2];
+  }
+  // The name sort: named rivers A-Z, then the unnamed ("Tributary of the ..."), then those
+  // known only by a number.
+  function nameRank(title) { return /^\d+\s*-/.test(title) || title === 'Unnamed river' ? 2 : /^Tributary of /.test(title) ? 1 : 0; }
 
   // Where the sea level starts: today's (0), or the river's lowest point when that is below
   // it (a river ending in a closed basin below sea level), so nothing starts flooded.
@@ -167,5 +185,6 @@
     segments: segments, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
+    viewBox: viewBox, inView: inView, nameRank: nameRank,
   };
 }));

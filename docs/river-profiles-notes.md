@@ -12,8 +12,12 @@ leaves them out.
 - **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
   the others are left out so ◀ ▶ steps from TD to TD). Each row: name, length and drop; region (continent, basin); average
   gradient, whether it reaches the sea or ends inland, and how many TDs are on it. Search by
-  name, basin or id; filter by continent or a region you draw; sort by name, region, length,
-  drop, gradient, north to south or west to east. Rows are drawn only as they scroll into
+  name, basin or id; filter by continent or a region you draw, and/or "In map view" (only the
+  rivers whose extent crosses what the map shows; it follows your panning, not the moves the page
+  makes when a river opens); sort longest first (the default: the rivers people know open the
+  list), by most watergaps, name (named rivers first, then tributaries, then those known only by
+  a number), region, drop, gradient, north to south or west to east. Your choices are kept in the
+  browser. Rows are drawn only as they scroll into
   view, so the full list stays quick.
 - **The tray** (a river from the list, or "📈 River profile" in a map popup on a stream that
   has a TD):

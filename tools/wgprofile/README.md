@@ -59,8 +59,9 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   minus the river's height there) and whether it is transverse. This needs no terrain: every
   run adds it to all profiles after computing, rewriting only those whose TDs changed, so an
   update to these files never recomputes a river.
-- `rivers.json`: one summary row per river (~1.3 MB for 5,196), loaded only when the list is
-  opened (or ◀ ▶ used).
+- `rivers.json`: one summary row per river (~1.4 MB for 5,196), loaded only when the list is
+  opened (or ◀ ▶ used). With each river's extent (`bb`, for "In map view"). Rows are rebuilt
+  from the profiles on every run, so a new field needs no recompute.
 - `rivers/<slug>.json`: one profile per river, named from its id (`"70598017 - 1"` →
   `r_70598017_1.json`; the page does the same). Format 2: stations evenly spaced (`station_m`,
   no distances stored), coordinates to 4 decimals (~11 m), each cross-section's heights relative
