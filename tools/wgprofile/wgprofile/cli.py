@@ -204,7 +204,7 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
                     raise
                 time.sleep(wait)
         prof["inputs_hash"] = rec["hash"]
-        text = json.dumps(prof, separators=(",", ":"))
+        text = json.dumps(prof, separators=(",", ":"), allow_nan=False)   # NaN is not JSON: browsers reject the file
         write_atomic(Path(out) / "rivers" / f"{rec['slug']}.json", text)
         return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "row": list_row(prof),
                 "sha": _sha(text.encode()), "secs": round(time.time() - t0, 1)}
@@ -349,7 +349,7 @@ def _annotate(out: Path, idx: dict, lay: dict) -> None:
             continue
         prof = json.loads(f.read_text())
         if tds.annotate(prof, info.get(i)):
-            text = json.dumps(prof, separators=(",", ":"))
+            text = json.dumps(prof, separators=(",", ":"), allow_nan=False)   # NaN is not JSON: browsers reject the file
             write_atomic(f, text)
             e["sha"] = _sha(text.encode())
             changed += 1

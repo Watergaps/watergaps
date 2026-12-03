@@ -44,7 +44,7 @@ def load(reach: Path, pps: Path, segments: Path | None) -> dict:
             continue
         line = geom if geom.geom_type == "LineString" else max(geom.geoms, key=lambda g: g.length)
         out.setdefault(sid, {}).setdefault("reaches", []).append(
-            {"id": td, "coords": [tuple(c[:2]) for c in line.coords], "method": method or None})
+            {"id": td, "coords": [tuple(c[:2]) for c in line.coords], "method": method if isinstance(method, str) and method else None})
     p = gpd.read_file(pps, columns=["STREAM_INDEX_NO", "TD_INDEX_NO", "PT_SPACING"])
     for sid, td, sp, geom in zip(p["STREAM_INDEX_NO"], p["TD_INDEX_NO"], p["PT_SPACING"], p.geometry):
         if geom is not None and not geom.is_empty:
