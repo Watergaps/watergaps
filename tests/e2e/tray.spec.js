@@ -11,7 +11,7 @@ const url = (td, extra = '') => `/?td=${encodeURIComponent(td)}&profiles=${encod
 test.beforeEach(async ({ page }) => {
   // The tray needs none of the site's map layers (FlatGeobuf files of up to 85 MB on R2)
   // or the basemap tiles: skipping them keeps each test to about a second.
-  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev|server\.arcgisonline\.com/, (r) => r.abort());
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev|server\.arcgisonline\.com|elevation-tiles-prod/, (r) => r.abort());
   // record what Copy link copies (no clipboard permission needed)
   await page.addInitScript(() => {
     window.__copied = [];
@@ -255,4 +255,38 @@ test('one menu: the Lake tour by default, Review in the same menu, and links kee
   // an older link (mode=explore) still opens an explore view
   await page.goto(url(R1, '&mode=explore'));
   await expect(page.locator('#wgp-review')).toBeHidden();
+});
+
+test('Sea level: no pour points or lakes, a sea level to raise, and links keep it', async ({ page }) => {
+  await page.goto(url(R1, '&view=sea'));
+  await expect(page.locator('#wgp-sea')).toBeVisible();
+  for (const hidden of ['#wgp-outlets', '#wgp-plug', '#wgp-level', '#wgp-lake-info', '#wgp-tour-v', '#wgp-closeup'])
+    await expect(page.locator(hidden)).toBeHidden();
+  await expect(page.locator('#wgp-prof text').filter({ hasText: 'Published pour point' })).toHaveCount(0);
+  await expect(page.locator('#wgp-prof text').filter({ hasText: /^sea level 0 m asl/ })).toHaveCount(1);
+  // the slider reaches above the highest ground around the river (500 m in the test world)
+  expect(+(await page.locator('#wgp-sea').getAttribute('max'))).toBeGreaterThan(500);
+  // + raises by 10 m, Shift + by 1 m, - lowers; never below today's sea level
+  await page.locator('#wgp-sea-up').click();
+  await expect(page.locator('#wgp-sea')).toHaveValue('10');
+  await page.locator('#wgp-sea-up').click({ modifiers: ['Shift'] });
+  await expect(page.locator('#wgp-sea')).toHaveValue('11');
+  await page.locator('#wgp-sea-dn').click();
+  await expect(page.locator('#wgp-sea')).toHaveValue('1');
+  await page.locator('#wgp-sea-dn').click();
+  await expect(page.locator('#wgp-sea')).toHaveValue('0');
+  await page.locator('#wgp-sea').evaluate((el) => { el.value = 120; el.dispatchEvent(new Event('input')); });
+  await expect(page.locator('#wgp-sea-v')).toContainText('+120 m');
+  await expect(page.locator('#wgp-xs text').filter({ hasText: /^sea level 120 m/ })).toHaveCount(1);
+  // clicking the chart doesn't plug the river
+  const box = await page.locator('#wgp-prof').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(400);
+  await expect(page.locator('#wgp-prof text').filter({ hasText: /^plug$/ })).toHaveCount(0);
+  // the map layer is on, at that level
+  expect(await page.evaluate(() => { const L = map.getLayers().getArray().find((l) => l instanceof ol.layer.WebGLTile); return !!L && L.getVisible(); })).toBe(true);
+  await page.locator('#wgp-share').click();
+  await expect.poll(() => page.evaluate(() => window.__copied.length)).toBe(1);
+  const q = new URL(await page.evaluate(() => window.__copied[0])).searchParams;
+  expect([q.get('view'), q.get('sea'), q.get('km')]).toEqual(['sea', '120', null]);
 });

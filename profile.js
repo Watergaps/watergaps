@@ -246,6 +246,13 @@
   #wgp.explore.v-lakes #wgp-strips, #wgp.explore.v-lakes #wgp-outlets, #wgp.explore.v-lakes #wgp-op-ctl,
   #wgp.explore.v-lakes #wgp-lake-hide { display:none !important; }
   #wgp.explore.v-lakes #wgp-lake-stats { font-size:13px; }
+  /* Sea level: the river and a sea level to raise; no pour points, plugs or lakes */
+  #wgp-sea-row { display:none; }
+  #wgp.explore.v-sea #wgp-sea-row { display:flex; }
+  #wgp.explore.v-sea #wgp-tools, #wgp.explore.v-sea #wgp-lake-row, #wgp.explore.v-sea #wgp-lake-stats,
+  #wgp.explore.v-sea #wgp-outlets, #wgp.explore.v-sea #wgp-strips, #wgp.explore.v-sea .lg-pp { display:none !important; }
+  #wgp-sea-row button { min-width:26px; font-weight:700; }
+  #wgp-sea-v { display:inline-block; min-width:150px; }
   /* Lake tour: step through the candidate lakes (in place of the candidate table) */
   #wgp-tour { display:none; align-items:center; gap:4px; }
   #wgp.explore.v-lakes #wgp-tour { display:inline-flex; }
@@ -260,7 +267,7 @@
       <span class="wgp-nav" title="Step through the river list (N / P, or ] [ )"><button id="wgp-prev" title="Previous river in the list (P)">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list (N)">▶</button><button id="wgp-listbtn" title="Show the list of rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <button id="wgp-share" title="Copy a link to this river as you see it: plug, lake, water level, zooms, river list, tray height and units">🔗 Copy link</button>
-      <select id="wgp-view" title="What to show: Review (check pour points and record your picks) or a view to explore"><option value="review">Review</option><option value="simple">Simple</option><option value="standard">Standard</option><option value="full">Full</option><option value="lakes">Lake tour</option></select>
+      <select id="wgp-view" title="What to show: Review (check pour points and record your picks) or a view to explore"><option value="review">Review</option><option value="simple">Simple</option><option value="standard">Standard</option><option value="full">Full</option><option value="lakes">Lake tour</option><option value="sea">Sea level</option></select>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
     </header>
@@ -299,6 +306,13 @@
             <select id="wgp-tol"><option value="5">5 km</option><option value="10" selected>10 km</option></select></label>
           <span class="sp"></span>
           <button id="wgp-set-reset" title="Back to the default detection settings">Reset to defaults</button>
+        </div>
+        <div class="tools" id="wgp-sea-row">
+          <span>Sea level</span>
+          <button id="wgp-sea-dn" aria-label="Lower the sea level" data-tip="Lower the sea level by 10 (Shift: by 1)">−</button>
+          <input type="range" id="wgp-sea" min="0" max="500" step="0.1" value="0" style="width:220px">
+          <button id="wgp-sea-up" aria-label="Raise the sea level" data-tip="Raise the sea level by 10 (Shift: by 1)">+</button>
+          <b id="wgp-sea-v"></b>
         </div>
         <div class="tools wrap" id="wgp-lake-row" style="border-top:1px dashed #eee;padding-top:2px">
           <!-- Controls first and the caption after them at a fixed height, so a longer
@@ -404,6 +418,7 @@
   function setMarks(tops) {
     if (!markSrc || !D) return;
     markSrc.clear();
+    if (seaOn()) return;                       // no pour points in the sea-level view
     var pt = function (lo, la) { return new ol.geom.Point(ol.proj.fromLonLat([lo, la])); };
     var pks = shownPicks(), onCand = pks.map(function () { return false; });
     (tops || []).slice().reverse().forEach(function (o) {   // #1 drawn last, on top
@@ -508,7 +523,8 @@
       drawMapRiver(); requestAnimationFrame(function () {
         drawAll();
         fitShared();
-        if (rs) {
+        if (seaOn()) seaRiver();
+        if (rs && !seaOn()) {
           var k = nearestSpill(rs.km);
           pinS = D.s_km[D.spill.i[k]];
           setPlug(k, rs.lvl);   // zooms the map to the lake once the terrain loads
@@ -699,6 +715,11 @@
   function drawAll() { drawProfile(); drawXs(xsRest()); legend(); levelTick(); }
 
   function legend() {
+    if (seaOn()) {
+      document.getElementById('wgp-legend').innerHTML = '<span><i style="background:' + V('--river') + '"></i>River bed</span>' +
+        '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>';
+      return;
+    }
     var dia = function (fill) { return '<svg width="12" height="14" style="display:inline;width:12px;vertical-align:-3px"><path d="M6,1l5,6l-5,6l-5,-6z" fill="' + fill + '" stroke="#191919" stroke-width="1.5"/></svg>'; };
     document.getElementById('wgp-legend').innerHTML =
       '<span><i style="background:' + V('--river') + '"></i>River bed</span>' +
@@ -767,7 +788,7 @@
         // Plug after a short wait: plugging redraws the charts, which would swallow
         // the second click of a double-click (zoom out).
         var k = spillNearest(sAt(px));
-        clearTimeout(plugTimer); plugTimer = setTimeout(function () { setPlug(k, null); }, 250);
+        if (!seaOn()) { clearTimeout(plugTimer); plugTimer = setTimeout(function () { setPlug(k, null); }, 250); }
       }
       drag = null;
     });
@@ -868,7 +889,9 @@
     var shown = function (v) { return v == null ? null : (v === Q.NO ? cap : Math.min(v, cap)); };
     var lo = Infinity, hi = -Infinity;
     for (var i = i0; i <= i1; i++) if (BED[i] != null) { lo = Math.min(lo, BED[i]); hi = Math.max(hi, BED[i]); }
-    Q.S.forEach(function (s, j) { var v = shown(Q.sd[j]); if (v != null && s >= view[0] - 1 && s <= view[1] + 1) hi = Math.max(hi, bedAt(s) + v); });
+    var SEA = seaOn();
+    if (SEA) hi = Math.max(hi, sea.level);
+    else Q.S.forEach(function (s, j) { var v = shown(Q.sd[j]); if (v != null && s >= view[0] - 1 && s <= view[1] + 1) hi = Math.max(hi, bedAt(s) + v); });
     var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
     X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };
     Y = function (v) { return M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b); };
@@ -886,14 +909,14 @@
     var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
     // spill level, as a step per test point
     var d = '';
-    Q.S.forEach(function (s, j) {
+    (SEA ? [] : Q.S).forEach(function (s, j) {
       var v = shown(Q.sd[j]); if (v == null) return;
       var y = Y(bedAt(s) + v).toFixed(1);
       d += (d ? 'L' : 'M') + X(s - stepHalf).toFixed(1) + ',' + y + 'L' + X(s + stepHalf).toFixed(1) + ',' + y;
     });
     if (d) el('path', { d: d + 'L' + X(Q.S[Q.S.length - 1] + stepHalf).toFixed(1) + ',' + base + 'L' + X(Q.S[0] - stepHalf).toFixed(1) + ',' + base + 'Z', fill: V('--land') }, plot);
     var km = 0;
-    Q.runs.forEach(function (r) {
+    (SEA ? [] : Q.runs).forEach(function (r) {
       for (var j = r.a; j <= r.b; j++) {
         var s = Q.S[j], b = bedAt(s), top = b + (shown(Q.sd[j]) || 0);
         km += D.spill.step_m / 1000;
@@ -901,35 +924,42 @@
       }
     });
     // no-escape points: a dashed cap marker
-    Q.S.forEach(function (s, j) { if (Q.sd[j] === Q.NO) el('line', { x1: X(s - stepHalf), x2: X(s + stepHalf), y1: Y(bedAt(s) + cap), y2: Y(bedAt(s) + cap), stroke: '#191919', 'stroke-dasharray': '3 2' }, plot); });
+    (SEA ? [] : Q.S).forEach(function (s, j) { if (Q.sd[j] === Q.NO) el('line', { x1: X(s - stepHalf), x2: X(s + stepHalf), y1: Y(bedAt(s) + cap), y2: Y(bedAt(s) + cap), stroke: '#191919', 'stroke-dasharray': '3 2' }, plot); });
     var bedD = ''; for (i = i0; i <= i1; i++) if (BED[i] != null) bedD += (bedD ? 'L' : 'M') + X(S[i]).toFixed(1) + ',' + Y(BED[i]).toFixed(1);
     el('path', { d: bedD + 'L' + X(S[i1]).toFixed(1) + ',' + base + 'L' + X(S[i0]).toFixed(1) + ',' + base + 'Z', fill: V('--river') }, plot);
+    if (SEA) {   // the sea: from the river bed up to the chosen level, wherever the bed is below it
+      var yl = Y(sea.level), wd = 'M' + X(S[i0]).toFixed(1) + ',' + yl.toFixed(1) + 'L' + X(S[i1]).toFixed(1) + ',' + yl.toFixed(1);
+      for (i = i1; i >= i0; i--) if (BED[i] != null) wd += 'L' + X(S[i]).toFixed(1) + ',' + Y(Math.min(BED[i], sea.level)).toFixed(1);
+      el('path', { d: wd + 'Z', fill: SEA_FILL, 'fill-opacity': 0.55 }, plot);
+      el('line', { x1: M.l, x2: W - M.r, y1: yl, y2: yl, stroke: SEA_LINE, 'stroke-width': 1.5 }, plot);
+      el('text', { x: W - M.r - 4, y: yl - 4, 'text-anchor': 'end', style: 'fill:' + SEA_LINE + ';font-weight:600' }, svg).textContent = 'sea level ' + fmt(sea.level) + ' asl';
+    }
     document.getElementById('wgp-flags').textContent = '· ' + Q.runs.length + ' high-spill stretch' + (Q.runs.length === 1 ? '' : 'es') + ', ' + Math.round(km) + ' km';
     setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
     // plug marker
-    if (lake.k != null) {
+    if (!SEA && lake.k != null) {
       var ps = Q.S[lake.k];
       if (ps >= view[0] && ps <= view[1]) {
         el('line', { x1: X(ps), x2: X(ps), y1: M.t, y2: base, stroke: V('--river'), 'stroke-width': 2 }, svg);
         el('text', { x: X(ps) + 4, y: base - 6, style: 'fill:' + V('--river') + ';font-weight:600' }, svg).textContent = 'plug';
       }
     }
-    (exView() === 'simple' ? [] : Q.others || []).forEach(function (q) {
+    (exView() === 'simple' || SEA ? [] : Q.others || []).forEach(function (q) {
       if (q.s < view[0] || q.s > view[1]) return;
       var qx = X(q.s), qy = Y(bedAt(q.s));
       el('path', { d: 'M' + qx + ',' + (qy - 8) + 'l6,8l-6,8l-6,-8z', fill: '#fff', stroke: '#191919', 'stroke-width': 1.5 }, svg);
     });
-    Q.preds.forEach(function (q) {
+    (SEA ? [] : Q.preds).forEach(function (q) {
       if (q.edge || q.s < view[0] || q.s > view[1]) return;
       var qx = X(q.s), qy = Y(bedAt(q.s));
       el('path', { d: 'M' + qx + ',' + (qy - 9) + 'l7,9l-7,9l-7,-9z', fill: '#191919', stroke: '#fff', 'stroke-width': 1.5 }, svg);
     });
-    D.checkpoints.forEach(function (c) {
+    (SEA ? [] : D.checkpoints).forEach(function (c) {
       if (c.s_km < view[0] || c.s_km > view[1] || c.rel === 'PP') return;
       el('circle', { cx: X(c.s_km), cy: Y(bedAt(c.s_km)), r: 2.5, fill: '#191919' }, svg);
     });
     var p = D.pp;
-    if (p.s_km >= view[0] && p.s_km <= view[1]) {
+    if (!SEA && p.s_km >= view[0] && p.s_km <= view[1]) {
       var px = X(p.s_km);
       el('line', { x1: px, x2: px, y1: M.t, y2: base, stroke: '#666', 'stroke-dasharray': '3 3' }, svg);
       el('circle', { cx: px, cy: Y(BED[p.i]), r: 5.5, fill: '#fff', stroke: '#191919', 'stroke-width': 2 }, svg);
@@ -970,7 +1000,7 @@
     // outlet, best rank first; else a plugged point picked by hand; else the published
     // pour point); an unreviewed one on candidate #1 (else the published pour point).
     // The map fits all the river's lakes once (fitShared, from open()).
-    if (lake.autoFor !== D.id) {
+    if (!seaOn() && lake.autoFor !== D.id) {
       lake.autoFor = D.id;
       var mine = myPicks(), best = -1, other = null;
       mine.forEach(function (pk) {
@@ -1432,6 +1462,11 @@
   }
   function ppNote() { return '<b>Published pour point</b><br><span class="k">' + esc(ppText()) + '</span>'; }
   function tipAt(i) {
+    if (seaOn()) {
+      var b = D.bed[i], dd = sea.level - b;
+      return '<b>km ' + D.s_km[i].toFixed(1) + '</b><br><span class="k">River bed</span> ' + fmt(b) + ' asl<br>' +
+        (dd > 0 ? '<span class="k">Under the sea by</span> ' + fmt(dd) : '<span class="k">Above the sea by</span> ' + fmt(-dd));
+    }
     var j = spillNearest(D.s_km[i]), sp = D.spill, NO = sp.no_escape;
     var fmtSd = function (v) { return v == null ? '–' : v === NO ? '∞' : fmt(v); };
     var all = sp.radii_m.map(function (r) { return (r / 1000) + ' km: ' + fmtSd(sp.depth[String(r)][j]); }).join(' · ');
@@ -1685,6 +1720,7 @@
     // Fixed scale for the whole TD: height above the river bed at that cross-section,
     // from the lowest to the highest point of any cross-section on this TD.
     var bedK = D.bed[k], rng = xsRange(), lo = rng[0], hi = rng[1];
+    if (seaOn() && sea.level - bedK > hi - (hi - lo) * 0.05) hi = sea.level - bedK + (hi - lo) * 0.08;   // the sea level stays in view
     var W2 = OFF[OFF.length - 1];
     var fx = function (o) { return m.l + (o + W2) / (2 * W2) * (w - m.l - m.r); };
     var fy = function (v) { return m.t + (1 - (v - bedK - lo) / (hi - lo)) * (h - m.t - m.b); };  // v absolute
@@ -1700,8 +1736,21 @@
     [-W2, 0, W2].forEach(function (t, q) { el('text', { x: fx(t), y: h - 6, 'text-anchor': ['start', 'middle', 'end'][q] }, svg).textContent = (t / 1000) + ' km'; });
     var d = ''; pts.forEach(function (p) { if (p[1] != null) d += (d ? 'L' : 'M') + fx(p[0]).toFixed(1) + ',' + fy(p[1]).toFixed(1); });
     el('path', { d: d + 'L' + fx(W2) + ',' + (h - m.b) + 'L' + fx(-W2) + ',' + (h - m.b) + 'Z', fill: V('--land') }, plot);
+    if (seaOn()) {   // the sea: wherever the ground of this cross-section is below the chosen level
+      var sl = sea.level, ys = fy(sl);
+      for (var a2 = 0; a2 < pts.length; a2++) {
+        if (pts[a2][1] == null || pts[a2][1] >= sl) continue;
+        var b2 = a2; while (b2 + 1 < pts.length && pts[b2 + 1][1] != null && pts[b2 + 1][1] < sl) b2++;
+        var sp = 'M' + fx(pts[a2][0]).toFixed(1) + ',' + ys.toFixed(1) + 'L' + fx(pts[b2][0]).toFixed(1) + ',' + ys.toFixed(1);
+        for (var q2 = b2; q2 >= a2; q2--) sp += 'L' + fx(pts[q2][0]).toFixed(1) + ',' + fy(pts[q2][1]).toFixed(1);
+        el('path', { d: sp + 'Z', fill: SEA_FILL, 'fill-opacity': 0.55 }, plot);
+        a2 = b2;
+      }
+      el('line', { x1: m.l, x2: w - m.r, y1: ys, y2: ys, stroke: SEA_LINE, 'stroke-width': 1.2 }, plot);
+      el('text', { x: w - m.r - 2, y: ys - 3, 'text-anchor': 'end', style: 'fill:' + SEA_LINE + ';font-size:10px' }, plot).textContent = 'sea level ' + fmt(sl) + ' asl';
+    }
     // The water of the lake on the map, where it covers this cross-section (red: overflow)
-    if (lake.k != null && lake.wet && lake.wet.id === D.id) {
+    if (!seaOn() && lake.k != null && lake.wet && lake.wet.id === D.id) {
       var lv = lake.wet.level, wcol = lake.wet.over ? '#d62728' : '#257de0', wet = xsWet(row, OFF) || [], yl = fy(lv), any = false;
       for (var a = 0; a < pts.length; a++) {
         if (!wet[a] || pts[a][1] == null) continue;
@@ -1738,8 +1787,89 @@
     });
   }
   // ---- Review / Explore mode (remembered in this browser; a link's mode= wins)
+  // ---- Sea level view: raise the sea and see what goes under. The map shades everything
+  // lower than the level ("bathtub": inland basins below it too), from global elevation
+  // tiles coloured in the browser (WebGL), so it follows the slider live; the profile and
+  // cross-section show the sea over the river bed and the ground.
+  var SEA_FILL = '#3b8fd9', SEA_LINE = '#1a5fa8';
+  var sea = { level: 0, top: 500, layer: null, raf: 0 };
+  function seaOn() { return exView() === 'sea'; }
+  var SEA_ELEV = ['-', ['+', ['*', 255 * 256, ['band', 1]], ['+', ['*', 255, ['band', 2]], ['*', 255 / 256, ['band', 3]]]], 32768];  // Terrarium
+  function seaLayer() {
+    if (sea.layer || typeof map === 'undefined' || !ol.layer.WebGLTile) return sea.layer;
+    sea.layer = new ol.layer.WebGLTile({
+      source: new ol.source.XYZ({
+        url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', crossOrigin: 'anonymous', maxZoom: 15, interpolate: false,
+        attributions: 'Sea level: elevation from <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">AWS Terrain Tiles</a> (Mapzen; SRTM and others)' }),
+      zIndex: 99960, visible: false,
+      style: { variables: { level: sea.level }, color: ['case', ['<=', SEA_ELEV, ['var', 'level']], [26, 102, 196, 0.5], [0, 0, 0, 0]] } });
+    map.addLayer(sea.layer);
+    return sea.layer;
+  }
+  // The slider's top: a little above the highest ground around this river (the profile,
+  // its cross-sections, and the terrain grid once loaded: the large-lake grid if there is one).
+  function seaTop(maxZ) {
+    var m = maxZ || -Infinity;
+    D.bed.forEach(function (b) { if (b != null && b > m) m = b; });
+    D.xsec.rows.forEach(function (r) { r.l.concat(r.r).forEach(function (v) { if (v != null && v > m) m = v; }); });
+    m = Math.max(0, m) * 1.05 + 20;
+    var u = m > 2000 ? 100 : m > 500 ? 50 : 10;
+    return Math.ceil(m / u) * u;
+  }
+  function seaRiver() {
+    if (!D) return;
+    sea.top = Math.max(seaTop(), sea.top0 || 0);
+    seaApply(true);
+    var g = (D.spill.big && D.spill.big.grid) || D.spill.grid, id = D.id;
+    loadGrid(g).then(function (G) {
+      if (!D || D.id !== id) return;
+      if (G._max == null) { var mx = -Infinity; for (var q = 0; q < G.z.length; q++) if (G.z[q] > mx) mx = G.z[q]; G._max = mx; }
+      sea.top = seaTop(G._max); seaApply(true);
+    }).catch(function () {});
+  }
+  function seaView() {
+    var on = seaOn(), L = on ? seaLayer() : sea.layer;
+    if (L) L.setVisible(on);
+    if (on) seaRiver();
+  }
+  function seaFmt(m) { return fmt(Math.round(m * 10) / 10); }
+  // Show the level (slider, readout, map) and redraw the charts, once per frame.
+  function seaApply(now) {
+    var sl = document.getElementById('wgp-sea');
+    sl.max = Math.max(sea.top, Math.ceil(sea.level));
+    sl.value = sea.level;
+    var v = document.getElementById('wgp-sea-v');
+    v.textContent = '+' + seaFmt(sea.level) + ' above today';
+    v.setAttribute('data-tip', 'Sea level ' + seaFmt(sea.level) + ' above today\'s (asl). On the map, blue is everything lower than that, ' +
+      'including low ground inland the sea might not reach. The slider goes to ' + seaFmt(+sl.max) + ', above the highest ground around this river.');
+    if (sea.layer) sea.layer.updateStyleVariables({ level: sea.level });
+    if (!D || !seaOn()) return;
+    cancelAnimationFrame(sea.raf);
+    var draw = function () { drawProfile(); drawXs(xsCur != null ? xsCur : xsRest()); };
+    if (now) draw(); else sea.raf = requestAnimationFrame(draw);
+  }
+  // From today's sea level up; + can go past the slider's top (the slider then grows with it).
+  function setSea(v) { sea.level = Math.max(0, Math.min(9000, Math.round(v * 10) / 10)); seaApply(); }
+  (function () {
+    var sl = document.getElementById('wgp-sea');
+    sl.addEventListener('input', function () { setSea(+sl.value); });
+    // − / +: 10 m (Shift: 1 m), or 10 / 1 ft in feet; held down, they repeat
+    [['wgp-sea-dn', -1], ['wgp-sea-up', 1]].forEach(function (b) {
+      var btn = document.getElementById(b[0]), hold = 0, rep = 0;
+      var step = function (ev) { setSea(sea.level + b[1] * (ev.shiftKey ? 1 : 10) * (ft ? 0.3048 : 1)); };
+      var stop = function () { clearTimeout(hold); clearInterval(rep); };
+      btn.addEventListener('pointerdown', function (ev) {
+        step(ev); stop();
+        hold = setTimeout(function () { rep = setInterval(function () { step(ev); }, 90); }, 400);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (e) { btn.addEventListener(e, stop); });
+      btn.addEventListener('click', function (ev) { if (ev.detail === 0) step(ev); });   // the keyboard (Enter / Space)
+    });
+    var q = +new URLSearchParams(location.search).get('sea');
+    if (q > 0) { sea.level = q; sea.top0 = q; }
+  })();
   function isExplore() { return root.classList.contains('explore'); }
-  var VIEWS = ['simple', 'standard', 'full', 'lakes'], exploreView = 'lakes';
+  var VIEWS = ['simple', 'standard', 'full', 'lakes', 'sea'], exploreView = 'lakes';
   function exView() { return isExplore() ? exploreView : null; }
   function setView(v) {
     if (VIEWS.indexOf(v) < 0) v = 'standard';
@@ -1749,6 +1879,9 @@
     try { localStorage.setItem('wgp-view', v); } catch (e) {}
     // Lake tour: each lake close up as you step through the candidates
     if (v === 'lakes' && isExplore() && typeof closeUp === 'function' && typeof map !== 'undefined' && mapMode !== 'close' && D) closeUp(true);
+    // Sea level: no plug or lake (leaving it, the river opens at its prediction again)
+    if (seaOn() && lake.k != null) { clearLake(); lake.autoFor = null; }
+    seaView();
     if (D) drawAll();
     if (typeof fitSide === 'function') setTimeout(fitSide, 0);
   }
@@ -2042,6 +2175,7 @@
     st.h = Math.round(root.getBoundingClientRect().height);
     if (ft) st.u = 'ft';
     st.view = isExplore() ? exploreView : 'review';   // always: the default (Lake tour) is not everyone's
+    if (seaOn()) { st.sea = Math.round(sea.level * 10) / 10; delete st.km; delete st.plug; delete st.lvl; }
     return tdLink(D.id, st);
   }
   // The river's share page when it has one (same parameters, minus td), else the map link.
