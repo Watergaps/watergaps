@@ -329,11 +329,32 @@ def cmd_rivers(a):
                     f"{km:,.0f} km done, {km / max(1, time.time() - t0):.0f} km/s")
             if k % 500 == 0:
                 _write_index(out, idx)                       # progress survives an interrupted run
+        _annotate(out, idx, lay)
         _write_index(out, idx)
         log(f"rivers: done in {(time.time() - t0) / 60:.1f} min: {len(todo) - err} computed, {err} errors; "
             f"rivers.json lists {len(idx):,}")
         if err:
             sys.exit(2)
+
+
+def _annotate(out: Path, idx: dict, lay: dict) -> None:
+    """The TDs on each river (tds.py), added to every profile: they need no terrain, so this
+    runs over all of them each time and rewrites only those that changed."""
+    from . import tds
+    info = tds.load(lay["reach"], lay["pp"], lay.get("segments"))
+    changed = 0
+    for i, e in idx.items():
+        f = out / "rivers" / f"{e['slug']}.json"
+        if not f.exists():
+            continue
+        prof = json.loads(f.read_text())
+        if tds.annotate(prof, info.get(i)):
+            text = json.dumps(prof, separators=(",", ":"))
+            write_atomic(f, text)
+            e["sha"] = _sha(text.encode())
+            changed += 1
+    log(f"rivers: TDs and relative elevation: {changed:,} profiles updated, "
+        f"{sum(1 for i in idx if i in info and 'seg' in info[i]):,} with relative elevation")
 
 
 def _published_count(remote: str) -> int | None:

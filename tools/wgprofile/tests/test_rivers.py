@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 
 from wgprofile import cli
 from wgprofile.dem import Mosaic, TileStore
-from wgprofile.fetch import LAYERS
+from wgprofile.fetch import LAYERS, SEGMENTS
 from wgprofile.rivers import compute, load_rivers, slug
 
 N = 300                     # pixels per 1-degree tile (12 arcsec, ~370 m): small and quick
@@ -57,11 +57,17 @@ def make_world(tmp_path):
     ]
     endo = [{"STREAM_INDEX_NO": "3 - 1", "RIVER_NAME": None, "MAIN_RIV_NAME": "Down River", "ENDORHEIC": 1,
              **dict(meta, STREAM_RANK="Tributary"), "geometry": LineString([(6.8, 45.5), (7.4, 45.5)])}]
-    reach = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid,
-              "geometry": LineString([(6.3, 45.5), (6.4, 45.5)])} for sid, ks in (("1 - 1", (1, 2)), ("2 - 1", (1,)), ("3 - 1", (1,)))
-             for k in ks]
+    # the TDs: each a reach line along its river and a pour point at its upstream end
+    tds = [("1 - 1", 3, 6.30, 6.40), ("1 - 1", 6, 6.62, 6.70), ("2 - 1", 2, 6.50, 6.60), ("3 - 1", 3, 7.00, 7.10)]
+    reach = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid, "ID_METHOD": "REM algorithm+visual verification",
+              "geometry": LineString([(a, 45.5), (b, 45.5)])} for sid, k, a, b in tds]
+    pps = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid, "SGMT_INDEX": k, "PT_SPACING": "10 km",
+            "geometry": Point(a, 45.5)} for sid, k, a, b in tds]
     write = lambda rows, key: gpd.GeoDataFrame(rows, crs="EPSG:4326").to_file(data / "layers" / LAYERS[key], driver="FlatGeobuf")
-    write(exo, "exo"); write(endo, "endo"); write(reach, "reach")
+    write(exo, "exo"); write(endo, "endo"); write(reach, "reach"); write(pps, "pp")
+    # segments (10 km) of Down River only: [SGMT_INDEX, elevation, relative elevation, transverse, PP]
+    segs = {"1 - 1": [[k, 500 - 50 * k, 30 + k, int(k in (2, 3, 5, 6)), int(k in (2, 5))] for k in range(1, 8)]}
+    (data / "layers" / SEGMENTS).write_text(json.dumps(segs))
     return data
 
 
@@ -243,7 +249,7 @@ def test_refresh_layers_downloads_them_again(tmp_path, monkeypatch):
     data = make_world(tmp_path)
     seen = []
     monkeypatch.setattr(F, "fetch_layers", lambda d, refresh=False, log=print: seen.append(refresh) or
-                        {k: d / "layers" / LAYERS[k] for k in ("exo", "endo", "reach")})
+                        dict({k: d / "layers" / LAYERS[k] for k in LAYERS}, segments=d / "layers" / SEGMENTS))
     cli.keep_awake = lambda: None
     for extra in ([], ["--refresh-layers"]):
         cli.main(["--data", str(data), "--out", str(tmp_path / "out"), "rivers", "--workers", "1", *extra])
@@ -260,3 +266,42 @@ def test_only_rivers_with_a_td_are_published_and_an_older_profile_without_one_is
     rows = json.loads((out / "rivers.json").read_text())["rivers"]
     assert sorted(r["id"] for r in rows) == ["1 - 1", "2 - 1", "3 - 1"] and all(r["tds"] >= 1 for r in rows)
     assert not (out / "rivers" / "r_4_1.json").exists()
+
+
+def test_each_profile_shows_its_tds_pour_points_and_relative_elevation(tmp_path):
+    data, out = make_world(tmp_path), tmp_path / "out"
+    cli.keep_awake = lambda: None
+    cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
+    p = json.loads((out / "rivers" / "r_1_1.json").read_text())
+    km_per_deg = p["summary"]["len_km"] / 0.9                       # the river runs 6.05 -> 6.95
+    r1, r2 = p["td"]["reaches"]
+    assert r1["id"] == "1 - 1 - 3 - Poss TD" and r1["method"].startswith("REM")
+    # the reach's ends and its pour point, placed on the river (stations every 200 m)
+    assert abs(r1["from"] - 0.25 * km_per_deg) < 0.3 and abs(r1["to"] - 0.35 * km_per_deg) < 0.3
+    assert r1["pp"] == r1["from"] and abs(r2["from"] - 0.57 * km_per_deg) < 0.3
+    # the segments, in order from the source: relative elevation and which are transverse
+    assert p["td"]["seg_km"] == 10 and p["td"]["rel"] == [31, 32, 33, 34, 35, 36, 37] and p["td"]["tr"] == [0, 1, 1, 0, 1, 1, 0]
+    # Backwards: turned round, so its reach is measured from its real source; no segments
+    q = json.loads((out / "rivers" / "r_2_1.json").read_text())
+    assert "rel" not in q["td"] and len(q["td"]["reaches"]) == 1
+    src = q["lon"][0]
+    assert abs(q["td"]["reaches"][0]["from"] - (6.5 - src) * km_per_deg) < 0.5
+
+
+def test_a_change_to_the_tds_rewrites_profiles_without_recomputing_them(tmp_path, capsys):
+    data, out = make_world(tmp_path), tmp_path / "out"
+    cli.keep_awake = lambda: None
+    run = lambda: cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
+    run()
+    v0 = json.loads((out / "manifest.json").read_text())["version"]
+    capsys.readouterr()
+    run()                                                              # nothing changed
+    assert "0 computed" in capsys.readouterr().out and json.loads((out / "manifest.json").read_text())["version"] == v0
+    segs = json.loads((data / "layers" / SEGMENTS).read_text())
+    segs["1 - 1"][0][2] = 99                                           # the dataset updated
+    (data / "layers" / SEGMENTS).write_text(json.dumps(segs))
+    run()
+    log = capsys.readouterr().out
+    assert "0 computed" in log and "1 profiles updated" in log
+    assert json.loads((out / "rivers" / "r_1_1.json").read_text())["td"]["rel"][0] == 99
+    assert json.loads((out / "manifest.json").read_text())["version"] != v0     # the page fetches it again

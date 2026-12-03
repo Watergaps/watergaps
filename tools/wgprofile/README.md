@@ -52,6 +52,13 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
 - `manifest.json`: a few bytes, read on every visit: `{version, count}`. The version is a hash of
   every profile's contents; the page puts it on each profile's URL, so a changed profile is
   never served from a cache.
+- Each profile's `td` block (`tds.py`): its TD reaches (km range, from the `TD reach` lines
+  placed on the river) with their pour points (from `pour points into the td`), and, for the
+  rivers in `stream_profiles.json` (2,916 of them), each segment's relative elevation (Lee 2026:
+  the average ground in a circle around the segment's point, 20 km across at 10 km spacing,
+  minus the river's height there) and whether it is transverse. This needs no terrain: every
+  run adds it to all profiles after computing, rewriting only those whose TDs changed, so an
+  update to these files never recomputes a river.
 - `rivers.json`: one summary row per river (~1.3 MB for 5,196), loaded only when the list is
   opened (or ◀ ▶ used).
 - `rivers/<slug>.json`: one profile per river, named from its id (`"70598017 - 1"` →

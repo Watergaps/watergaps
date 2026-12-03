@@ -50,6 +50,9 @@
 
   // ------------------------------------------------------------ styles + DOM
   var SEA_FILL = '#3b8fd9', SEA_LINE = '#1a5fa8';
+  // TDs on the profile: the reach shaded, the pour point a dot, and the land around the river
+  // (each segment's relative elevation over the bed there) a line
+  var TD_RED = '#d6452f', TD_SHADE = '#d6452f', LAND_LINE = '#5c5247';
   var css = `
   #wgp { position:absolute; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:300px; box-sizing:border-box; z-index:3000;
     background:#fff; border-top:1px solid #ccc; box-shadow:0 -2px 10px rgba(0,0,0,.15);
@@ -391,7 +394,12 @@
   // ------------------------------------------------------------ drawing
   function drawAll() { drawProfile(); drawXs(xsRest()); legend(); }
   function legend() {
+    var td = D && D.td, rel = td && td.rel, reaches = td && td.reaches && td.reaches.length;
     document.getElementById('wgp-legend').innerHTML = '<span><i style="background:' + V('--river') + '"></i>River bed</span>' +
+      (rel ? '<span data-tip="The average height of the land within 10 km of the river (5 km on smaller streams), per segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the land around is lower than the river.">' +
+             '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Land around the river (average)</span>' : '') +
+      (reaches ? '<span><i style="background:' + TD_SHADE + ';opacity:.18"></i>TD reach</span>' +
+                 '<span><i style="background:' + TD_RED + ';border-radius:50%;width:9px;box-shadow:0 0 0 2px #fff inset"></i>Pour point</span>' : '') +
       '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>';
   }
 
@@ -406,9 +414,15 @@
     interact(svg, M.t, base);
   }
   function tipAt(i) {
-    var b = D.bed[i], dd = b == null ? null : sea.level - b;
-    return '<b>km ' + D.s_km[i].toFixed(1) + '</b> from the source<br><span class="k">River bed</span> ' + fmt(b) + ' asl' +
-      (dd == null ? '' : '<br>' + (dd > 0 ? '<span class="k">Under the sea by</span> ' + fmt(dd) : '<span class="k">Above the sea by</span> ' + fmt(-dd)));
+    var b = D.bed[i], dd = b == null ? null : sea.level - b, s = D.s_km[i];
+    var seg = C.segmentAt(D.td, s, D.summary.len_km), reach = C.reachAt(D.td, s);
+    var span = view[1] - view[0], pp = D.td && (D.td.reaches || []).find(function (r) { return r.pp != null && Math.abs(r.pp - s) <= span / 150; });
+    return '<b>km ' + s.toFixed(1) + '</b> from the source<br><span class="k">River bed</span> ' + fmt(b) + ' asl' +
+      (dd == null ? '' : '<br>' + (dd > 0 ? '<span class="k">Under the sea by</span> ' + fmt(dd) : '<span class="k">Above the sea by</span> ' + fmt(-dd))) +
+      (seg && seg.rel != null ? '<br><span class="k">Land around</span> ' + (seg.rel >= 0 ? '+' : '−') + fmt(Math.abs(seg.rel)) +
+        ' above the river' + (seg.tr ? '<br><b style="color:' + TD_RED + '">Transverse segment</b>' : '') : '') +
+      (reach ? '<br><span class="k">TD</span> ' + esc(C.tdName(reach.id)) : '') +
+      (pp ? '<br><b style="color:' + TD_RED + '">Pour point</b> of TD ' + esc(C.tdName(pp.id)) : '');
   }
   function hoverAt(px) {
     var S = D.s_km, i = nearestIdx(sAt(px)), xx = X(S[i]), tip = document.getElementById('wgp-tip');
@@ -458,6 +472,19 @@
     var lo = Infinity, hi = -Infinity;
     for (var i = i0; i <= i1; i++) if (BED[i] != null) { lo = Math.min(lo, BED[i]); hi = Math.max(hi, BED[i]); }
     if (!isFinite(lo)) { lo = 0; hi = 10; }
+    var SEGS = C.segments(D.td, D.summary.len_km).filter(function (g) { return g.to >= view[0] && g.from <= view[1]; });
+    // the land around: each segment's relative elevation over the river bed there (the
+    // median of the bed along the segment, so a spike in the bed doesn't bend the line)
+    var LAND = SEGS.map(function (g) {
+      if (g.rel == null) return null;
+      var a = nearestIdx(g.from), b = nearestIdx(g.to), v = [];
+      for (var j = a; j <= b; j++) if (BED[j] != null) v.push(BED[j]);
+      if (!v.length) return null;
+      v.sort(function (p, q) { return p - q; });
+      var z = v[v.length >> 1] + g.rel;
+      hi = Math.max(hi, z); lo = Math.min(lo, z);
+      return { s: (g.from + g.to) / 2, z: z };
+    });
     hi = Math.max(hi, sea.level);
     var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
     X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };
@@ -475,14 +502,38 @@
     var defs = el('defs', {}, svg), cp = el('clipPath', { id: 'wgp-clip' }, defs);
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
     var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
+    // the TD reaches, shaded the full height (at least 3 px wide, so a short one shows)
+    var REACHES = (D.td && D.td.reaches) || [];
+    REACHES.forEach(function (r) {
+      var a = X(r.from), b = X(r.to); if (b - a < 3) { var c = (a + b) / 2; a = c - 1.5; b = c + 1.5; }
+      el('rect', { x: a, y: M.t, width: b - a, height: base - M.t, fill: TD_SHADE, 'fill-opacity': 0.12 }, plot);
+    });
     var bedD = ''; for (i = i0; i <= i1; i++) if (BED[i] != null) bedD += (bedD ? 'L' : 'M') + X(S[i]).toFixed(1) + ',' + Y(BED[i]).toFixed(1);
     if (bedD) el('path', { d: bedD + 'L' + X(S[i1]).toFixed(1) + ',' + base + 'L' + X(S[i0]).toFixed(1) + ',' + base + 'Z', fill: V('--river') }, plot);
+
     // the sea: from the river bed up to the chosen level, wherever the bed is below it
     var yl = Y(sea.level), wd = 'M' + X(S[i0]).toFixed(1) + ',' + yl.toFixed(1) + 'L' + X(S[i1]).toFixed(1) + ',' + yl.toFixed(1);
     for (i = i1; i >= i0; i--) if (BED[i] != null) wd += 'L' + X(S[i]).toFixed(1) + ',' + Y(Math.min(BED[i], sea.level)).toFixed(1);
     el('path', { d: wd + 'Z', fill: SEA_FILL, 'fill-opacity': 0.55 }, plot);
     el('line', { x1: M.l, x2: W - M.r, y1: yl, y2: yl, stroke: SEA_LINE, 'stroke-width': 1.5 }, plot);
     el('text', { x: W - M.r - 4, y: yl - 4, 'text-anchor': 'end', style: 'fill:' + SEA_LINE + ';font-weight:600' }, svg).textContent = 'sea level ' + fmt(sea.level) + ' asl';
+    // the land around, over everything (also the sea), so where it is lower than the river
+    // it shows in the blue; a gap where a segment has no value
+    var landD = '', prev = false;
+    LAND.forEach(function (q) {
+      if (!q) { prev = false; return; }
+      landD += (prev ? 'L' : 'M') + X(q.s).toFixed(1) + ',' + Y(q.z).toFixed(1); prev = true;
+    });
+    if (landD) {
+      el('path', { d: landD, fill: 'none', stroke: '#fff', 'stroke-width': 4, 'stroke-linejoin': 'round', 'stroke-opacity': 0.8 }, plot);
+      el('path', { class: 'wgp-land', d: landD, fill: 'none', stroke: LAND_LINE, 'stroke-width': 2, 'stroke-linejoin': 'round' }, plot);
+    }
+    // the pour points, on the river bed
+    REACHES.forEach(function (r) {
+      if (r.pp == null || r.pp < view[0] || r.pp > view[1]) return;
+      var b0 = BED[nearestIdx(r.pp)]; if (b0 == null) return;
+      el('circle', { class: 'wgp-pp', cx: X(r.pp), cy: Y(b0), r: 5, fill: TD_RED, stroke: '#fff', 'stroke-width': 2 }, plot);
+    });
     setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
     hoverLayer(svg, base);
   }

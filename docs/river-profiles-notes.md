@@ -18,6 +18,11 @@ leaves them out.
 - **The tray** (a river from the list, or "📈 River profile" in a map popup on a stream that
   has a TD):
   - the profile, source (left) to mouth; drag to zoom, double-click for the whole river;
+  - the TDs on it: each TD reach shaded, its pour point a red dot on the bed, and where the
+    dataset has them (2,916 rivers), a line of the average land around the river: per segment,
+    the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on
+    5 km-spaced streams, above the river). On one height scale with the bed; drawn over the
+    river and the sea, so where the land around is lower than the river it shows;
   - the cross-section where the mouse is (±4 km), on one height scale for the whole river;
   - **Sea level**: a slider from today's level to a little above the highest ground along the
     river, and − / + by 10 m (Shift: 1 m). The profile and the cross-section show the sea over

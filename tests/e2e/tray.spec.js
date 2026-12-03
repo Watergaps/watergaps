@@ -240,3 +240,16 @@ test('a link zoomed outside the river shows all of it; a huge sea level is cappe
   await expect(page.locator('.wgp-zoomout')).toBeHidden();                 // the whole river
   expect(+(await page.locator('#wgp-sea').inputValue())).toBeLessThanOrEqual(9000);
 });
+
+test('the profile shows the TD reach, the pour point and the relative elevation', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await expect(page.locator('#wgp-prof .wgp-pp')).toHaveCount(2);                 // two TDs
+  await expect(page.locator('#wgp-legend')).toContainText('Pour point');
+  await expect(page.locator('#wgp-legend')).toContainText('Land around the river (average)');
+  await expect(page.locator('#wgp-prof path.wgp-land')).toHaveCount(1);
+  const pp = await page.locator('#wgp-prof .wgp-pp').first().boundingBox();
+  await page.mouse.move(pp.x + pp.width / 2, pp.y - 30);
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-tip')).toContainText('Transverse segment');
+});

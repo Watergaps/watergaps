@@ -109,3 +109,17 @@ test('expand: a compact profile (format 2) as the page draws it', () => {
   const old = { s_km: [0, 1], lon: [0, 0], xsec: { rows: [{ i: 0, l: [5], r: [6] }] } };
   assert.deepEqual(C.expand(old).xsec.rows[0].l, [5]);                    // format 1 as it was
 });
+
+test('TDs on a river: segments from the source, the reach at a km', () => {
+  const td = { seg_km: 10, rel: [31, -2, 60], tr: [0, 0, 1],
+    reaches: [{ id: '7 - 1 - 3 - Poss TD', from: 20, to: 30, pp: 25, method: 'x' }] };
+  assert.deepEqual(C.segments(td, 25).map(s => [s.k, s.from, s.to, s.rel, s.tr]),
+    [[1, 0, 10, 31, false], [2, 10, 20, -2, false], [3, 20, 25, 60, true]]);   // the last cut at the river's end
+  assert.equal(C.segmentAt(td, 12, 25).rel, -2);
+  assert.equal(C.segmentAt(td, 40, 25), null);
+  assert.equal(C.reachAt(td, 21).id, '7 - 1 - 3 - Poss TD');
+  assert.equal(C.reachAt(td, 19), null);
+  assert.equal(C.reachAt(td, 19, 1.5).id, '7 - 1 - 3 - Poss TD');            // near enough to point at
+  assert.deepEqual(C.segments(null), []);
+  assert.equal(C.tdName('70814357 - 18 - 15 - Poss TD'), '70814357 - 18 - 15');
+});

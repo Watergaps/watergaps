@@ -37,6 +37,29 @@
     return d;
   }
 
+  // ---------------------------------------------------------------- TDs on a river
+  // A profile's td block (tds.py): reaches [{id, from, to, pp, method}] in km from the source,
+  // and per segment (seg_km long, from the source) its relative elevation and whether it is
+  // transverse. Segment k (from 0) spans [k * seg_km, (k + 1) * seg_km].
+  function segments(td, lenKm) {
+    if (!td || !td.rel) return [];
+    var out = [];
+    td.rel.forEach(function (rel, k) {
+      var a = k * td.seg_km, b = Math.min((k + 1) * td.seg_km, lenKm == null ? Infinity : lenKm);
+      if (a < b) out.push({ k: k + 1, from: a, to: b, rel: rel, tr: !!td.tr[k] });
+    });
+    return out;
+  }
+  function segmentAt(td, km, lenKm) {
+    return segments(td, lenKm).find(function (s) { return km >= s.from && km <= s.to; }) || null;
+  }
+  function reachAt(td, km, slackKm) {
+    var e = slackKm || 0;
+    return (td && td.reaches || []).find(function (r) { return km >= r.from - e && km <= r.to + e; }) || null;
+  }
+  // "70814357 - 18 - 15 - Poss TD" -> "70814357 - 18 - 15"
+  function tdName(id) { return String(id).replace(/\s*-\s*Poss TD\s*$/i, ''); }
+
   // ---------------------------------------------------------------- links
   // ?river=<STREAM_INDEX_NO> opens that river. The rest of the state a link can carry:
   //   &sea=<m>  the sea level   &x=<from>,<to>  the profile zoomed to that stretch (km)
@@ -125,6 +148,7 @@
   return {
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
+    segments: segments, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
   };
