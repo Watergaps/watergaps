@@ -190,21 +190,77 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
                  ("GDAL_HTTP_MAX_RETRY", "6"), ("GDAL_HTTP_RETRY_DELAY", "5"), ("GDAL_CACHEMAX", "128")):
         os.environ.setdefault(k, v)
     from .dem import stores
-    from .rivers import compute, list_row, write
+    from .rivers import compute, list_row
     rec = json.loads(Path(rec_path).read_text())
     t0 = time.time()
     try:
         prof = compute(rec, stores(Path(data), log=lambda *a: None)["cop30"])
         prof["inputs_hash"] = rec["hash"]
-        write(Path(out), prof, rec["slug"])
-        return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "row": list_row(prof), "secs": round(time.time() - t0, 1)}
+        text = json.dumps(prof, separators=(",", ":"))
+        write_atomic(Path(out) / "rivers" / f"{rec['slug']}.json", text)
+        return {"id": rec["id"], "slug": rec["slug"], "status": "ok", "row": list_row(prof),
+                "sha": _sha(text.encode()), "secs": round(time.time() - t0, 1)}
     except Exception as e:
         return {"id": rec["id"], "slug": rec["slug"], "status": "error", "reason": f"{type(e).__name__}: {e}",
                 "trace": traceback.format_exc()[-1500:]}
 
+
+def _sha(b: bytes) -> str:
+    import hashlib
+    return hashlib.sha1(b).hexdigest()[:12]
+
+
+INDEX = ".index.json"    # local only (not published): {id: {h: inputs hash, sha: profile's, row}}
+
+
+def _load_index(out: Path, known: dict) -> dict:
+    """What `out` holds: every river with a profile on disk, by id. Kept in out/.index.json
+    (so a run needn't read every profile); rebuilt from the profiles when that is missing,
+    e.g. after an older run."""
+    from .rivers import list_row
+    p = out / INDEX
+    if p.exists():
+        try:
+            idx = json.loads(p.read_text())
+            return {i: e for i, e in idx.items() if (out / "rivers" / f"{e['slug']}.json").exists()}
+        except (ValueError, KeyError):
+            pass
+    idx = {}
+    slugs = {rec["slug"] for rec in known.values()}
+    for f in (out / "rivers").glob("*.json") if (out / "rivers").exists() else []:
+        if f.stem not in slugs:
+            f.unlink()                                       # a river no longer in the dataset
+    for i, rec in known.items():
+        f = out / "rivers" / f"{rec['slug']}.json"
+        if not f.exists():
+            continue
+        try:
+            raw = f.read_bytes(); prof = json.loads(raw)
+        except ValueError:
+            continue
+        idx[i] = {"slug": rec["slug"], "h": prof.get("inputs_hash"), "sha": _sha(raw), "row": list_row(prof)}
+    if idx:
+        log(f"rivers: rebuilt the index from {len(idx):,} profiles on disk")
+    return idx
+
+
+def _write_index(out: Path, idx: dict) -> None:
+    """The index files the page reads: rivers.json (the list) and manifest.json (a few bytes:
+    the data version, which the page puts on every profile's URL so a changed profile is
+    never served from a cache, and the count)."""
+    rows = [idx[i]["row"] for i in sorted(idx)]
+    version = _sha("".join(f"{i}:{idx[i]['sha']};" for i in sorted(idx)).encode())
+    write_atomic(out / "rivers.json", json.dumps({"format": 2, "kind": "rivers", "rivers": rows}, separators=(",", ":")))
+    write_atomic(out / "manifest.json", json.dumps({"format": 2, "kind": "rivers", "version": version, "count": len(rows)},
+                                                   separators=(",", ":")))
+    write_atomic(out / INDEX, json.dumps(idx, separators=(",", ":")))
+
+
 def cmd_rivers(a):
     """Whole rivers for the public view (rivers.py): every river of the TD watersheds,
-    source to mouth, into out_rivers/ (rivers/<slug>.json, rivers.json, manifest.json)."""
+    source to mouth, into out_rivers/ (rivers/<slug>.json, rivers.json, manifest.json).
+    The index lists every river with a profile, whatever this run selected: a run of a
+    few rivers, or a failed recompute, leaves the others listed as they were."""
     import hashlib
     from . import rivers as RV
     from .fetch import fetch_layers
@@ -212,61 +268,60 @@ def cmd_rivers(a):
     keep_awake()
     with RunLock(a.data):
         lay = fetch_layers(a.data, log=log)
-        recs = RV.load_rivers({"endo": lay["endo"], "exo": lay["exo"], "reach": lay["reach"]})
+        allrecs = RV.load_rivers({"endo": lay["endo"], "exo": lay["exo"], "reach": lay["reach"]})
+        params = json.dumps([RV.FORMAT, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.XS_HALF_M, RV.XS_STEP_M, RV.MAX_XSECS])
+        for r in allrecs:
+            r["hash"] = hashlib.sha1((json.dumps([r["coords"], r["meta"], r["tds"]], sort_keys=True) + params).encode()).hexdigest()[:16]
+        known = {r["id"]: r for r in allrecs}
+        idx = _load_index(out, known)
+        gone = [i for i in idx if i not in known]           # no longer in the dataset
+        for i in gone:
+            (out / "rivers" / f"{idx.pop(i)['slug']}.json").unlink(missing_ok=True)
+        recs = allrecs
         if a.continent:
             recs = [r for r in recs if r["meta"].get("CONTINENT") in a.continent]
         if a.ids:
             recs = [r for r in recs if r["id"] in set(a.ids)]
-        params = json.dumps([RV.FORMAT, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.XS_HALF_M, RV.XS_STEP_M, RV.MAX_XSECS])
         recdir = a.data / "river_lines"
         recdir.mkdir(parents=True, exist_ok=True)
-        todo, rows = [], {}
-        for r in recs:
-            r["hash"] = hashlib.sha1((json.dumps([r["coords"], r["meta"], r["tds"]], sort_keys=True) + params).encode()).hexdigest()[:16]
-            p = out / "rivers" / f"{r['slug']}.json"
-            if p.exists() and not a.force:
-                try:
-                    prof = json.loads(p.read_text())
-                    if prof.get("inputs_hash") == r["hash"]:
-                        rows[r["id"]] = (r["slug"], RV.list_row(prof))
-                        continue
-                except ValueError:
-                    pass
+        todo = [r for r in recs if a.force or idx.get(r["id"], {}).get("h") != r["hash"]]
+        for r in todo:
             (recdir / f"{r['slug']}.json").write_text(json.dumps(r))
-            todo.append(r)
         workers = a.workers or default_workers()
-        log(f"rivers: {len(recs)} selected, {len(todo)} to compute ({len(rows)} up to date), {workers} workers")
+        log(f"rivers: {len(recs):,} selected, {len(todo):,} to compute ({len(recs) - len(todo):,} up to date), "
+            f"{workers} workers" + (f"; {len(gone)} no longer in the dataset, removed" if gone else ""))
         jobs = [((str(recdir / f"{r['slug']}.json"), str(a.data), str(out)), {"id": r["id"], "slug": r["slug"]}) for r in todo]
         err, t0, km = 0, time.time(), 0.0
         for k, res in enumerate(_pool_results(_river_one, jobs, workers), 1):
             if res["status"] != "ok":
-                err += 1
+                err += 1                                     # a river listed before keeps its last profile
                 log(f"  [{k}/{len(todo)}] ERROR {res['id']}: {res.get('reason', '')[:150]}")
                 with open(a.data / "failures.jsonl", "a") as fh:
                     fh.write(json.dumps({**res, "rivers": True, "t": time.time()}) + "\n")
                 continue
-            rows[res["id"]] = (res["slug"], res["row"])
+            idx[res["id"]] = {"slug": res["slug"], "h": known[res["id"]]["hash"], "sha": res["sha"], "row": res["row"]}
             km += res["row"]["len_km"]
             if k % 25 == 0 or k == len(todo) or res["secs"] > 60:
                 log(f"  [{k}/{len(todo)}] {res['id']} {res['row']['len_km']:,.0f} km ({res['secs']}s); "
                     f"{km:,.0f} km done, {km / max(1, time.time() - t0):.0f} km/s")
-        # Index files: the selected rivers that have a profile
-        man = {"format": 1, "kind": "rivers", "profiles": {i: {"f": s, "h": r.get("h") or hashlib.sha1(
-            json.dumps(r, sort_keys=True).encode()).hexdigest()[:8]} for i, (s, r) in sorted(rows.items())}}
-        write_atomic(out / "rivers.json", json.dumps({"format": 1, "kind": "rivers", "rivers": [r for _, r in sorted(rows.values(), key=lambda x: x[1]["id"])]},
-                                                    separators=(",", ":")))
-        write_atomic(out / "manifest.json", json.dumps(man, separators=(",", ":")))
+            if k % 500 == 0:
+                _write_index(out, idx)                       # progress survives an interrupted run
+        _write_index(out, idx)
         log(f"rivers: done in {(time.time() - t0) / 60:.1f} min: {len(todo) - err} computed, {err} errors; "
-            f"rivers.json lists {len(rows)}")
+            f"rivers.json lists {len(idx):,}")
         if err:
             sys.exit(2)
+
 
 def _published_count(remote: str) -> int | None:
     """How many rivers the published manifest lists (None if there is none yet)."""
     r = subprocess.run(["rclone", "cat", remote.rstrip("/") + "/manifest.json", "--s3-no-check-bucket"],
                        capture_output=True, text=True)
     try:
-        return len(json.loads(r.stdout)["profiles"]) if r.returncode == 0 else None
+        if r.returncode != 0:
+            return None
+        m = json.loads(r.stdout)
+        return m["count"] if "count" in m else len(m.get("profiles", {}))
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -278,7 +333,8 @@ def cmd_push(a):
     man = a.out / "manifest.json"
     if not man.exists():
         sys.exit(f"{man} not found: nothing to publish (is --out right?)")
-    local = len(json.loads(man.read_text())["profiles"])
+    m = json.loads(man.read_text())
+    local = m["count"] if "count" in m else len(m.get("profiles", {}))
     published = _published_count(a.remote)
     if published and local < 0.9 * published and not a.allow_shrink:
         sys.exit(f"{a.out} lists {local:,} rivers but {a.remote} has {published:,}: pushing would delete the "
@@ -289,7 +345,7 @@ def cmd_push(a):
     if a.dry_run:
         common.append("--dry-run")
     # 1. the data (one profile per river), without the index files; nothing is deleted yet
-    keep_local = ["--exclude", ".state/**", "--exclude", "debug/**",     # never published
+    keep_local = ["--exclude", "/" + INDEX,                              # never published
                   "--exclude", "*.tmp", "--exclude", "*.part"]
     data = ["rclone", "copy", str(a.out), a.remote] + keep_local + \
            [x for f in INDEX_FILES for x in ("--exclude", "/" + f)] + common

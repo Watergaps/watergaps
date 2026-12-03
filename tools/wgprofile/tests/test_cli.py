@@ -16,10 +16,12 @@ class _Done:
 
 def _push_env(monkeypatch, tmp_path, local=10, published=None, rc=0):
     calls = []
-    (tmp_path / "manifest.json").write_text(json.dumps({"profiles": {f"TD {i}": {} for i in range(local)}}))
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": 2, "version": "v", "count": local}))
     monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/rclone")
     monkeypatch.setattr(cli.subprocess, "call", lambda cmd: calls.append(cmd) or rc)
-    pub = json.dumps({"profiles": {f"TD {i}": {} for i in range(published)}}) if published is not None else ""
+    # the published manifest: the river count (or an older manifest's list of profiles)
+    pub = json.dumps({"format": 2, "count": published} if published is not None and published % 2 == 0
+                     else {"profiles": {f"R {i}": {} for i in range(published or 0)}}) if published is not None else ""
     monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: _Done(0 if published is not None else 1, pub))
     return calls
 
@@ -34,7 +36,7 @@ def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
         assert "/" + f in index
     assert "--include" not in data and "--exclude" not in index        # index step: only the index files
     for c in (data, prune):
-        for pat in (".state/**", "debug/**", "*.tmp", "*.part"):
+        for pat in ("/.index.json", "*.tmp", "*.part"):
             assert pat in c                                             # never published
     assert prune[prune.index("--max-delete") + 1] == "100"
     assert all("--s3-no-check-bucket" in c for c in calls)

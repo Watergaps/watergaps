@@ -83,3 +83,10 @@ test('the sea starts at 0, or at the river\'s lowest point when that is below se
   assert.equal(C.seaFloor([114, 60, -12.4, -30.2, null]), -31);
   assert.equal(C.seaFloor([]), 0);
 });
+
+test('profile file names match the pipeline\'s (rivers.slug)', () => {
+  // the same ids as tools/wgprofile/tests/test_rivers.py: slug("1 - 1") == "r_1_1"
+  assert.equal(C.slug('1 - 1'), 'r_1_1');
+  assert.equal(C.slug('70598017 - 1'), 'r_70598017_1');
+  assert.equal(C.slug('20490321 - 28'), 'r_20490321_28');
+});

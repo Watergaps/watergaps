@@ -9,6 +9,10 @@ const R1 = '1 - 1', R2 = '2 - 1';
 const url = (river, extra = '') => `/?${river ? 'river=' + encodeURIComponent(river) + '&' : ''}rivers=${encodeURIComponent(DATA)}${extra}`;
 
 test.beforeEach(async ({ page }) => {
+  // Waiting for the document is enough: each test then waits for what it checks. The
+  // page's full load waits on every map resource, which timed out now and then on a busy machine.
+  const goto = page.goto.bind(page);
+  page.goto = (u, o) => goto(u, { waitUntil: 'domcontentloaded', ...o });
   // The tray needs none of the site's map layers (FlatGeobuf files of up to 85 MB on R2),
   // the basemap or the elevation tiles: skipping them keeps each test to about a second.
   await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev|server\.arcgisonline\.com|elevation-tiles-prod/, (r) => r.abort());
@@ -67,6 +71,8 @@ test('the sea level: - / + by 10 (Shift: 1), never below today, a slider above t
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   const sea = page.locator('#wgp-sea');
   expect(+(await sea.getAttribute('max'))).toBeGreaterThan(520);           // the walls above the source
+  const seaLayerOn = () => page.evaluate(() => { const L = map.getLayers().getArray().find((l) => l instanceof ol.layer.WebGLTile); return !!L && L.getVisible(); });
+  expect(await seaLayerOn()).toBe(false);                                   // at the start: no layer, no tile downloads
   await page.locator('#wgp-sea-up').click();
   await expect(sea).toHaveValue('10');
   await page.locator('#wgp-sea-up').click({ modifiers: ['Shift'] });
@@ -78,7 +84,7 @@ test('the sea level: - / + by 10 (Shift: 1), never below today, a slider above t
   await expect(page.locator('#wgp-sea-v')).toContainText('+300 m');
   await expect(page.locator('#wgp-prof text').filter({ hasText: /^sea level 300 m asl/ })).toHaveCount(1);
   await expect(page.locator('#wgp-xs text').filter({ hasText: /^sea level 300 m/ })).toHaveCount(1);
-  expect(await page.evaluate(() => { const L = map.getLayers().getArray().find((l) => l instanceof ol.layer.WebGLTile); return !!L && L.getVisible(); })).toBe(true);
+  expect(await page.evaluate(() => { const L = map.getLayers().getArray().find((l) => l instanceof ol.layer.WebGLTile); return !!L && L.getVisible(); })).toBe(true);   // raised: on
   const q = await copied(page);
   expect([q.get('river'), q.get('sea')]).toEqual([R1, '300']);
 });
@@ -142,4 +148,54 @@ test('a river ending below sea level: the sea starts at its lowest point, dry', 
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   await expect(page.locator('#wgp-sea')).toHaveValue('0');
+});
+
+test('a visit downloads a few bytes of index, not the list; the list loads when opened', async ({ page }) => {
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('.fixture/out/')) asked.push(new URL(r.url()).pathname.split('/out/')[1]); });
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.waitForTimeout(300);
+  expect(asked.sort()).toEqual(['manifest.json', 'rivers/r_1_1.json']);
+  await page.locator('#wgp-listbtn').click();
+  await expect(page.locator('#wgp-rl .row[data-i]')).toHaveCount(3);
+  expect(asked).toContain('rivers.json');
+});
+
+test('an unknown river in a link says so', async ({ page }) => {
+  await page.goto(url('9 - 9'));
+  await expect(page.locator('#wgp .msg')).toContainText('there is no profile for river 9 - 9');
+});
+
+test('a list that fails to load says so; ◀ ▶ too', async ({ page }) => {
+  await page.route(/rivers\.json/, (r) => r.fulfill({ status: 500, body: '' }));
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.locator('#wgp-next').click();
+  await expect(page.locator('#wgp-toast')).toContainText("Couldn't load the list of rivers");
+  await page.locator('#wgp-listbtn').click();
+  await expect(page.locator('#wgp-rl-rows')).toContainText("Couldn't load the list of rivers");
+});
+
+test('a click on the drawn river goes through it to the map features under it', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.waitForTimeout(800);                                           // the map has fitted the river
+  const r = await page.evaluate(async () => {
+    const line = map.getLayers().getArray().find((l) => l.getZIndex && l.getZIndex() === 99990);   // our river line
+    const px = map.getPixelFromCoordinate(ol.proj.fromLonLat([6.5, 45.5]));
+    const under = (await line.getFeatures(px)).length;                      // the line is there...
+    let hit = 0; map.forEachFeatureAtPixel(px, () => { hit++; }, { hitTolerance: 6 });
+    return { under, hit };                                                  // ...but a click doesn't stop at it
+  });
+  expect(r.under).toBeGreaterThan(0);
+  expect(r.hit).toBe(0);                                                    // (the dataset's own layers are off in the tests)
+});
+
+test('the map popup offers the river profile', async ({ page }) => {
+  await page.goto(url(null));
+  await page.evaluate((id) => { const d = document.createElement('div'); d.id = 'pp'; document.body.appendChild(d); WGProfile.decoratePopup({ STREAM_INDEX_NO: id }, d); }, R2);
+  await page.locator('#pp .popup-profile-btn').click();
+  await expect(page.locator('#wgp-title')).toHaveText('Backwards — river profile');
+  expect(new URL(page.url()).searchParams.get('river')).toBe(R2);
 });

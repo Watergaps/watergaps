@@ -42,9 +42,17 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   trunk or tributary, TDs on it, and the highest ground seen (the sea-level slider's top).
 
 ## Output (`out_rivers/`, published under `rivers/v1/`)
-- `manifest.json`: `{STREAM_INDEX_NO: {f: <file stem>, h: <version>}}`.
-- `rivers.json`: one summary row per river, for the list.
-- `rivers/<slug>.json`: one profile per river.
+- `manifest.json`: a few bytes, read on every visit: `{version, count}`. The version is a hash of
+  every profile's contents; the page puts it on each profile's URL, so a changed profile is
+  never served from a cache.
+- `rivers.json`: one summary row per river (~2 MB for 7,860), loaded only when the list is
+  opened (or ◀ ▶ used).
+- `rivers/<slug>.json`: one profile per river (median ~145 KB), named from its id
+  (`"70598017 - 1"` → `r_70598017_1.json`; the page does the same).
+- `.index.json` (local, not published): what `out_rivers/` holds, so a run needn't read every
+  profile. The index files always list every river with a profile, whatever a run selected:
+  `--ids` or `--continent` runs, or a failed recompute, leave the others listed. Rebuilt from the
+  profiles when missing; rivers no longer in the dataset are removed.
 
 ## Tests
 ```

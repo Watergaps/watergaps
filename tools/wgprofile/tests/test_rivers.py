@@ -125,13 +125,79 @@ def test_a_tile_not_on_disk_is_read_remotely(tmp_path):
 def test_the_command_writes_the_list_and_a_rerun_redoes_nothing(tmp_path):
     data, out = make_world(tmp_path), tmp_path / "out"
     cli.keep_awake = lambda: None
-    run = lambda: cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "2"])
+    run = lambda *extra: cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "2", *extra])
     run()
     rows = {r["id"]: r for r in json.loads((out / "rivers.json").read_text())["rivers"]}
-    man = json.loads((out / "manifest.json").read_text())["profiles"]
-    assert sorted(rows) == sorted(man) == ["1 - 1", "2 - 1", "3 - 1"]
+    man = json.loads((out / "manifest.json").read_text())
+    assert sorted(rows) == ["1 - 1", "2 - 1", "3 - 1"] and man["count"] == 3 and len(man["version"]) == 12
     assert rows["1 - 1"]["name"] == "Down River" and rows["3 - 1"]["main"] == "Down River" and rows["1 - 1"]["tds"] == 2
-    assert (out / "rivers" / f"{man['1 - 1']['f']}.json").exists()
+    assert sorted(f.name for f in (out / "rivers").iterdir()) == ["r_1_1.json", "r_2_1.json", "r_3_1.json"]
     mtimes = {p.name: p.stat().st_mtime_ns for p in (out / "rivers").iterdir()}
-    run()
+    run()                                                             # nothing to redo, same version
     assert {p.name: p.stat().st_mtime_ns for p in (out / "rivers").iterdir()} == mtimes
+    assert json.loads((out / "manifest.json").read_text())["version"] == man["version"]
+
+
+def test_a_partial_run_keeps_the_other_rivers_listed_and_a_changed_profile_changes_the_version(tmp_path):
+    data, out = make_world(tmp_path), tmp_path / "out"
+    cli.keep_awake = lambda: None
+    run = lambda *extra: cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1", *extra])
+    run()
+    v0 = json.loads((out / "manifest.json").read_text())["version"]
+    run("--ids", "2 - 1", "--force")                                  # one river, recomputed
+    rows = json.loads((out / "rivers.json").read_text())["rivers"]
+    assert sorted(r["id"] for r in rows) == ["1 - 1", "2 - 1", "3 - 1"]
+    assert json.loads((out / "manifest.json").read_text())["version"] == v0    # same bytes, same version
+    # a change only in a profile's cross-sections (not in the list row) still changes the version
+    import wgprofile.rivers as RV
+    old = RV.XS_HALF_M
+    try:
+        RV.XS_HALF_M = 3000
+        run("--ids", "2 - 1")
+    finally:
+        RV.XS_HALF_M = old
+    assert json.loads((out / "manifest.json").read_text())["version"] != v0
+
+
+def test_the_index_is_rebuilt_from_the_profiles_and_drops_rivers_gone_from_the_dataset(tmp_path):
+    data, out = make_world(tmp_path), tmp_path / "out"
+    cli.keep_awake = lambda: None
+    run = lambda: cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
+    run()
+    (out / ".index.json").unlink()                                    # e.g. after an older run
+    write = lambda rows, key: gpd.GeoDataFrame(rows, crs="EPSG:4326").to_file(data / "layers" / LAYERS[key], driver="FlatGeobuf")
+    write([{"STREAM_INDEX_NO": "3 - 1", "RIVER_NAME": None, "MAIN_RIV_NAME": "Down River", "ENDORHEIC": 1,
+            "geometry": LineString([(6.8, 45.5), (7.4, 45.5)])}], "endo")     # unchanged
+    write([{"STREAM_INDEX_NO": "1 - 1", "RIVER_NAME": "Down River", "ENDORHEIC": 0, "CONTINENT": "EU",
+            "MAIN_BAS_NAME": "Test basin", "STREAM_RANK": "Trunk", "GLACIAL": None, "ORD_CLAS": 1,
+            "geometry": LineString([(6.05, 45.5), (6.5, 45.5), (6.95, 45.5)])}], "exo")   # 2 - 1 is gone
+    run()
+    assert sorted(r["id"] for r in json.loads((out / "rivers.json").read_text())["rivers"]) == ["1 - 1", "3 - 1"]
+    assert not (out / "rivers" / "r_2_1.json").exists()
+
+
+def test_a_box_ending_in_the_half_pixel_past_a_degree_line_reads(tmp_path):
+    # Copernicus tiles are offset half a pixel (N45 spans 45.0001-46.0001): a box whose top
+    # edge is just past 46.0 names the N46 tile but doesn't reach its data. It raised
+    # WindowError, every time (15 rivers failed).
+    store = TileStore(tmp_path / "data", log=lambda *a: None)
+    half = 0.5 / N
+    names = []
+    for la in (45, 46):
+        name = TileStore.tile_name(la, 6)
+        with rasterio.open(store.path(name), "w", driver="GTiff", width=N, height=N, count=1, dtype="float32",
+                           crs="EPSG:4326", transform=from_origin(6 - half, la + 1 + half, 1 / N, 1 / N)) as ds:
+            ds.write(np.full((N, N), 100, np.float32), 1)
+        names.append(name)
+    store._existing = set(names)
+    m = Mosaic(store, 6.4, 45.5, 6.6, 46.0 + half / 2)
+    assert m.sample(np.array([6.5]), np.array([45.6]))[0] == 100
+
+
+def test_a_river_ending_where_there_is_no_terrain(world):
+    # the last stretch runs over a tile that doesn't exist (open water): the mouth is the
+    # last km with data, not a crash (7 rivers failed, among them the Kura)
+    data, R = world
+    rec = dict(R["1 - 1"], coords=[[6.05, 45.5], [6.95, 45.5], [8.3, 45.5]])
+    sm = compute(rec, TileStore(data, log=lambda *a: None))["summary"]
+    assert sm["mouth"] is not None and sm["drop"] is not None and sm["mouth"] < 0   # the hollow, before the gap

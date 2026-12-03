@@ -155,6 +155,10 @@ class Mosaic:
                     continue  # ocean
             with rasterio.open(p) as ds:
                 l, b, r, t = ds.bounds
+                # Copernicus tiles are offset half a pixel: a box ending just past a degree
+                # line (within that half pixel) meets the next tile's name but not its data.
+                if min(lon1, r) <= max(lon0, l) or min(lat1, t) <= max(lat0, b):
+                    continue
                 w = from_bounds(max(lon0, l), max(lat0, b), min(lon1, r), min(lat1, t), ds.transform)
                 w = w.round_offsets().round_lengths()
                 tr = ds.window_transform(w)

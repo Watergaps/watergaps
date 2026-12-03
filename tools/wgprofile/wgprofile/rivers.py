@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -144,7 +145,8 @@ def compute(river: dict, store) -> dict:
         box = (float((lo_ - de).min()), float((la_ - dn).min()), float((lo_ + de).max()), float((la_ + dn).max()))
         m = Mosaic(store, *box, remote=True, remote_res_deg=REMOTE_RES_DEG)
         ce, cn = _offsets(la_[:, None], ring_e[None, :], ring_n[None, :])
-        with np.errstate(all="ignore"):
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)          # all-NaN rings: no data there
             bed[a:b] = np.nanmin(m.sample(lo_[:, None] + ce, la_[:, None] + cn), axis=1)
         for i in range(a, b):
             if i not in xs_set:
@@ -159,8 +161,11 @@ def compute(river: dict, store) -> dict:
         return compute(river, store)
     ints = lambda a: [None if not np.isfinite(v) else int(round(float(v))) for v in a]
     fin = bed[np.isfinite(bed)]
-    src = float(np.nanmedian(bed[: max(1, int(1000 / spacing))])) if fin.size else None
-    mouth = float(np.nanmedian(bed[-max(1, int(1000 / spacing)):])) if fin.size else None
+    # source and mouth: the first / last km that has data (a river can start or end where
+    # the DEM has none: a mouth over open water, a source over a withheld tile)
+    k = max(1, int(1000 / spacing))
+    src = float(np.median(fin[:k])) if fin.size else None
+    mouth = float(np.median(fin[-k:])) if fin.size else None
     top = float(np.nanmax(fin)) if fin.size else 0.0
     for i in xs_idx:
         for arr in (xl[i], xr[i]):

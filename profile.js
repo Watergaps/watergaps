@@ -21,27 +21,32 @@
   //   ?rivers=<url>                        explicit override, for testing
   //   tools/wgprofile/out_rivers/          on localhost: the local pipeline output
   //   <meta name="wgp-rivers" content>     a site's own setting (e.g. a test site's bucket)
-  //   rivers/v1/ next to this page         a site that hosts its own data
   //   R2 bucket rivers/v1/                 the published set
   var qp = new URLSearchParams(location.search).get('rivers');
   var LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   var META = document.querySelector('meta[name="wgp-rivers"]');
   var R2 = 'https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/rivers/v1/';
   var candidates = qp ? [qp] : LOCAL ? ['tools/wgprofile/out_rivers/']
-    : (META && META.content ? [META.content] : []).concat(['rivers/v1/', R2]);
+    : (META && META.content ? [META.content] : []).concat([R2]);
   candidates = candidates.map(function (b) { return /\/$/.test(b) ? b : b + '/'; });
   var BASE = candidates[0];
 
+  // manifest.json is a few bytes: the data's version (on every profile's URL, so a changed
+  // profile is never served from a cache) and how many rivers there are. The list itself
+  // (rivers.json, ~2 MB) loads only when it is wanted.
   var manifest = null;
   function loadManifest(i) {
     if (i >= candidates.length) return Promise.reject(new Error('no manifest found'));
     return fetch(candidates[i] + 'manifest.json', { cache: 'no-cache' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (m) { BASE = candidates[i]; manifest = m.profiles || {}; })
+      .then(function (m) {
+        BASE = candidates[i];
+        manifest = { version: m.version || '', count: m.count != null ? m.count : Object.keys(m.profiles || {}).length };
+      })
       .catch(function () { return loadManifest(i + 1); });
   }
   var manifestReady = loadManifest(0)
-    .catch(function (e) { manifest = {}; console.warn('[rivers] no rivers found in ' + candidates.join(', '), e); });
+    .catch(function (e) { manifest = { version: '', count: 0 }; console.warn('[rivers] no rivers found in ' + candidates.join(', '), e); });
 
   // ------------------------------------------------------------ styles + DOM
   var SEA_FILL = '#3b8fd9', SEA_LINE = '#1a5fa8';
@@ -175,6 +180,23 @@
       }
     });
     map.addLayer(mapLayer);
+    clickThrough(mapLayer);
+  }
+  // Clicks go through our own map layers (the river line, a region's shape) to the
+  // dataset's features under them: the page shows the info box of the first feature hit,
+  // and ours have no attributes (an empty "Unnamed Reach" box otherwise).
+  var ours = [];
+  function clickThrough(layer) {
+    ours.push(layer);
+    if (map.__wgpClickThrough) return;
+    map.__wgpClickThrough = true;
+    var hitAt = map.forEachFeatureAtPixel.bind(map);
+    map.forEachFeatureAtPixel = function (px, cb, opts) {
+      opts = Object.assign({}, opts || {});
+      var lf = opts.layerFilter;
+      opts.layerFilter = function (l) { return ours.indexOf(l) < 0 && (!lf || lf(l)); };
+      return hitAt(px, cb, opts);
+    };
   }
 
   // ------------------------------------------------------------ state
@@ -201,17 +223,16 @@
   // ------------------------------------------------------------ open/close
   var seq = 0, currentId = null;  // latest request wins if clicks outrun the network
   function open(id, st) {
-    var entry = manifest && manifest[id];
-    if (!entry) return;
+    if (!id) return;
     var my = ++seq; currentId = id; restore = st || null;
     ensureMapLayer();
     syncList();
     root.classList.add('open');
-    seaShow(true);
     document.getElementById('wgp-title').textContent = 'River profile';
     document.getElementById('wgp-sub').textContent = 'loading…';
     clearSvgs(); document.getElementById('wgp-tip').style.display = 'none';
-    fetch(BASE + 'rivers/' + entry.f + '.json?h=' + entry.h).then(function (r) {
+    manifestReady.then(function () { return fetch(BASE + 'rivers/' + C.slug(id) + '.json?v=' + manifest.version); }).then(function (r) {
+      if (r.status === 404) throw new Error('there is no profile for river ' + id);
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (d) {
       if (my !== seq) return;
@@ -252,7 +273,7 @@
   function close() {
     seq++; currentId = null; restore = null;
     root.classList.remove('open'); syncList(); if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null; D = null;
-    seaShow(false);
+    seaShow();
   }
   function clearSvgs() { ['wgp-prof', 'wgp-xs'].forEach(function (k) { var e = document.getElementById(k); if (e) e.innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
   function ourFeature(kind, geom) {
@@ -303,7 +324,12 @@
     map.addLayer(sea.layer);
     return sea.layer;
   }
-  function seaShow(on) { var L = on ? seaLayer() : sea.layer; if (L) L.setVisible(on); }
+  // The map's sea: only while the tray is open and the level is above its start, or the
+  // layer would download terrain tiles for every view to shade nothing.
+  function seaShow() {
+    var on = root.classList.contains('open') && sea.level > sea.min, L = on ? seaLayer() : sea.layer;
+    if (L) L.setVisible(on);
+  }
   // The slider's top: a little above the highest ground along the river and across its
   // cross-sections (the pipeline's summary.top).
   function seaRiver() {
@@ -328,7 +354,8 @@
     // the river's own lowest point (Copernicus, on the river line) don't agree to the metre,
     // and ground beside the river can be lower still (the flats of Chott Melrhir), which
     // would show as sea before you had raised it.
-    if (sea.layer) sea.layer.updateStyleVariables({ level: sea.level > sea.min ? sea.level : -1e6 });
+    seaShow();
+    if (sea.layer) sea.layer.updateStyleVariables({ level: sea.level });
     if (!D) return;
     cancelAnimationFrame(sea.raf);
     var draw = function () { drawProfile(); drawXs(xsCur != null ? xsCur : xsRest()); };
@@ -670,7 +697,7 @@
     if (typeof overlay !== 'undefined' && overlay.setPosition) overlay.setPosition(undefined);
   }
   var riverParam = new URLSearchParams(location.search).get('river');
-  if (riverParam) manifestReady.then(function () { if (manifest[riverParam]) open(riverParam, linkState()); });
+  if (riverParam) setTimeout(function () { open(riverParam, linkState()); }, 0);   // once the whole script has run (the list's state below)
 
   // ------------------------------------------------------------ river list
   // Every river (rivers.json, loaded when the list is first opened), with search, an
@@ -709,7 +736,7 @@
   var host = document.getElementById('map') || document.body;
   document.body.appendChild(rl); host.appendChild(rlBtn);   // the list is a docked column beside the map
   manifestReady.then(function () {
-    var n = Object.keys(manifest || {}).length;
+    var n = manifest.count;
     if (!n) rlBtn.style.display = 'none'; else rlBtn.textContent = '☰ Rivers (' + n.toLocaleString() + ')';
   });
 
@@ -719,7 +746,7 @@
     RL.loading = manifestReady.then(function () {
       return fetch(BASE + 'rivers.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
     }).then(function (j) {
-      var rows = (j.rivers || []).filter(function (r) { return manifest[r.id]; });
+      var rows = j.rivers || [];
       rows.forEach(function (r) {
         r.title = title(r);
         r.region = [CONT[r.cont] || r.cont, r.basin ? r.basin + ' basin' : null].filter(Boolean).join(' · ');
@@ -786,14 +813,7 @@
       regionLayer = new ol.layer.Vector({ source: new ol.source.Vector(), zIndex: 99970,
         style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#7b2cbf', width: 2, lineDash: [6, 4] }), fill: new ol.style.Fill({ color: 'rgba(123,44,191,0.05)' }) }) });
       map.addLayer(regionLayer);
-      // Clicks go through the region shape to the features under it.
-      var hitAt = map.forEachFeatureAtPixel.bind(map);
-      map.forEachFeatureAtPixel = function (px, cb, opts) {
-        opts = Object.assign({}, opts || {});
-        var lf = opts.layerFilter;
-        opts.layerFilter = function (l) { return l !== regionLayer && (!lf || lf(l)); };
-        return hitAt(px, cb, opts);
-      };
+      clickThrough(regionLayer);
     }
     return regionLayer.getSource();
   }
@@ -924,11 +944,16 @@
         else if (c) map.getView().setCenter(c);
       }
     }
-    if (on) loadRivers().then(renderList);
+    if (on) loadRivers().then(renderList, listFailed);
+  }
+  function listFailed() {
+    document.getElementById('wgp-rl-rows').innerHTML = '<div class="row" style="cursor:default;color:#a1260d">Couldn\'t load the list of rivers. ' +
+      'Check your connection, then close and open the list again.</div>';
   }
   // Keep the ◀ n / N ▶ counter and the highlighted row in step with the open river.
   function syncList(drawn) {   // drawn: the caller has just drawn the list
     var pos = document.getElementById('wgp-pos'), prev = document.getElementById('wgp-prev'), next = document.getElementById('wgp-next');
+    if (!RL.rows) { pos.textContent = ''; prev.disabled = next.disabled = false; return; }   // not loaded yet: ◀ ▶ load it
     loadRivers().then(function () {
       if (!RL.shown.length || RL.shown.length !== listed().length) RL.shown = listed();
       var i = RL.shown.findIndex(function (r) { return r.id === currentId; });
@@ -946,7 +971,7 @@
       var j = i < 0 ? (d > 0 ? 0 : L.length - 1) : i + d;
       if (j < 0 || j >= L.length) { toast(d > 0 ? 'That was the last river in the list.' : 'This is the first river in the list.'); return; }
       go(L[j].id);
-    });
+    }, function () { toast('Couldn\'t load the list of rivers. Check your connection and try again.'); });
   }
   // Open a river from the list or ◀ ▶: the address bar follows (Back returns to the
   // previous river, and links can be shared).
@@ -957,7 +982,7 @@
   }
   window.addEventListener('popstate', function () {
     var id = new URLSearchParams(location.search).get('river');
-    if (id && manifest && manifest[id]) { hidePopup(); open(id, linkState()); } else if (!id) close();
+    if (id) { hidePopup(); open(id, linkState()); } else close();
   });
   function saveListState() { try { localStorage.setItem('wgp-rivers-list', JSON.stringify({ region: RL.st.region, sort: RL.st.sort })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
@@ -1026,7 +1051,14 @@
     chooseArea('');
     toast('Deleted the region “' + name + '”.');
   });
-  loadRivers().then(function () { renderAreaOptions(); var a = areaOf(RL.st.region); if (a && a.region) showRegionOutline(a.region); }).catch(function () {});
+  // the saved region's outline (from this browser's regions: the list itself isn't needed)
+  (function () {
+    var a = areaOf(RL.st.region); if (!a || !a.region) return;
+    var tries = 0, t = setInterval(function () {
+      if (typeof map === 'undefined' || !map.addLayer) { if (++tries > 100) clearInterval(t); return; }
+      clearInterval(t); showRegionOutline(a.region);
+    }, 200);
+  })();
   // Keys: [ ] or P / N the previous / next river in the list.
   document.addEventListener('keydown', function (ev) {
     if (ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
@@ -1040,19 +1072,16 @@
 
   // ------------------------------------------------------------ public API
   window.WGProfile = {
-    /** "River profile" in a map popup, for features of a river that has one. */
+    /** "River profile" in a map popup, for a feature of a river (STREAM_INDEX_NO). */
     decoratePopup: function (props, contentEl) {
       var id = props && props.STREAM_INDEX_NO;
       if (!id || contentEl.querySelector('.popup-actions')) return;
-      manifestReady.then(function () {
-        if (!manifest[id] || contentEl.querySelector('.popup-actions')) return;
-        var row = document.createElement('div'); row.className = 'popup-actions';
-        var b = document.createElement('button');
-        b.className = 'popup-profile-btn'; b.textContent = '📈 River profile';
-        b.onclick = function (e) { e.preventDefault(); go(id); };
-        row.appendChild(b);
-        contentEl.insertBefore(row, contentEl.firstChild);
-      });
+      var row = document.createElement('div'); row.className = 'popup-actions';
+      var b = document.createElement('button');
+      b.className = 'popup-profile-btn'; b.textContent = '📈 River profile';
+      b.onclick = function (e) { e.preventDefault(); go(id); };
+      row.appendChild(b);
+      contentEl.insertBefore(row, contentEl.firstChild);
     },
     link: riverLink,
     open: open,

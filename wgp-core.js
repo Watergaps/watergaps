@@ -34,6 +34,9 @@
     var s = q.toString().replace(/\+/g, '%20');
     return u.origin + u.pathname + (s ? '?' + s : '');
   }
+  // A river's profile file: rivers/<slug>.json, named as the pipeline names it
+  // (rivers.slug: "70598017 - 1" -> "r_70598017_1").
+  function slug(id) { return 'r_' + String(id).replace(/\s+/g, '').split('-').filter(Boolean).join('_'); }
   // What a link asks of the river it opens: {x: [from, to] or null, sea: m asl or null}
   // (below 0 for a river that ends below today's sea level).
   function parseLink(search) {
@@ -91,7 +94,7 @@
   }
 
   return {
-    niceTicks: niceTicks, riverName: riverName, esc: esc, LINK_KEYS: LINK_KEYS, riverLink: riverLink, parseLink: parseLink,
+    niceTicks: niceTicks, riverName: riverName, esc: esc, LINK_KEYS: LINK_KEYS, riverLink: riverLink, parseLink: parseLink, slug: slug,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
   };
