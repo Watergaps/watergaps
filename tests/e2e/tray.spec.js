@@ -177,14 +177,14 @@ test('a list that fails to load says so; ◀ ▶ too', async ({ page }) => {
   await expect(page.locator('#wgp-rl-rows')).toContainText("Couldn't load the list of rivers");
 });
 
-test('a click on the drawn river goes through it to the map features under it', async ({ page }) => {
+test('a click on the open river\'s halo goes through it to the map features under it', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   await page.waitForTimeout(800);                                           // the map has fitted the river
   const r = await page.evaluate(async () => {
-    const line = map.getLayers().getArray().find((l) => l.getZIndex && l.getZIndex() === 99990);   // our river line
+    const line = map.getLayers().getArray().find((l) => l.getZIndex && l.getZIndex() === 0.5);     // the open river's halo
     const px = map.getPixelFromCoordinate(ol.proj.fromLonLat([6.5, 45.5]));
-    const under = (await line.getFeatures(px)).length;                      // the line is there...
+    const under = (await line.getFeatures(px)).length;                      // the halo is there...
     let hit = 0; map.forEachFeatureAtPixel(px, () => { hit++; }, { hitTolerance: 6 });
     return { under, hit };                                                  // ...but a click doesn't stop at it
   });

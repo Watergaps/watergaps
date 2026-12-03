@@ -169,7 +169,7 @@
   (document.getElementById('map') || document.body).appendChild(root);
 
   // ------------------------------------------------------------ map layer
-  var mapLayer = null, mapSrc = null;
+  var mapLayer = null, mapSrc = null, haloSrc = null;
   function ensureMapLayer() {
     if (mapLayer || typeof ol === 'undefined' || typeof map === 'undefined') return;
     mapSrc = new ol.source.Vector();
@@ -177,13 +177,18 @@
       source: mapSrc, zIndex: 99990,
       style: function (f) {
         var k = f.wgpKind;  // kept off the feature's properties, which the popup lists
-        if (k === 'river') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(37,125,224,.9)', width: 5 }) });
         if (k === 'xs') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#191919', width: 1.5, lineDash: [4, 3] }) });
         return new ol.style.Style({ image: new ol.style.Circle({ radius: 6, fill: new ol.style.Fill({ color: '#257de0' }), stroke: new ol.style.Stroke({ color: '#fff', width: 2 }) }) });
       }
     });
     map.addLayer(mapLayer);
     clickThrough(mapLayer);
+    // the open river: a faint, wide halo under the dataset's own lines (they draw the river)
+    haloSrc = new ol.source.Vector();
+    var halo = new ol.layer.Vector({ source: haloSrc, zIndex: 0.5,
+      style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(255,200,0,.45)', width: 16, lineCap: 'round', lineJoin: 'round' }) }) });
+    map.addLayer(halo);
+    clickThrough(halo);
   }
   // Clicks go through our own map layers (the river line, a region's shape) to the
   // dataset's features under them: the page shows the info box of the first feature hit,
@@ -251,7 +256,7 @@
       drawMapRiver(); requestAnimationFrame(function () { drawAll(); fitMap(); });
     }).catch(function (e) {
       if (my !== seq) return;
-      if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null;
+      if (mapSrc) { mapSrc.clear(); haloSrc.clear(); } hoverDot = hoverXs = null;
       D = null;
       document.getElementById('wgp-sub').textContent = '';
       document.getElementById('wgp-prof').innerHTML = '';
@@ -279,7 +284,7 @@
       if (u !== location.href) history.pushState({ river: null }, '', u);
     }
     seq++; currentId = null; restore = null;
-    root.classList.remove('open'); syncList(); if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null; D = null;
+    root.classList.remove('open'); syncList(); if (mapSrc) { mapSrc.clear(); haloSrc.clear(); } hoverDot = hoverXs = null; D = null;
     seaShow();
   }
   function clearSvgs() { ['wgp-prof', 'wgp-xs'].forEach(function (k) { var e = document.getElementById(k); if (e) e.innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
@@ -293,7 +298,7 @@
     if (!mapSrc) return;
     mapSrc.clear(); hoverDot = hoverXs = null;
     var coords = D.lon.map(function (lo, i) { return ol.proj.fromLonLat([lo, D.lat[i]]); });
-    mapSrc.addFeature(ourFeature('river', new ol.geom.LineString(coords)));
+    haloSrc.clear(); haloSrc.addFeature(ourFeature('river', new ol.geom.LineString(coords)));
   }
   function mapPad() { return [90, 70, root.clientHeight + 30, 60]; }
   function fitMap() {
