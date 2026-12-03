@@ -1,12 +1,10 @@
 """DEM sources: tile indexes, verified downloads, and sampling.
 
-Two sources, both 1x1 degree GeoTIFF tiles on public AWS S3 buckets:
-- cop30: Copernicus GLO-30 DSM. Global, 30 m. A surface model: tree canopy
-  and buildings count as ground. Tiles are named for their south-west corner;
-  all-ocean tiles don't exist (``tileList.txt`` lists the ones that do).
-- 3dep: USGS 3DEP 1/3 arc-second. ~10 m bare earth (mostly lidar), US only.
-  Tiles are named for their north-west corner (n39w123 covers 38-39 N,
-  123-122 W). The bucket listing tells which exist.
+Copernicus GLO-30 DSM: global, 30 m, 1x1 degree GeoTIFF tiles on a public AWS S3
+bucket. A surface model: tree canopy and buildings count as ground. Tiles are named for
+their south-west corner; all-ocean tiles don't exist (``tileList.txt`` lists the ones
+that do). A tile on disk is read from disk; one that isn't can be read window by window
+over the network (``Mosaic(..., remote=True)``).
 """
 from __future__ import annotations
 
@@ -32,24 +30,6 @@ def _cells(lon0, lat0, lon1, lat1):
     for la in range(math.floor(lat0), math.floor(lat1) + 1):
         for lo in range(math.floor(lon0), math.floor(lon1) + 1):
             yield la, lo
-
-
-# 1-degree cells (lat, lon of the south-west corner) whose Copernicus GLO-30 tiles are
-# withheld from the public release (Armenia, Azerbaijan; GLO-90 withholds them too).
-# They are absent from tileList.txt like all-sea tiles, so a Mosaic reads them as sea:
-# water in the flood test "escapes" there. Rivers whose search area touches one are
-# flagged (lakes.py, flag "g"); a river inside one has no DEM at all (NoDemData).
-WITHHELD_COP30 = frozenset([
-    (38, 45), (38, 46), (38, 48), (38, 49),
-    (39, 44), (39, 45), (39, 46), (39, 47), (39, 48), (39, 49),
-    (40, 43), (40, 44), (40, 45), (40, 46), (40, 47), (40, 48), (40, 49), (40, 50),
-    (41, 43), (41, 44), (41, 45), (41, 46), (41, 47), (41, 48), (41, 49),
-])
-
-
-def touches_withheld(lon0, lat0, lon1, lat1) -> bool:
-    """Whether a lon/lat box overlaps a withheld Copernicus cell."""
-    return any(la + 1 > lat0 and la < lat1 and lo + 1 > lon0 and lo < lon1 for la, lo in WITHHELD_COP30)
 
 
 class TileStore:
@@ -147,86 +127,38 @@ class TileStore:
         return errors
 
 
-class USGS3DEPStore(TileStore):
-    """Local cache of USGS 3DEP 1/3 arc-second tiles under ``<data>/dem3dep``."""
-    key = "3dep"
-    label = "USGS 3DEP 1/3 arc-second (~10 m bare earth)"
-    res_m = 10
-    BASE = "https://prd-tnm.s3.amazonaws.com/"
-    PREFIX = "StagedProducts/Elevation/13/TIFF/current/"
-
-    def __init__(self, data: Path, log=print):
-        super().__init__(data, log)
-        self.dir = Path(data) / "dem3dep"
-        self.dir.mkdir(parents=True, exist_ok=True)
-
-    @staticmethod
-    def tile_name(la: int, lo: int) -> str:  # cell = SW corner; 3DEP names the NW corner
-        top = la + 1
-        ns = f"n{top:02d}" if top >= 0 else f"s{-top:02d}"
-        ew = f"w{-lo:03d}" if lo < 0 else f"e{lo:03d}"
-        return ns + ew
-
-    def url(self, name: str) -> str:
-        return f"{self.BASE}{self.PREFIX}{name}/USGS_13_{name}.tif"
-
-    def existing(self) -> set[str]:
-        if self._existing is None:
-            p = self.dir / "tiles.txt"
-            if not p.exists():
-                names, tok = [], None
-                while True:
-                    params = {"list-type": "2", "prefix": self.PREFIX, "delimiter": "/", "max-keys": "1000"}
-                    if tok:
-                        params["continuation-token"] = tok
-                    def page(params=params):
-                        r = requests.get(self.BASE, params=params, headers={"User-Agent": UA}, timeout=TIMEOUT)
-                        r.raise_for_status()
-                        return r
-                    r = retry(page, "3DEP tile list", log=self.log)
-                    names += re.findall(re.escape(self.PREFIX) + r"([^<]+)/</Prefix>", r.text)
-                    m = re.search(r"<NextContinuationToken>([^<]+)<", r.text)
-                    if not m:
-                        break
-                    tok = m.group(1)
-                write_atomic(p, "\n".join(names))
-            self._existing = set(p.read_text().split())
-        return self._existing
-
-    def covers(self, bounds) -> bool:
-        """True if every tile under ``bounds`` exists (no ocean/border gaps assumed)."""
-        ex = self.existing()
-        return all(n in ex for n in self.tiles_for_bounds(*bounds))
-
-
 def stores(data: Path, log=print) -> dict:
-    return {"cop30": TileStore(data, log), "3dep": USGS3DEPStore(data, log)}
+    return {"cop30": TileStore(data, log)}
 
 
 class Mosaic:
     """In-memory lon/lat DEM covering one bbox, read from local tiles."""
 
     def __init__(self, store: TileStore, lon0, lat0, lon1, lat1, res_deg: float | None = None,
-                 fill: TileStore | None = None, missing_ok: bool = False):
+                 missing_ok: bool = False, remote: bool = False, remote_res_deg: float | None = None):
         """``res_deg``: read at about this cell size (degrees) by averaging, to keep
         memory small over large areas; None reads at the tiles' own resolution.
-        ``fill``: a second store for cells this one has no data for (3DEP stops at the
-        US border and shore: Copernicus covers both sides); its tiles are used if
-        downloaded. ``missing_ok``: skip undownloaded tiles instead of raising."""
+        ``missing_ok``: skip undownloaded tiles instead of raising. ``remote``: read an
+        undownloaded tile's window straight from its cloud-optimised file (HTTP ranges),
+        at ``remote_res_deg`` if given: coarser reads come from the file's overviews,
+        fetching far fewer bytes (a read fetches whole ~30 km blocks)."""
         self.parts = []
-        self.fill = Mosaic(fill, lon0, lat0, lon1, lat1, res_deg, missing_ok=True) if fill is not None else None
         for name in store.tiles_for_bounds(lon0, lat0, lon1, lat1):
-            p = store.path(name)
+            p, rdeg = store.path(name), res_deg
             if not p.exists():
-                if name in store.existing() and not missing_ok:
+                if name in store.existing() and remote:
+                    p = store.url(name)            # not downloaded: read just this window over the network
+                    rdeg = max(res_deg or 0, remote_res_deg or 0) or None
+                elif name in store.existing() and not missing_ok:
                     raise FileNotFoundError(f"DEM tile not downloaded: {name}")
-                continue  # ocean
+                else:
+                    continue  # ocean
             with rasterio.open(p) as ds:
                 l, b, r, t = ds.bounds
                 w = from_bounds(max(lon0, l), max(lat0, b), min(lon1, r), min(lat1, t), ds.transform)
                 w = w.round_offsets().round_lengths()
                 tr = ds.window_transform(w)
-                factor = (res_deg / abs(ds.transform.a)) if res_deg else 1.0
+                factor = (rdeg / abs(ds.transform.a)) if rdeg else 1.0
                 if factor > 1.5:
                     oh, ow = max(1, int(w.height / factor)), max(1, int(w.width / factor))
                     m = ds.read(1, window=w, out_shape=(oh, ow), masked=True,
@@ -257,10 +189,4 @@ class Mosaic:
                 continue
             out[inside] = map_coordinates(arr, [row[inside], col[inside]], order=1, mode="nearest")
             todo &= ~inside
-        if self.fill is not None:
-            gap = ~np.isfinite(out)
-            if gap.any():
-                f = self.fill.sample(lon[gap], lat[gap])
-                f[f == 0] = np.nan         # Copernicus has the sea at 0 m: leave it as sea
-                out[gap] = f
         return out

@@ -1,7 +1,7 @@
 [project]
 name = "wgprofile"
 version = "0.1.0"
-description = "Precompute elevation profiles for watergaps.com transverse drainages"
+description = "Whole-river elevation profiles for the watergaps.com map"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
@@ -11,9 +11,7 @@ dependencies = [
     "pyproj>=3.6",
     "shapely>=2.0",
     "requests>=2.31",
-    "pillow>=10",
     "geopandas>=0.14",     # pyogrio.read_dataframe returns GeoDataFrames (river lines)
-    "matplotlib>=3.8",     # link-preview images
 ]
 
 [project.optional-dependencies]
@@ -24,10 +22,10 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["wgprofile"]
-omit = ["wgprofile/osm.py", "wgprofile/__main__.py"]   # osm.py: not wired in yet (see the notes)
+omit = ["wgprofile/__main__.py"]
 
 [tool.coverage.report]
-fail_under = 55        # raise as coverage grows; CI fails if it drops below
+fail_under = 70        # raise as coverage grows; CI fails if it drops below
 
 [project.scripts]
 wgprofile = "wgprofile.cli:main"

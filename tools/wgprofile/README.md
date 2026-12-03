@@ -1,69 +1,71 @@
-# wgprofile: elevation profiles for watergaps.com
+# wgprofile: river profiles for watergaps.com
 
-Precomputes an elevation profile for each transverse drainage (TD). The site's
-`profile.js` shows it from the map popup ("📈 Elevation profile").
+Precomputes an elevation profile for every river of the TD watersheds: the dataset's
+`TD watersheds exorheic streams` and `endorheic streams` layers, 7,860 rivers, source to
+mouth. The site's `profile.js` lists them (☰ Rivers) and shows a river in a tray along the
+bottom of the map: its profile, a cross-section of the valley, and a sea level to raise.
 
-Each profile shows:
-- the river bed along the TD reach (60 km upstream to 40 km downstream of the pour point);
-- the flood test: at each km, how high water would rise behind a plug in the river before it found a way around (spill depth), and the area of the lake behind it;
-- basin outlets (wide, shallow lakes behind the plug) as candidate pour points, and the lake on the map;
-- a cross-section at any point.
-
-Earlier algorithms (v1 cross-lines with side heights, v2 circular point buffers after Lee 2026) are in git at tag `algos-v1-v2-v3`.
+The lake and pour-point tools (flood test, candidate gaps, review, link previews) are on the
+`elevation_profile_lakes` branch.
 
 ## Inputs
-- **The site's published layers**, the same `.fgb` files the map loads from R2. The river line for each TD is its `TD reach` geometry. The pour point and checkpoints (`SGMT_INDEX`) orient it.
-- **Copernicus GLO-30 DEM**: 30 m, global, from the AWS Open Data bucket `copernicus-dem-30m`. No account needed. It is a surface model, so forest canopy and buildings add a few metres.
+- **The site's published layers**, the same `.fgb` files the map loads from R2: the two stream
+  layers (each river appears in them twice, as identical lines: merged), and `TD reach` to count
+  each river's TDs.
+- **Copernicus GLO-30 DEM**, from the AWS Open Data bucket `copernicus-dem-30m` (no account). A
+  surface model: forest canopy and buildings add a few metres. Tiles already on disk (the TDs'
+  areas) are read at 30 m; the rest are read remotely, window by window, at about 120 m from the
+  files' overviews (4-8x faster, the river bed within 2-4 m of 30 m for 95% of it). Nothing is
+  downloaded whole.
 
-## Run (macOS / Linux; Windows instructions to come)
+## Run (macOS / Linux)
 ```sh
 cd tools/wgprofile
-python3 -m pip install -e .            # or: uv run wgprofile ...
-wgprofile plan --bbox=-123.5,36.5,-120.5,39.5   # how many TDs / tiles / GB
-wgprofile run  --bbox=-123.5,36.5,-120.5,39.5   # do it (omit --bbox for the whole world)
-wgprofile status
-wgprofile push r2:<bucket>/profiles/v1           # rclone remote; see below
+python3 -m pip install -e .
+wgprofile --data /path/to/data rivers               # every river; --continent NA, --ids '70598017 - 1'
+wgprofile push r2:<bucket>/rivers/v1                # rclone remote; see below
 ```
 
-`run` is safe to interrupt (Ctrl-C, sleep, crash, power cut) and to run again. It picks up where it stopped:
-- **DEM tiles** download to `data/dem/*.part`, resume with HTTP Range after a drop, and are checked against S3's MD5 before being kept.
-- **Profiles** are written atomically. Each records a hash of its inputs and is recomputed only when its inputs change.
-- **Failures** go to `data/failures.jsonl`. `run` exits with code 2 if anything failed, so just run it again.
-- **Sleep:** the computer is kept awake while `run` works (`caffeinate` on macOS, `SetThreadExecutionState` on Windows).
-- **Network outages:** tile downloads that keep failing are retried with growing waits for about 48 minutes before the run moves on; each request also retries on its own.
-- **One run at a time:** `run` holds `<data>/wgprofile.lock`. A second run on the same data refuses to start; a lock left by a run that died is taken over.
-- **Permanent errors** (no DEM data along the river, e.g. where Copernicus withholds Armenia and Azerbaijan) are not retried until the TD's inputs change and don't make `run` exit with 2. `status` lists errors by kind, permanent and to retry, and the wider-window and large-lake passes.
-- **Workers:** by default one per spare core, but at most one per 3 GB of memory; a worker that dies (out of memory) only costs its own TD.
+`rivers` is safe to interrupt and run again: each profile records a hash of its inputs and is
+redone only when they change. Stopping a run (Ctrl-C, `kill`) also stops its workers. One run at
+a time per data folder (`<data>/wgprofile.lock`); a lock left by a run that died is taken over.
+Remote reads time out and retry, so a network drop doesn't hang a worker. Workers: one per spare
+core, at most one per 2 GB of memory and 6 in all (each peaks at about 0.4 GB; the reads are
+network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so just run it again.
 
-Options:
-- `--data DIR` puts the cache (DEM tiles, state) somewhere else, e.g. an external SSD.
-- `--out DIR` sets where the publishable files go.
-- `--refresh` re-downloads the layers after the dataset changes.
-- `--site URL --public-url URL`: the map's address and where `out/` is published, for link previews. Give them once; they are remembered in `out/og.json`. Without them the preview step is skipped.
+## Per river (`rivers.py`)
+- **River bed** every 200 m (coarser for long rivers, so none has more than 3,000 points): the
+  lowest ground within 90 m of the line.
+- **Orientation**: source to mouth (a line drawn the other way is turned round by its elevation).
+- **Cross-sections**, ±4 km in 100 m steps, at most 400 per river.
+- **Summary** for the list: length, source and mouth elevation, drop, gradient, endorheic or not,
+  trunk or tributary, TDs on it, and the highest ground seen (the sea-level slider's top).
 
-After the profiles, every `run` rebuilds `lakes.json` and draws link previews for rivers whose profile is newer than their image (`python3 -m wgprofile.ogimage [--force]` does just this step).
+## Output (`out_rivers/`, published under `rivers/v1/`)
+- `manifest.json`: `{STREAM_INDEX_NO: {f: <file stem>, h: <version>}}`.
+- `rivers.json`: one summary row per river, for the list.
+- `rivers/<slug>.json`: one profile per river.
 
 ## Tests
 ```
 pip install -e ".[test]"
 pytest
 ```
-They use small synthetic terrains (no downloads) and take about a second. GitHub Actions (`.github/workflows/tests.yml`) runs them, plus a syntax check of `profile.js`, on every push and pull request.
-
-## Output (`out/`, published to R2 under `profiles/v1/`)
-- `manifest.json`: `{TD_INDEX_NO: {f: <file stem>, h: <hash>}}`. The page shows the button only for listed TDs.
-- `profiles/<slug>.json`: one per TD, about 40–80 KB.
-- `lakes.json`: each river's top candidate lakes and published pour point (area, depth, volume, quality flags), for the river list's lake sorts.
-- `og/<slug>.jpg`: a 1200×630 link-preview image per river (map with the lake behind the #1 prediction, over the profile), about 150 KB.
-- `r/<slug>.html`: a share page per river with that image in its `og:` tags; it sends people on to the map with the link's parameters (link-preview crawlers stay to read the tags). `og.json` lists them, and Copy link on the page hands them out.
+Offline, on small synthetic terrains and layers; about 2 seconds. GitHub Actions
+(`.github/workflows/tests.yml`) runs them with coverage, plus the page's unit and browser tests.
 
 ## Previewing locally
-Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8770/`. On localhost, `profile.js` reads profiles from `tools/wgprofile/out/` instead of R2. Add `?profiles=<url>` to point it anywhere else.
+Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8770/`. On
+localhost, `profile.js` reads `tools/wgprofile/out_rivers/`; `?rivers=<url>` points it anywhere
+else.
 
 ## Publishing (needs the bucket owner)
-1. Create an R2 API token with write access to the bucket.
-2. `rclone config` → new remote `r2`, type S3 / Cloudflare.
-3. Run `wgprofile push r2:<bucket>/profiles/v1`. The bucket's CORS must allow GET from watergaps.com; it already does for the `.fgb` layers. `push` uploads in three steps: the data (profiles, terrain, previews), then the index files the page reads first (`manifest.json`, `rivers.json`, `lakes.json`, `og.json`), then removes what `out/` no longer has. That order keeps browsers from caching an old profile under a new version. `out/debug/` and `.state/` stay local. Add `--dry-run` to see what it would do.
+1. An R2 API token with write access to the bucket; `rclone config` → remote `r2`, type S3 / Cloudflare.
+2. `wgprofile push r2:<bucket>/rivers/v1`: the profiles first, then the index files the page reads
+   first (`manifest.json`, `rivers.json`), then removing what `out_rivers/` no longer has (at most
+   `--max-delete`, default 100). It refuses if `out_rivers/` lists under 90% of the published
+   rivers (`--allow-shrink` to override). `--dry-run` shows what it would do.
 
 ## Releasing a change to profile.js
-`index.html` loads `profile.js?v=<version>`. Bump that version whenever `profile.js` changes. Static hosts let browsers cache the file (GitHub Pages: 10 minutes), so without a new version, visitors can keep running the old script.
+`index.html` loads `profile.js?v=<version>` (and `wgp-core.js`): bump the version whenever they
+change, or browsers can keep running the cached script.

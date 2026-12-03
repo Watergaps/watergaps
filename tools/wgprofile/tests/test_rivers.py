@@ -1,0 +1,137 @@
+"""Whole rivers (rivers.py, `wgprofile rivers`), offline, on a small synthetic world:
+Copernicus-like tiles of a valley that falls east, and the stream and reach layers."""
+import json
+
+import geopandas as gpd
+import numpy as np
+import pytest
+import rasterio
+from rasterio.transform import from_origin
+from shapely.geometry import LineString
+
+from wgprofile import cli
+from wgprofile.dem import Mosaic, TileStore
+from wgprofile.fetch import LAYERS
+from wgprofile.rivers import compute, load_rivers, slug
+
+N = 300                     # pixels per 1-degree tile (12 arcsec, ~370 m): small and quick
+
+
+def elevation(lon, lat):
+    """A valley along lat 45.5 that falls east from 500 m (lon 6.0) to 100 m (lon 7.0),
+    with walls rising 50 m within ~5 km, and east of 7.0 a closed hollow whose floor is
+    30 m below sea level (like Chott Melrhir)."""
+    lon, lat = np.asarray(lon, float), np.asarray(lat, float)
+    z = 500 - 400 * np.clip(lon - 6.0, 0, 1) + 50 * np.minimum(1, np.abs(lat - 45.5) / 0.05)
+    return np.where(lon > 7.0, -30.0 + 50 * np.minimum(1, np.abs(lat - 45.5) / 0.05), z)
+
+
+def tile(dirpath, la, lo):
+    name = TileStore.tile_name(la, lo)
+    lon, lat = np.meshgrid(lo + (np.arange(N) + 0.5) / N, la + 1 - (np.arange(N) + 0.5) / N)
+    with rasterio.open(dirpath / f"{name}.tif", "w", driver="GTiff", width=N, height=N, count=1, dtype="float32",
+                       crs="EPSG:4326", transform=from_origin(lo, la + 1, 1 / N, 1 / N)) as ds:
+        ds.write(elevation(lon, lat).astype(np.float32), 1)
+    return name
+
+
+def make_world(tmp_path):
+    data = tmp_path / "data"
+    (data / "layers").mkdir(parents=True)
+    (data / "dem").mkdir()
+    names = [tile(data / "dem", la, lo) for la in (44, 45, 46) for lo in (5, 6, 7)]
+    (data / "dem" / "tileList.txt").write_text("\n".join(names) + "\n")
+    meta = {"CONTINENT": "EU", "MAIN_BAS_NAME": "Test basin", "STREAM_RANK": "Trunk", "GLACIAL": None, "ORD_CLAS": 1}
+    exo = [
+        # each river is in the layer twice, as in the dataset (one copy without a name here)
+        {"STREAM_INDEX_NO": "1 - 1", "RIVER_NAME": "Down River", "ENDORHEIC": 0, **meta,
+         "geometry": LineString([(6.05, 45.5), (6.5, 45.5), (6.95, 45.5)])},
+        {"STREAM_INDEX_NO": "1 - 1", "RIVER_NAME": None, "ENDORHEIC": 0, **meta,
+         "geometry": LineString([(6.05, 45.5), (6.5, 45.5), (6.95, 45.5)])},
+        # drawn from the mouth up: the pipeline turns it round
+        {"STREAM_INDEX_NO": "2 - 1", "RIVER_NAME": "Backwards", "ENDORHEIC": 0, **meta,
+         "geometry": LineString([(6.9, 45.5), (6.4, 45.5)])},
+    ]
+    endo = [{"STREAM_INDEX_NO": "3 - 1", "RIVER_NAME": None, "MAIN_RIV_NAME": "Down River", "ENDORHEIC": 1,
+             **dict(meta, STREAM_RANK="Tributary"), "geometry": LineString([(6.8, 45.5), (7.4, 45.5)])}]
+    reach = [{"TD_INDEX_NO": f"1 - 1 - {k} - Poss TD", "STREAM_INDEX_NO": "1 - 1",
+              "geometry": LineString([(6.3, 45.5), (6.4, 45.5)])} for k in (1, 2)]
+    write = lambda rows, key: gpd.GeoDataFrame(rows, crs="EPSG:4326").to_file(data / "layers" / LAYERS[key], driver="FlatGeobuf")
+    write(exo, "exo"); write(endo, "endo"); write(reach, "reach")
+    return data
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("rivers")
+    data = make_world(tmp)
+    lay = {k: data / "layers" / LAYERS[k] for k in ("exo", "endo", "reach")}
+    return data, {r["id"]: r for r in load_rivers(lay)}
+
+
+def test_each_river_once_with_its_attributes_and_tds(world):
+    _, R = world
+    assert sorted(R) == ["1 - 1", "2 - 1", "3 - 1"]
+    assert R["1 - 1"]["meta"]["RIVER_NAME"] == "Down River" and R["1 - 1"]["tds"] == 2
+    assert R["3 - 1"]["meta"]["ENDORHEIC"] == 1 and R["3 - 1"]["tds"] == 0
+    assert R["1 - 1"]["slug"] == slug("1 - 1") == "r_1_1"
+
+
+def test_a_river_from_source_to_mouth_with_its_summary(world):
+    data, R = world
+    p = compute(R["1 - 1"], TileStore(data, log=lambda *a: None))
+    sm = p["summary"]
+    assert 68 < sm["len_km"] < 72                                 # 0.9 degree of longitude at 45.5 N
+    assert abs(sm["src"] - 480) < 10 and abs(sm["mouth"] - 120) < 10 and abs(sm["drop"] - 360) < 15
+    assert abs(sm["grad"] - sm["drop"] / sm["len_km"]) < 0.05
+    assert sm["top"] > sm["src"] + 30 and sm["endo"] is False and sm["tds"] == 2   # the valley walls by the source count
+    bed = [b for b in p["bed"] if b is not None]
+    assert len(bed) == len(p["s_km"]) and bed[0] > bed[-1]
+    assert p["station_m"] == 200 and len(p["xsec"]["rows"]) >= 60
+    row = p["xsec"]["rows"][10]
+    assert len(row["l"]) == len(row["r"]) == len(p["xsec"]["offsets_m"]) and row["l"][-1] > p["bed"][row["i"]] + 30   # the wall 4 km out
+
+
+def test_a_line_drawn_from_the_mouth_is_turned_round(world):
+    data, R = world
+    p = compute(R["2 - 1"], TileStore(data, log=lambda *a: None))
+    assert p["lon"][0] < p["lon"][-1] and p["summary"]["src"] > p["summary"]["mouth"]
+
+
+def test_a_river_ending_inland(world):
+    data, R = world
+    sm = compute(R["3 - 1"], TileStore(data, log=lambda *a: None))["summary"]
+    assert sm["endo"] is True and sm["rank"] == "Tributary" and -31 <= sm["mouth"] <= -25   # below sea level
+
+
+def test_a_tile_not_on_disk_is_read_remotely(tmp_path):
+    # the mosaic opens store.url(name) for a tile that exists but isn't downloaded (here a
+    # file elsewhere standing in for the cloud copy)
+    store = TileStore(tmp_path / "data", log=lambda *a: None)
+    remote = tmp_path / "cloud"; remote.mkdir()
+    name = tile(remote, 45, 6)
+    store._existing = {name}
+    store.url = lambda n: str(remote / f"{n}.tif")
+    with pytest.raises(FileNotFoundError):
+        Mosaic(store, 6.4, 45.4, 6.6, 45.6)
+    m = Mosaic(store, 6.4, 45.4, 6.6, 45.6, remote=True)
+    assert abs(float(m.sample(np.array([6.5]), np.array([45.5]))[0]) - 300) < 3
+    assert m.parts[0][0].shape[1] == 60                            # 0.2 degree at the tile's 300/degree
+    # remotely, at a coarser cell size (the file's overviews online): fewer cells, same ground
+    m2 = Mosaic(store, 6.4, 45.4, 6.6, 45.6, remote=True, remote_res_deg=0.01)
+    assert m2.parts[0][0].shape[1] == 20 and abs(float(m2.sample(np.array([6.5]), np.array([45.5]))[0]) - 300) < 6
+
+
+def test_the_command_writes_the_list_and_a_rerun_redoes_nothing(tmp_path):
+    data, out = make_world(tmp_path), tmp_path / "out"
+    cli.keep_awake = lambda: None
+    run = lambda: cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "2"])
+    run()
+    rows = {r["id"]: r for r in json.loads((out / "rivers.json").read_text())["rivers"]}
+    man = json.loads((out / "manifest.json").read_text())["profiles"]
+    assert sorted(rows) == sorted(man) == ["1 - 1", "2 - 1", "3 - 1"]
+    assert rows["1 - 1"]["name"] == "Down River" and rows["3 - 1"]["main"] == "Down River" and rows["1 - 1"]["tds"] == 2
+    assert (out / "rivers" / f"{man['1 - 1']['f']}.json").exists()
+    mtimes = {p.name: p.stat().st_mtime_ns for p in (out / "rivers").iterdir()}
+    run()
+    assert {p.name: p.stat().st_mtime_ns for p in (out / "rivers").iterdir()} == mtimes

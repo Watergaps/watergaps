@@ -1,5 +1,5 @@
 // Browser smoke tests: the real index.html + profile.js, served from the repo root,
-// reading the synthetic fixture (make_fixture.py) via ?profiles=. Run: npm test
+// reading the synthetic fixture (make_fixture.py) via ?rivers=. Run: npm test
 const { defineConfig } = require('@playwright/test');
 module.exports = defineConfig({
   testDir: '.',

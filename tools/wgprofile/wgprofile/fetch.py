@@ -11,10 +11,7 @@ from .net import download
 
 R2_BASE = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/"
 LAYERS = {
-    "reach": "TD reach.fgb",
-    "pp": "pour points into the td.fgb",
-    "up": "points upstream of pp.fgb",
-    "down": "points downstream of pp.fgb",
+    "reach": "TD reach.fgb",                    # only for how many TDs each river has
     "exo": "TD watersheds exorheic streams.fgb",
     "endo": "TD watersheds endorheic streams.fgb",
 }

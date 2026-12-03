@@ -103,34 +103,6 @@ def test_an_existing_file_is_kept(server, tmp_path):
 
 
 # ---- surviving an outage
-def test_tiles_are_retried_with_growing_waits_until_the_network_is_back(monkeypatch):
-    from wgprofile import cli
-    waits = []
-    monkeypatch.setattr(cli.time, "sleep", waits.append)
-
-    class Store:
-        rounds = 0
-
-        def fetch_many(self, names, workers):
-            self.rounds += 1
-            if self.rounds < 4:                                   # down for three rounds
-                return {n: "ConnectionError: no route" for n in names}
-            return {"gone": "NotFound: gone"} if "gone" in names else {}
-    s = Store()
-    assert cli.fetch_with_patience(s, ["a", "b", "gone"], 3) == []    # all in, and "gone" doesn't exist
-    assert waits == list(cli.TILE_WAITS_S[:3])
-
-
-def test_tiles_still_missing_after_all_the_waits_are_returned(monkeypatch):
-    from wgprofile import cli
-    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
-
-    class Down:
-        def fetch_many(self, names, workers):
-            return {n: "ConnectionError: down" for n in names}
-    assert cli.fetch_with_patience(Down(), ["a"], 3) == ["a"]
-
-
 def test_retry_backs_off_then_gives_up_but_not_on_not_found(monkeypatch):
     monkeypatch.setattr(net, "_sleep_backoff", lambda *a, **k: None)
     calls = []

@@ -29,10 +29,32 @@ def test_default_workers_fits_in_memory(monkeypatch):
     from wgprofile import cli
     monkeypatch.setattr(cli.os, "cpu_count", lambda: 12)
     monkeypatch.setattr(cli, "total_ram_gb", lambda: 18.0)
-    assert cli.default_workers() == 5            # (18 - 2) // 3, not 11 cores
-    monkeypatch.setattr(cli, "total_ram_gb", lambda: 64.0)
-    assert cli.default_workers() == 11           # plenty of memory: one per spare core
-    monkeypatch.setattr(cli, "total_ram_gb", lambda: 4.0)
+    assert cli.default_workers() == 6            # capped: remote reads are network-bound
+    monkeypatch.setattr(cli, "total_ram_gb", lambda: 8.0)
+    assert cli.default_workers() == 3            # (8 - 2) // 2
+    monkeypatch.setattr(cli, "total_ram_gb", lambda: 3.0)
     assert cli.default_workers() == 1
     monkeypatch.setattr(cli, "total_ram_gb", lambda: None)
     assert cli.default_workers() == 4            # unknown memory: cautious
+
+
+def slow(slug, _):
+    import time
+    if slug != "fast":
+        time.sleep(60)
+    return {"slug": slug, "status": "ok"}
+
+
+def test_a_stopped_run_leaves_no_workers_behind():
+    import multiprocessing
+    import time
+    jobs = [((s, None), {"slug": s}) for s in ("fast", "a", "b", "c")]
+    gen = _pool_results(slow, jobs, workers=2)
+    assert next(gen)["slug"] == "fast"                  # running, two workers busy for a minute
+    t0 = time.time()
+    gen.close()                                         # what Ctrl-C or kill does to the run's loop
+    for _ in range(50):
+        if not multiprocessing.active_children():
+            break
+        time.sleep(0.1)
+    assert multiprocessing.active_children() == [] and time.time() - t0 < 5
