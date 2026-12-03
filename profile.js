@@ -54,7 +54,7 @@
   // (each segment's relative elevation over the bed there) a line
   var TD_RED = '#d6452f', TD_SHADE = '#d6452f', LAND_LINE = '#5c5247';
   var css = `
-  #wgp { position:absolute; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:300px; box-sizing:border-box; z-index:3000;
+  #wgp { position:absolute; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:180px; box-sizing:border-box; z-index:3000;
     background:#fff; border-top:1px solid #ccc; box-shadow:0 -2px 10px rgba(0,0,0,.15);
     font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; color:#191919; display:none; flex-direction:column;
     --river:#257de0; --land:#d8cfbf; --grid:#e6e4df; --t2:#666; }
@@ -192,12 +192,12 @@
             </span>
           </span>
         </div>
-        <svg id="wgp-prof" style="flex:1 1 auto;min-height:120px"></svg>
+        <svg id="wgp-prof" style="flex:1 1 auto;min-height:80px"></svg>
         <div class="tip" id="wgp-tip"></div>
       </div>
       <div class="side">
         <div class="cap" id="wgp-xs-title" style="padding-top:6px">Cross-section</div>
-        <svg id="wgp-xs" style="flex:1 0 130px;min-height:130px"></svg>
+        <svg id="wgp-xs" style="flex:1 0 90px;min-height:90px"></svg>
         <div class="cap" id="wgp-foot" style="padding-bottom:6px"></div>
       </div>
     </div>`;
@@ -252,6 +252,7 @@
 
   // ------------------------------------------------------------ state
   var D = null, ft = false, view = null, trayH = null;
+  var TRAY_MIN = 180;   // px: the header, the sea row and a profile still worth reading (the legend goes first)
   var restore = null;   // a shared link's view ({x}) waiting for its river to load
   var NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -564,7 +565,7 @@
     var LABELS = C.placeLabels(REACHES.filter(function (r) { return r.to >= view[0] && r.from <= view[1]; }).map(function (r) {
       var name = C.tdName(r.id), last = name.split('-').pop().trim();
       return { x: X((Math.max(r.from, view[0]) + Math.min(r.to, view[1])) / 2), full: name, short: 'TD ' + last, r: r };
-    }), width, 3, 8, M.l, W - M.r);
+    }), width, H < 150 ? 1 : H < 220 ? 2 : 3, 8, M.l, W - M.r);   // fewer rows on a short chart
     meas.remove();
     M.t = 12 + (LABELS.length ? (1 + Math.max.apply(null, LABELS.map(function (l) { return l.row; }))) * LROW : 0);
     LABELS.forEach(function (l) {
@@ -710,7 +711,7 @@
     });
     window.addEventListener('mousemove', function (e) {
       if (!drag) return;
-      root.style.height = Math.max(260, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY))) + 'px';
+      root.style.height = Math.max(TRAY_MIN, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY))) + 'px';
     });
     window.addEventListener('mouseup', function () {
       if (!drag) return;
@@ -810,7 +811,7 @@
     new ResizeObserver(function () {
       if (!root.classList.contains('open')) return;
       var tighter = root.classList.contains('tighter');
-      var need = main.scrollHeight - Math.max(0, prof.getBoundingClientRect().height - 120) + (tighter ? LEGEND : 0);
+      var need = main.scrollHeight - prof.getBoundingClientRect().height + 120 + (tighter ? LEGEND : 0);   // with a 120 px profile
       root.classList.toggle('tighter', need > main.clientHeight + 2);
     }).observe(main);
   })();
@@ -828,7 +829,7 @@
   function applyLinkUi() {   // called once the river list exists
     var q = new URLSearchParams(location.search);
     var h = +q.get('h');
-    if (h) { trayH = Math.max(260, Math.min(window.innerHeight * 0.85, h)); root.style.height = trayH + 'px'; }
+    if (h) { trayH = Math.max(TRAY_MIN, Math.min(window.innerHeight * 0.85, h)); root.style.height = trayH + 'px'; }
     if (q.get('u') === 'ft') { var b = document.querySelector('#wgp-units button[data-v=ft]'); if (b) b.click(); }
     if (q.get('list') === '1') {
       // the sender's filters for this visit. A drawn region only exists in the browser

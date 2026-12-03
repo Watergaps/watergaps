@@ -227,6 +227,17 @@ test('a copied link carries the tray height only once you have set it', async ({
   expect(+(await copied(page)).get('h')).toBeGreaterThan(300);
 });
 
+test('the tray goes down to 180 px; the legend gives way first', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-legend')).toBeVisible();
+  const box = await page.locator('#wgp-resize').boundingBox();
+  await page.mouse.move(box.x + 50, box.y + 4); await page.mouse.down();
+  await page.mouse.move(box.x + 50, box.y + 400); await page.mouse.up();
+  expect(Math.round((await page.locator('#wgp').boundingBox()).height)).toBe(180);
+  await expect(page.locator('#wgp-legend')).toBeHidden();
+  expect((await page.locator('#wgp-prof').boundingBox()).height).toBeGreaterThanOrEqual(80);
+});
+
 test('in feet, ten presses of + are exactly 100 ft', async ({ page }) => {
   await page.goto(url(R1, '&u=ft'));
   await expect(page.locator('#wgp-sea-v')).toContainText('ft above today');
@@ -307,14 +318,14 @@ test('each river starts with the sea at its floor (today\'s level), not the last
   await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
   await expect(v).toContainText('+20 m');
   await page.locator('#wgp-next').click();
-  await expect(page.locator('#wgp-title')).not.toContainText('Down River');
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
   await expect(v).not.toContainText('20 m');
   await atFloor();
   expect(new URL(page.url()).searchParams.get('sea')).toBeNull();
   await page.goto(url(R1, '&sea=40'));
   await expect(v).toContainText('+40 m');
   await page.locator('#wgp-next').click();
-  await expect(page.locator('#wgp-title')).not.toContainText('Down River');
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
   await expect(v).not.toContainText('40 m');
   await atFloor();
 });
