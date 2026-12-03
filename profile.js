@@ -183,12 +183,20 @@
     });
     map.addLayer(mapLayer);
     clickThrough(mapLayer);
-    // the open river: a faint, wide halo under the dataset's own lines (they draw the river)
+    // The open river, marked as with a highlighter pen under the dataset's own lines (they
+    // draw the river): a muted, see-through yellow with flat ends. Plain blending: multiply
+    // went muddy on brown terrain, and hard-light vanished on the pale close-up basemap.
+    // Zoomed far out (below HALO_MIN_ZOOM, ~200 km scale bar and wider) the dataset's lines
+    // crowd it out, so instead a narrower yellow line with a dark border goes on top of them.
+    var HALO_MIN_ZOOM = 5;
     haloSrc = new ol.source.Vector();
-    var halo = new ol.layer.Vector({ source: haloSrc, zIndex: 0.5,
-      style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(255,200,0,.45)', width: 16, lineCap: 'round', lineJoin: 'round' }) }) });
-    map.addLayer(halo);
-    clickThrough(halo);
+    var halo = new ol.layer.Vector({ source: haloSrc, zIndex: 0.5, minZoom: HALO_MIN_ZOOM,
+      style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(255,208,0,.55)', width: 18, lineCap: 'butt', lineJoin: 'round' }) }) });
+    var haloFar = new ol.layer.Vector({ source: haloSrc, zIndex: 99980, maxZoom: HALO_MIN_ZOOM,
+      style: [new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(70,55,10,.85)', width: 8, lineCap: 'round', lineJoin: 'round' }) }),
+              new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#f7dc4a', width: 5, lineCap: 'round', lineJoin: 'round' }) })] });
+    map.addLayer(halo); map.addLayer(haloFar);
+    clickThrough(halo); clickThrough(haloFar);
   }
   // Clicks go through our own map layers (the river line, a region's shape) to the
   // dataset's features under them: the page shows the info box of the first feature hit,
