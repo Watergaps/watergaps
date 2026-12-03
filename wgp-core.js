@@ -57,8 +57,24 @@
     var e = slackKm || 0;
     return (td && td.reaches || []).find(function (r) { return km >= r.from - e && km <= r.to + e; }) || null;
   }
-  // "70814357 - 18 - 15 - Poss TD" -> "70814357 - 18 - 15"
-  function tdName(id) { return String(id).replace(/\s*-\s*Poss TD\s*$/i, ''); }
+  // "70814357 - 18 - 15 - Poss TD" (or "Poss TD - 70814357 - 18 - 15") -> "70814357 - 18 - 15"
+  function tdName(id) { return String(id).replace(/\s*-\s*Poss TD\s*$/i, '').replace(/^\s*Poss TD\s*-\s*/i, ''); }
+  // Labels for the TD reaches above the profile, left to right: each centred on its reach
+  // (x: the reach's middle in px), in the first of `rows` rows where it clears the labels
+  // already there by `gap` px; the full name if it fits somewhere, else the short one, else
+  // none (the hover tip still names it). items: [{x, full, short}], width(text) -> px.
+  function placeLabels(items, width, rows, gap, lo, hi) {
+    var ends = [], out = [];
+    for (var r = 0; r < rows; r++) ends.push(-Infinity);
+    items.slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (it) {
+      [it.full, it.short].some(function (text) {
+        var w = width(text), a = Math.max(lo, Math.min(hi - w, it.x - w / 2));
+        for (var r = 0; r < rows; r++) if (a >= ends[r] + gap) { ends[r] = a + w; out.push({ text: text, x: a, row: r, item: it }); return true; }
+        return false;
+      });
+    });
+    return out;
+  }
 
   // ---------------------------------------------------------------- links
   // ?river=<STREAM_INDEX_NO> opens that river. The rest of the state a link can carry:
@@ -148,7 +164,7 @@
   return {
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
-    segments: segments, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName,
+    segments: segments, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
   };

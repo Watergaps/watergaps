@@ -17,16 +17,20 @@ leaves them out.
   view, so the full list stays quick.
 - **The tray** (a river from the list, or "📈 River profile" in a map popup on a stream that
   has a TD):
-  - the profile, source (left) to mouth; drag to zoom, double-click for the whole river;
-  - the TDs on it: each TD reach shaded, its pour point a red dot on the bed, and where the
+  - the profile, source (left) to mouth; drag across it to zoom in (a zoom cursor and a hint
+    beside the zoom buttons say so), double-click or ⤢ for the whole river, 🔍+ / 🔍− twice / half
+    as close around the middle;
+  - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a red dot on the bed, and where the
     dataset has them (2,916 rivers), a line of the average land around the river: per segment,
     the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on
     5 km-spaced streams, above the river). On one height scale with the bed; drawn over the
     river and the sea, so where the land around is lower than the river it shows;
   - the cross-section where the mouse is (±4 km), on one height scale for the whole river;
   - **Sea level**: a slider from today's level to a little above the highest ground along the
-    river, and − / + by 10 m (Shift: 1 m). The profile and the cross-section show the sea over
+    river, and − / + or the ↑ / ↓ keys by 10 m (Shift: 1 m). Each river opens with the sea at today's level
+    (or its link's). The profile and the cross-section show the sea over
     the bed and the ground; the map shades everything lower than the level.
+  - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
   - m / ft (miles in feet), Copy link (the river, sea level, zoom, list), the tray's height
     remembered.
 - **The map's sea** is drawn in the browser from the public AWS Terrain Tiles (credited in the

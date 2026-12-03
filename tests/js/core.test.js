@@ -122,4 +122,16 @@ test('TDs on a river: segments from the source, the reach at a km', () => {
   assert.equal(C.reachAt(td, 19, 1.5).id, '7 - 1 - 3 - Poss TD');            // near enough to point at
   assert.deepEqual(C.segments(null), []);
   assert.equal(C.tdName('70814357 - 18 - 15 - Poss TD'), '70814357 - 18 - 15');
+  assert.equal(C.tdName('Poss TD - 60001814 - 1 - 1'), '60001814 - 1 - 1');
+});
+
+test('TD labels: centred on their reach, a second row when they collide, short when nothing else fits', () => {
+  const w = (s) => s.length * 5;                                    // 5 px a character
+  const L = C.placeLabels([{ x: 100, full: 'AAAAAAAAAA', short: 'A' }, { x: 120, full: 'BBBBBBBBBB', short: 'B' },
+                           { x: 140, full: 'CCCCCCCCCC', short: 'C' }, { x: 990, full: 'DDDDDDDDDD', short: 'D' }], w, 2, 4, 0, 1000);
+  const by = Object.fromEntries(L.map((l) => [l.item.full[0], l]));
+  assert.deepEqual([by.A.text, by.A.x, by.A.row], ['AAAAAAAAAA', 75, 0]);
+  assert.deepEqual([by.B.text, by.B.row], ['BBBBBBBBBB', 1]);          // collides with A: the next row
+  assert.deepEqual([by.C.text, by.C.row], ['C', 0]);                   // no room in full: short, where it fits
+  assert.equal(by.D.x, 950);                                           // kept within the chart
 });

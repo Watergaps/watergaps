@@ -92,7 +92,7 @@ test('the sea level: - / + by 10 (Shift: 1), never below today, a slider above t
 test('a link opens the river at its sea level and zoom', async ({ page }) => {
   await page.goto(url(R1, '&sea=150&x=10.0,40.0'));
   await expect(page.locator('#wgp-sea')).toHaveValue('150');
-  await expect(page.locator('.wgp-zoomout')).toBeVisible();                // zoomed in
+  await expect(page.locator('#wgp-zall')).toBeEnabled();                  // zoomed in
   const q = await copied(page);
   expect([q.get('sea'), q.get('x')]).toEqual(['150', '10.0,40.0']);
 });
@@ -237,7 +237,7 @@ test('in feet, ten presses of + are exactly 100 ft', async ({ page }) => {
 test('a link zoomed outside the river shows all of it; a huge sea level is capped', async ({ page }) => {
   await page.goto(url(R1, '&x=500,600&sea=999999'));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
-  await expect(page.locator('.wgp-zoomout')).toBeHidden();                 // the whole river
+  await expect(page.locator('#wgp-zall')).toBeDisabled();                 // the whole river
   expect(+(await page.locator('#wgp-sea').inputValue())).toBeLessThanOrEqual(9000);
 });
 
@@ -252,4 +252,78 @@ test('the profile shows the TD reach, the pour point and the relative elevation'
   await page.mouse.move(pp.x + pp.width / 2, pp.y - 30);
   await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
   await expect(page.locator('#wgp-tip')).toContainText('Transverse segment');
+});
+
+test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, ⤢ the whole river', async ({ page }) => {
+  await page.goto(url(R1));
+  const hint = page.locator('#wgp-zhint'), x = async () => (await copied(page)).get('x');
+  await expect(hint).toHaveText('Drag over the chart to zoom');
+  await expect(page.locator('#wgp-zout')).toBeDisabled();
+  await page.locator('#wgp-zin').click();
+  await expect(hint).toHaveText('Double-click: whole river');
+  const [a, b] = (await x()).split(',').map(Number);
+  expect(b - a).toBeCloseTo(35, 0);                                           // 70 km river, half of it
+  expect((a + b) / 2).toBeCloseTo(35, 0);                                     // around the middle
+  await page.locator('#wgp-zout').click();
+  await expect(page.locator('#wgp-zall')).toBeDisabled();                     // back to all of it
+  await page.locator('#wgp-zin').click(); await page.locator('#wgp-zall').click();
+  await expect(hint).toHaveText('Drag over the chart to zoom');
+  expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor
+});
+
+test('↑ / ↓ move the sea by 10 (Shift: 1), also on the slider; not from a text box', async ({ page }) => {
+  await page.goto(url(R1));
+  const v = page.locator('#wgp-sea-v');
+  await expect(v).toContainText('+0 m');
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect(v).toContainText('+20 m');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(v).toContainText('+19 m');
+  await page.locator('#wgp-sea').focus(); await page.keyboard.press('ArrowRight');
+  await expect(v).toContainText('+29 m');
+  await page.locator('#wgp-rl-open').click();
+  await page.locator('#wgp-rl-q').focus(); await page.keyboard.press('ArrowUp');
+  await expect(v).toContainText('+29 m');
+});
+
+test('? opens the keys panel; Esc closes it, not the tray', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.keyboard.press('?');
+  await expect(page.locator('#wgp-keys')).toBeVisible();
+  await expect(page.locator('#wgp-keys')).toContainText('Raise / lower by 10 m');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wgp-keys')).toBeHidden();
+  await expect(page.locator('#wgp')).toHaveClass(/open/);
+  await page.locator('#wgp-keysbtn').click();
+  await expect(page.locator('#wgp-keys')).toBeVisible();
+});
+
+test('each river starts with the sea at its floor (today\'s level), not the last river\'s; a link\'s level holds for its river', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  const v = page.locator('#wgp-sea-v'), sea = page.locator('#wgp-sea');
+  const atFloor = async () => expect(await sea.inputValue()).toBe(await sea.getAttribute('min'));
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect(v).toContainText('+20 m');
+  await page.locator('#wgp-next').click();
+  await expect(page.locator('#wgp-title')).not.toContainText('Down River');
+  await expect(v).not.toContainText('20 m');
+  await atFloor();
+  expect(new URL(page.url()).searchParams.get('sea')).toBeNull();
+  await page.goto(url(R1, '&sea=40'));
+  await expect(v).toContainText('+40 m');
+  await page.locator('#wgp-next').click();
+  await expect(page.locator('#wgp-title')).not.toContainText('Down River');
+  await expect(v).not.toContainText('40 m');
+  await atFloor();
+});
+
+test('the TD IDs label their reaches above the profile', async ({ page }) => {
+  await page.goto(url(R1));
+  const L = page.locator('#wgp-prof text.wgp-tdl');
+  await expect(L).toHaveText(['1 - 1 - 3', '1 - 1 - 6']);
+  await L.first().dblclick();                                                  // selectable, to copy
+  expect(await page.evaluate(() => window.getSelection().toString())).toMatch(/1|3/);
+  expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at km \d+$/);
 });
