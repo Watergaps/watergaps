@@ -1,6 +1,6 @@
 /* River profiles for the public map.
  *
- * A list of every river of the TD watersheds (rivers.json, from `wgprofile rivers`), and
+ * A list of the rivers with a TD (rivers.json, from `wgprofile rivers`), and
  * for the river you open, a tray along the bottom of the map: its elevation profile from
  * source to mouth, a cross-section of the valley, and a sea level you can raise to see
  * what would go under (on the map, the profile and the cross-section). Data comes from
@@ -200,7 +200,7 @@
   }
 
   // ------------------------------------------------------------ state
-  var D = null, ft = false, view = null;
+  var D = null, ft = false, view = null, trayH = null;
   var restore = null;   // a shared link's view ({x}) waiting for its river to load
   var NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -232,13 +232,13 @@
     document.getElementById('wgp-sub').textContent = 'loading…';
     clearSvgs(); document.getElementById('wgp-tip').style.display = 'none';
     manifestReady.then(function () { return fetch(BASE + 'rivers/' + C.slug(id) + '.json?v=' + manifest.version); }).then(function (r) {
-      if (r.status === 404) throw new Error('there is no profile for river ' + id);
+      if (r.status === 404) throw new Error('there is no profile for river ' + id + ' (only rivers with a TD have one)');
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
     }).then(function (d) {
       if (my !== seq) return;
-      D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
+      D = C.expand(d);
       var ui = restore; restore = null;
-      if (ui && ui.x && ui.x[1] > ui.x[0]) view = [Math.max(view[0], ui.x[0]), Math.min(view[1], ui.x[1])];   // the link's profile zoom
+      view = C.viewFor(D.s_km, ui && ui.x);       // the link's profile zoom, if it is within the river
       var m = d.meta || {};
       document.getElementById('wgp-title').textContent = riverName(m.RIVER_NAME || m.NAME, null, m.MAIN_RIV_NAME) + ' — river profile';
       setSub();
@@ -270,7 +270,11 @@
     document.addEventListener('change', release, true);
     document.addEventListener('pointerup', function (e) { if (e.target.matches && e.target.matches('#wgp input[type=range]')) release(e); }, true);
   })();
-  function close() {
+  function close(fromHistory) {
+    if (!fromHistory && currentId && new URLSearchParams(location.search).get('river')) {
+      var u = riverLink(null, rl.classList.contains('open') ? { list: 1 } : null);
+      if (u !== location.href) history.pushState({ river: null }, '', u);
+    }
     seq++; currentId = null; restore = null;
     root.classList.remove('open'); syncList(); if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null; D = null;
     seaShow();
@@ -334,6 +338,7 @@
   // cross-sections (the pipeline's summary.top).
   function seaRiver() {
     sea.top = Math.max(C.seaTop(D.summary && D.summary.top), sea.top0 || 0);
+    sea.top0 = 0;                                // a link's level stretches the first river's slider only
     sea.min = C.seaFloor(D.bed);
     sea.level = sea.set ? Math.max(sea.level, sea.min) : sea.min;
     seaApply(true);
@@ -362,7 +367,7 @@
     if (now) draw(); else sea.raf = requestAnimationFrame(draw);
   }
   // From the river's floor up; + can go past the slider's top (the slider then grows with it).
-  function setSea(v) { sea.set = true; sea.level = Math.max(sea.min, Math.min(9000, Math.round(v * 10) / 10)); seaApply(); }
+  function setSea(v) { sea.set = true; sea.level = Math.max(sea.min, Math.min(C.SEA_MAX, v)); seaApply(); }
   (function () {
     var sl = document.getElementById('wgp-sea');
     sl.addEventListener('input', function () { setSea(+sl.value); });
@@ -563,7 +568,7 @@
     var KEY = 'wgp-layout', st = {};
     try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
     var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
-    if (st.h) root.style.height = st.h + 'px';
+    if (st.h) { root.style.height = st.h + 'px'; trayH = st.h; }
     var drag = null;
     document.getElementById('wgp-resize').addEventListener('mousedown', function (e) {
       drag = { y: e.clientY, h: root.getBoundingClientRect().height }; e.preventDefault();
@@ -574,7 +579,7 @@
     });
     window.addEventListener('mouseup', function () {
       if (!drag) return;
-      drag = null; st.h = Math.round(root.getBoundingClientRect().height); save();
+      drag = null; st.h = trayH = Math.round(root.getBoundingClientRect().height); save();
     });
   })();
   // ---- hover tips: one JavaScript tooltip instead of the browser's. Any element in the
@@ -617,7 +622,7 @@
       map.addControl(scaleBar);
     }, 200);
   })();
-  document.getElementById('wgp-close').onclick = close;
+  document.getElementById('wgp-close').onclick = function () { close(); };
   function zoomOut() { if (!D) return; view = [D.s_km[0], D.s_km[D.s_km.length - 1]]; drawProfile(); fitMap(); }
   document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.onclick = zoomOut; });
   // Redraw whenever the tray's size settles or changes (first open, window resize).
@@ -650,7 +655,7 @@
   function applyLinkUi() {   // called once the river list exists
     var q = new URLSearchParams(location.search);
     var h = +q.get('h');
-    if (h) root.style.height = Math.max(260, Math.min(window.innerHeight * 0.85, h)) + 'px';
+    if (h) { trayH = Math.max(260, Math.min(window.innerHeight * 0.85, h)); root.style.height = trayH + 'px'; }
     if (q.get('u') === 'ft') { var b = document.querySelector('#wgp-units button[data-v=ft]'); if (b) b.click(); }
     if (q.get('list') === '1') {
       // the sender's filters for this visit. A drawn region only exists in the browser
@@ -675,7 +680,7 @@
       var rg = regionParam(RL.st.region); if (rg) st.rg = rg;
       if (RL.st.sort && RL.st.sort !== 'name') st.sort = RL.st.sort;
     }
-    st.h = Math.round(root.getBoundingClientRect().height);
+    if (trayH) st.h = Math.round(root.getBoundingClientRect().height);   // only a height you chose
     if (ft) st.u = 'ft';
     return riverLink(D.id, st);
   }
@@ -982,7 +987,7 @@
   }
   window.addEventListener('popstate', function () {
     var id = new URLSearchParams(location.search).get('river');
-    if (id) { hidePopup(); open(id, linkState()); } else close();
+    if (id) { hidePopup(); open(id, linkState()); } else close(true);
   });
   function saveListState() { try { localStorage.setItem('wgp-rivers-list', JSON.stringify({ region: RL.st.region, sort: RL.st.sort })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
@@ -1072,16 +1077,24 @@
 
   // ------------------------------------------------------------ public API
   window.WGProfile = {
-    /** "River profile" in a map popup, for a feature of a river (STREAM_INDEX_NO). */
+    /** "River profile" in a map popup, for a feature of a river (STREAM_INDEX_NO) that has
+     *  one: only rivers with a TD do, so the button waits for the river list (loaded once). If
+     *  the list can't be loaded the button shows anyway; a river without a profile says so. */
     decoratePopup: function (props, contentEl) {
       var id = props && props.STREAM_INDEX_NO;
       if (!id || contentEl.querySelector('.popup-actions')) return;
       var row = document.createElement('div'); row.className = 'popup-actions';
-      var b = document.createElement('button');
-      b.className = 'popup-profile-btn'; b.textContent = '📈 River profile';
-      b.onclick = function (e) { e.preventDefault(); go(id); };
-      row.appendChild(b);
       contentEl.insertBefore(row, contentEl.firstChild);
+      var add = function () {
+        if (row.firstChild) return;
+        var b = document.createElement('button');
+        b.className = 'popup-profile-btn'; b.textContent = '📈 River profile';
+        b.onclick = function (e) { e.preventDefault(); go(id); };
+        row.appendChild(b);
+      };
+      loadRivers().then(function (rows) {
+        if (rows.some(function (r) { return r.id === id; })) add(); else row.remove();
+      }, add);
     },
     link: riverLink,
     open: open,

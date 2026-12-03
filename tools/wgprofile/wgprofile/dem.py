@@ -8,22 +8,17 @@ over the network (``Mosaic(..., remote=True)``).
 """
 from __future__ import annotations
 
-import hashlib
 import math
-import re
-import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
 import rasterio
-import requests
 from rasterio.enums import Resampling
 from rasterio.windows import from_bounds
 from affine import Affine
 from scipy.ndimage import map_coordinates
 
-from .net import UA, TIMEOUT, NotFound, download, retry, write_atomic
+from .net import download
 
 
 def _cells(lon0, lat0, lon1, lat1):
@@ -34,9 +29,6 @@ def _cells(lon0, lat0, lon1, lat1):
 
 class TileStore:
     """Local cache of Copernicus GLO-30 tiles under ``<data>/dem``."""
-    key = "cop30"
-    label = "Copernicus GLO-30 DSM (ESA, 30 m; includes vegetation and buildings)"
-    res_m = 30
     BASE = "https://copernicus-dem-30m.s3.amazonaws.com/"
 
     def __init__(self, data: Path, log=print):
@@ -64,68 +56,8 @@ class TileStore:
             self._existing = {ln.strip() for ln in p.read_text().splitlines() if ln.strip()}
         return self._existing
 
-    def covers(self, bounds) -> bool:
-        return True  # global; missing tiles are ocean
-
     def path(self, name: str) -> Path:
         return self.dir / f"{name}.tif"
-
-    def have(self, name: str) -> bool:
-        return self.path(name).exists()
-
-    def fetch(self, name: str) -> Path:
-        url = self.url(name)
-        # S3's ETag for a single-part upload is the file's MD5: a real checksum.
-        def head():
-            r = requests.head(url, headers={"User-Agent": UA}, timeout=TIMEOUT)
-            if r.status_code in (403, 404):
-                raise NotFound(name)
-            # Anything but 200 (a 5xx, a proxy page) has no trustworthy size or checksum:
-            # retry rather than download unverified.
-            if r.status_code != 200:
-                raise requests.HTTPError(f"HEAD {name}: HTTP {r.status_code}")
-            return r
-        h = retry(head, f"HEAD {name}", log=self.log)
-        etag = h.headers.get("ETag", "").strip('"')
-        size = int(h.headers.get("Content-Length", 0))
-
-        def verify(p: Path) -> None:
-            if size and p.stat().st_size != size:
-                raise ValueError(f"size {p.stat().st_size} != {size}")
-            if etag and "-" not in etag:
-                md5 = hashlib.md5()
-                with open(p, "rb") as f:
-                    for chunk in iter(lambda: f.read(1 << 22), b""):
-                        md5.update(chunk)
-                if md5.hexdigest() != etag:
-                    raise ValueError("md5 mismatch")
-            with rasterio.open(p) as ds:
-                ds.read(1, window=((0, 1), (0, 1)))
-                ds.read(1, window=((ds.height - 1, ds.height), (ds.width - 1, ds.width)))
-
-        return download(url, self.path(name), verify=verify, log=self.log)
-
-    def fetch_many(self, names: list[str], workers: int = 3) -> dict[str, str]:
-        """Download missing tiles, ``workers`` at a time. Returns {name: error} for failures."""
-        todo = [n for n in names if not self.have(n)]
-        errors: dict[str, str] = {}
-        done = 0
-        lock = threading.Lock()
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            futs = {ex.submit(self.fetch, n): n for n in todo}
-            for f in as_completed(futs):
-                n = futs[f]
-                with lock:
-                    done += 1
-                    try:
-                        f.result()
-                        mb = self.path(n).stat().st_size / 1e6
-                        self.log(f"  [{done}/{len(todo)}] {n} ({mb:.0f} MB)")
-                    except Exception as e:  # recorded, retried next run
-                        errors[n] = f"{type(e).__name__}: {e}"
-                        self.log(f"  [{done}/{len(todo)}] {n} FAILED: {errors[n][:120]}")
-        return errors
-
 
 def stores(data: Path, log=print) -> dict:
     return {"cop30": TileStore(data, log)}
@@ -135,10 +67,10 @@ class Mosaic:
     """In-memory lon/lat DEM covering one bbox, read from local tiles."""
 
     def __init__(self, store: TileStore, lon0, lat0, lon1, lat1, res_deg: float | None = None,
-                 missing_ok: bool = False, remote: bool = False, remote_res_deg: float | None = None):
+                 remote: bool = False, remote_res_deg: float | None = None):
         """``res_deg``: read at about this cell size (degrees) by averaging, to keep
         memory small over large areas; None reads at the tiles' own resolution.
-        ``missing_ok``: skip undownloaded tiles instead of raising. ``remote``: read an
+        ``remote``: read an
         undownloaded tile's window straight from its cloud-optimised file (HTTP ranges),
         at ``remote_res_deg`` if given: coarser reads come from the file's overviews,
         fetching far fewer bytes (a read fetches whole ~30 km blocks)."""
@@ -149,7 +81,7 @@ class Mosaic:
                 if name in store.existing() and remote:
                     p = store.url(name)            # not downloaded: read just this window over the network
                     rdeg = max(res_deg or 0, remote_res_deg or 0) or None
-                elif name in store.existing() and not missing_ok:
+                elif name in store.existing():
                     raise FileNotFoundError(f"DEM tile not downloaded: {name}")
                 else:
                     continue  # ocean

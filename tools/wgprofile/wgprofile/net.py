@@ -20,30 +20,8 @@ TIMEOUT = (10, 120)  # connect, read (seconds)
 CHUNK = 1 << 20
 
 
-class _Throttle:
-    """Caps total download speed across all threads (``--max-mbps``), so a long
-    run doesn't saturate the computer's network. Off (0) by default."""
-
-    def __init__(self):
-        self.bytes_per_s = 0.0
-        self.next_t = 0.0
-        self.lock = threading.Lock()
-
-    def set_mbps(self, mbps: float) -> None:
-        self.bytes_per_s = max(0.0, mbps) * 1e6 / 8
-
-    def take(self, n: int) -> None:
-        if not self.bytes_per_s:
-            return
-        with self.lock:
-            now = time.monotonic()
-            start = max(now, self.next_t)
-            self.next_t = start + n / self.bytes_per_s
-        if start > now:
-            time.sleep(start - now)
 
 
-throttle = _Throttle()
 
 
 class NotFound(Exception):
@@ -91,7 +69,6 @@ def download(url: str, dest: Path, *, verify: Callable[[Path], None] | None = No
                     total = int(total) + have if total else None
                     with open(part, "ab") as f:
                         for chunk in r.iter_content(CHUNK):
-                            throttle.take(len(chunk))
                             f.write(chunk)
                     if total is not None and part.stat().st_size != total:
                         raise requests.ConnectionError(

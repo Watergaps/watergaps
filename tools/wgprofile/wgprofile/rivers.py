@@ -1,5 +1,5 @@
-"""Whole rivers, for the public view: every river of the TD watersheds (the dataset's
-endorheic and exorheic stream layers), source to mouth.
+"""Whole rivers, for the public view: the rivers of the TD watersheds (the dataset's
+endorheic and exorheic stream layers) that cross at least one TD, source to mouth.
 
 Per river (``STREAM_INDEX_NO``; each appears twice in the layers, as identical lines):
 - the river bed along its whole length: the lowest ground within ``CHANNEL_M`` of a point
@@ -15,10 +15,8 @@ Long rivers are read in pieces of ``CHUNK_M`` along the line, so no window is la
 """
 from __future__ import annotations
 
-import json
 import math
 import warnings
-from pathlib import Path
 
 import numpy as np
 from pyproj import Geod
@@ -26,13 +24,14 @@ from pyproj import Geod
 from . import __version__
 from .dem import Mosaic
 
-FORMAT = 1
+FORMAT = 2                    # 2: no s_km (even spacing), 4-decimal coordinates, cross-sections relative to a reference
+CODE_REV = 2                  # bump when compute() changes its results: rivers are redone (part of the inputs hash)
 STATION_M = 200
 MAX_STATIONS = 3000
 CHANNEL_M = 90                # river bed: the lowest ground within this of the line
 XS_HALF_M = 4000
 XS_STEP_M = 100
-MAX_XSECS = 400
+MAX_XSECS = 200
 CHUNK_M = 25_000
 # Tiles not on disk are read remotely at about 120 m, from the files' 4x overviews: ~16x
 # fewer bytes (a read fetches whole ~30 km blocks), 4-8x faster; the river bed moves
@@ -105,9 +104,40 @@ def _offsets(lat, east_m, north_m):
     return east_m / (111_320 * np.cos(np.radians(lat))), north_m / 110_540
 
 
+def _ring():
+    """Offsets (m east, m north) of the points whose lowest is the bed at a station."""
+    ang = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    rr = np.array([0.0, CHANNEL_M / 2, CHANNEL_M])
+    return (np.concatenate([[0], (rr[1:, None] * np.cos(ang)).ravel()]),
+            np.concatenate([[0], (rr[1:, None] * np.sin(ang)).ravel()]))
+
+
+def _bed_at(store, lon, lat):
+    """The river bed (lowest ground within CHANNEL_M) at points lon/lat (arrays)."""
+    ring_e, ring_n = _ring()
+    de, dn = _offsets(lat, CHANNEL_M + 200, CHANNEL_M + 200)
+    m = Mosaic(store, float((lon - de).min()), float((lat - dn).min()), float((lon + de).max()), float((lat + dn).max()),
+               remote=True, remote_res_deg=REMOTE_RES_DEG)
+    ce, cn = _offsets(lat[:, None], ring_e[None, :], ring_n[None, :])
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)              # all-NaN rings: no data there
+        return np.nanmin(m.sample(lon[:, None] + ce, lat[:, None] + cn), axis=1)
+
+
+def runs_backwards(coords: np.ndarray, store) -> bool:
+    """Whether a line is drawn mouth first: its first few km lower than its last few (a few
+    points at each end, read before the whole river is, which is then read once)."""
+    s, lon, lat, length = _densify(coords, max(200.0, min(1000.0, _densify(coords, 1000)[3] / 50)))
+    k = max(1, min(len(s) // 4, 10))
+    head, tail = _bed_at(store, lon[:k], lat[:k]), _bed_at(store, lon[-k:], lat[-k:])
+    return bool(np.isfinite(head).any() and np.isfinite(tail).any() and np.nanmedian(head) < np.nanmedian(tail))
+
+
 def compute(river: dict, store) -> dict:
     """One river's profile (see the module doc)."""
     coords = np.asarray(river["coords"], float)
+    if runs_backwards(coords, store):                 # source to mouth: rivers run downhill
+        coords = coords[::-1]
     length = _densify(coords, 1000)[3]
     spacing = max(STATION_M, math.ceil(length / MAX_STATIONS / 50) * 50)
     s, lon, lat, length = _densify(coords, spacing)
@@ -124,10 +154,7 @@ def compute(river: dict, store) -> dict:
     norm[norm == 0] = 1
     lx, ly = -dy / norm, dx / norm                          # left, in metres east / north
     # the bed: lowest of a ring of points around each station
-    ang = np.linspace(0, 2 * np.pi, 12, endpoint=False)
-    rr = np.array([0.0, CHANNEL_M / 2, CHANNEL_M])
-    ring_e = np.concatenate([[0], (rr[1:, None] * np.cos(ang)).ravel()])
-    ring_n = np.concatenate([[0], (rr[1:, None] * np.sin(ang)).ravel()])
+    ring_e, ring_n = _ring()
     every = max(1, int(math.ceil(max(1000, length / MAX_XSECS) / spacing)))
     xs_idx = list(range(0, n, every))
     if xs_idx[-1] != n - 1:
@@ -154,12 +181,7 @@ def compute(river: dict, store) -> dict:
             for side, store_ in ((1, xl), (-1, xr)):
                 oe, on = _offsets(lat[i], side * lx[i] * offs, side * ly[i] * offs)
                 store_[i] = m.sample(lon[i] + oe, lat[i] + on)
-    # source to mouth: rivers run downhill (the lines are mostly drawn that way; check)
-    head, tail = bed[: max(1, n // 20)], bed[-max(1, n // 20):]
-    if np.isfinite(head).any() and np.isfinite(tail).any() and np.nanmedian(head) < np.nanmedian(tail):
-        river = dict(river, coords=river["coords"][::-1])
-        return compute(river, store)
-    ints = lambda a: [None if not np.isfinite(v) else int(round(float(v))) for v in a]
+    ints = lambda a, z=0: [None if not np.isfinite(v) else int(round(float(v) - z)) for v in a]
     fin = bed[np.isfinite(bed)]
     # source and mouth: the first / last km that has data (a river can start or end where
     # the DEM has none: a mouth over open water, a source over a withheld tile)
@@ -172,17 +194,26 @@ def compute(river: dict, store) -> dict:
             if arr is not None and np.isfinite(arr).any():
                 top = max(top, float(np.nanmax(arr)))
     m_ = river["meta"]
-    tip = lambda i, side: [round(float(lon[i] + _offsets(lat[i], side * lx[i] * XS_HALF_M, 0)[0]), 5),
-                           round(float(lat[i] + _offsets(lat[i], 0, side * ly[i] * XS_HALF_M)[1]), 5)]
+    tip = lambda i, side: [round(float(lon[i] + _offsets(lat[i], side * lx[i] * XS_HALF_M, 0)[0]), 4),
+                           round(float(lat[i] + _offsets(lat[i], 0, side * ly[i] * XS_HALF_M)[1]), 4)]
+
+    # each cross-section's heights relative to a reference (the bed there, else its lowest
+    # point): short numbers; wgp-core.expand restores them
+    def ref(i):
+        if np.isfinite(bed[i]):
+            return int(round(float(bed[i])))
+        both = np.concatenate([xl[i], xr[i]])
+        return int(round(float(np.nanmin(both)))) if np.isfinite(both).any() else 0
     drop = None if src is None or mouth is None else round(src - mouth)
     return {
         "format": FORMAT, "kind": "river", "id": river["id"], "meta": m_,
-        "dem": LABEL, "generator": f"wgprofile {__version__}", "station_m": spacing,
-        "s_km": [round(float(v) / 1000, 2) for v in s],
-        "lon": [round(float(v), 5) for v in lon], "lat": [round(float(v), 5) for v in lat],
+        "dem": LABEL, "generator": f"wgprofile {__version__}",
+        "station_m": spacing,                     # stations every station_m from the source; the last at len_km
+        "lon": [round(float(v), 4) for v in lon], "lat": [round(float(v), 4) for v in lat],
         "bed": ints(bed),
         "xsec": {"offsets_m": [int(o) for o in offs],
-                 "rows": [{"i": i, "l": ints(xl[i]), "r": ints(xr[i]), "tip_l": tip(i, 1), "tip_r": tip(i, -1)} for i in xs_idx]},
+                 "rows": [{"i": i, "z": ref(i), "l": ints(xl[i], ref(i)), "r": ints(xr[i], ref(i)),
+                           "tip_l": tip(i, 1), "tip_r": tip(i, -1)} for i in xs_idx]},
         "summary": {"len_km": round(length / 1000, 1), "src": None if src is None else round(src), "mouth": None if mouth is None else round(mouth),
                     "drop": drop, "grad": None if drop is None or length < 1 else round(drop / (length / 1000), 2),
                     "endo": bool(m_.get("ENDORHEIC")), "rank": m_.get("STREAM_RANK"), "tds": river.get("tds", 0), "top": round(top)},
@@ -195,8 +226,3 @@ def list_row(prof: dict) -> dict:
     return {"id": prof["id"], "name": m.get("RIVER_NAME") or m.get("NAME") or None, "main": m.get("MAIN_RIV_NAME"),
             "basin": m.get("MAIN_BAS_NAME"), "cont": m.get("CONTINENT"),
             "lon": prof["lon"][len(prof["lon"]) // 2], "lat": prof["lat"][len(prof["lat"]) // 2], **sm}
-
-
-def write(out: Path, prof: dict, slug_: str) -> None:
-    from .net import write_atomic
-    write_atomic(out / "rivers" / f"{slug_}.json", json.dumps(prof, separators=(",", ":")))

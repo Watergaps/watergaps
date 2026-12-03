@@ -23,13 +23,17 @@
             /* Right side: Sidebar Column */
             /* the description: a wide, short strip between the title box and the search / layers buttons */
             #abstract-box { left: 332px; right: 128px; top: 10px; width: auto; max-width: 760px; box-sizing: border-box; padding: 7px 12px; }
-            #abstract-box p { display: inline; }
-            #abstract-box .disclaimer { display: inline !important; margin: 0 0 0 6px !important; padding: 0 !important; border: 0 !important; }
-            @media (max-width: 900px) { #abstract-box { display: none; } }
-            #abstract-box p { margin: 0; font-size: 11px; color: #444; line-height: 1.4; }
-            #abstract-box .disclaimer { display: block; margin-top: 6px; font-style: italic; font-size: 12px; color: #8e44ad; border-top: 1px solid #eee; padding-top: 4px; }
+            #abstract-box p { display: inline; margin: 0; font-size: 11px; color: #444; line-height: 1.4; }
+            #abstract-box .disclaimer { display: inline; margin: 0 0 0 6px; font-style: italic; font-size: 12px; color: #8e44ad; }
             #abstract-box .disclaimer a { color: #8e44ad; text-decoration: underline; font-weight: 600; }
             #abstract-box .disclaimer a:hover { color: #5e2d79; }
+            /* Narrow screens: no room beside the title for the description, but the "work in
+               progress / leave feedback" note stays, under the title box, beside the zoom buttons */
+            @media (max-width: 900px) {
+                #abstract-box { left: 52px; right: auto; top: 96px; width: 270px; padding: 4px 10px; }
+                #abstract-box p { display: none; }
+                #abstract-box .disclaimer { margin: 0; font-size: 11px; }
+            }
             
             #search-container {
                 position: absolute;
@@ -373,8 +377,8 @@
         loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle');
         loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
 
-        // The layers panel, the description and the search start folded away: the ≡
-        // button, the ⓘ next to the title and the 🔍 button (or the / key) open them.
+        // The layers panel and the search start folded away: the ≡ button and the 🔍
+        // button (or the / key) open them.
         (function () {
             var sc = document.getElementById('search-container'), si = document.getElementById('search-input');
             // The search box and the layers panel share the top-right corner: opening one closes the other.
@@ -414,7 +418,7 @@
 
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
-        <script src="wgp-core.js?v=2026-12-03.6"></script>
-        <script src="profile.js?v=2026-12-03.7"></script>
+        <script src="wgp-core.js?v=2026-12-03.8"></script>
+        <script src="profile.js?v=2026-12-03.9"></script>
     </body>
 </html>

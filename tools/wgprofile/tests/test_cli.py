@@ -5,7 +5,6 @@ import sys
 import pytest
 
 from wgprofile import cli
-from wgprofile.net import write_atomic
 
 
 # ---- push: data, then the index files, then prune; never wipes the bucket
@@ -36,9 +35,11 @@ def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
         assert "/" + f in index
     assert "--include" not in data and "--exclude" not in index        # index step: only the index files
     for c in (data, prune):
-        for pat in ("/.index.json", "*.tmp", "*.part"):
+        for pat in ("*.tmp", "*.part"):
             assert pat in c                                             # never published
     assert prune[prune.index("--max-delete") + 1] == "100"
+    # all published from the compressed copy, marked as such
+    assert all(c[2] == str(tmp_path / ".gz") and "Content-Encoding: gzip" in c for c in calls)
     assert all("--s3-no-check-bucket" in c for c in calls)
 
 
@@ -101,3 +102,34 @@ def test_the_lock_is_released_when_a_run_fails(tmp_path):
         with cli.RunLock(tmp_path):
             sys.exit(2)
     assert not (tmp_path / "wgprofile.lock").exists()
+
+
+def test_the_published_copy_is_compressed_and_only_changed_files_are_redone(tmp_path):
+    import gzip
+    import os
+    out = tmp_path
+    (out / "rivers").mkdir()
+    (out / "rivers" / "r_1_1.json").write_text('{"a": 1}' * 500)
+    (out / "manifest.json").write_text('{"count": 1}')
+    (out / ".index.json").write_text("{}")                             # local only
+    g = cli.gz_mirror(out)
+    assert sorted(str(p.relative_to(g)) for p in g.rglob("*.json")) == ["manifest.json", "rivers/r_1_1.json"]
+    first = (g / "rivers" / "r_1_1.json").read_bytes()
+    assert gzip.decompress(first) == (out / "rivers" / "r_1_1.json").read_bytes() and len(first) < 100
+    t0 = (g / "rivers" / "r_1_1.json").stat().st_mtime_ns
+    cli.gz_mirror(out)                                                 # unchanged: not rewritten
+    assert (g / "rivers" / "r_1_1.json").stat().st_mtime_ns == t0
+    (out / "rivers" / "r_1_1.json").unlink()                           # gone: its copy goes too
+    cli.gz_mirror(out)
+    assert not (g / "rivers" / "r_1_1.json").exists()
+    # same contents, same bytes (no timestamp): rclone's checksums skip it
+    (out / "rivers" / "r_1_1.json").write_text('{"a": 1}' * 500)
+    os.utime(out / "rivers" / "r_1_1.json", None)
+    cli.gz_mirror(out)
+    assert (g / "rivers" / "r_1_1.json").read_bytes() == first
+
+
+def test_a_compressed_published_manifest_is_counted(monkeypatch):
+    import gzip
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: _Done(0, gzip.compress(b'{"count": 7858}', mtime=0)))
+    assert cli._published_count("r2:b/rivers/v1") == 7858

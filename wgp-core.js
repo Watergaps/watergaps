@@ -18,16 +18,34 @@
   function riverName(name, osm, main) { return name || osm || (main ? 'Tributary of the ' + main : 'Unnamed river'); }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+  // ---------------------------------------------------------------- profiles
+  // A profile as the page draws it, from the compact form the pipeline writes (format 2):
+  // s_km (km from the source) from the even station spacing, the last station at the
+  // river's length; each cross-section's heights from its reference z. Format 1 profiles
+  // (s_km stored, heights absolute) pass through. Returns d, filled in.
+  function expand(d) {
+    if (!d.s_km) {
+      var n = d.lon.length, step = d.station_m / 1000, len = d.summary && d.summary.len_km;
+      d.s_km = d.lon.map(function (_, i) { return Math.round(i * step * 100) / 100; });
+      if (n > 1 && len != null) d.s_km[n - 1] = len;
+    }
+    (d.xsec && d.xsec.rows || []).forEach(function (r) {
+      if (r.z == null) return;
+      var add = function (v) { return v == null ? null : v + r.z; };
+      r.l = r.l.map(add); r.r = r.r.map(add); delete r.z;
+    });
+    return d;
+  }
+
   // ---------------------------------------------------------------- links
   // ?river=<STREAM_INDEX_NO> opens that river. The rest of the state a link can carry:
   //   &sea=<m>  the sea level   &x=<from>,<to>  the profile zoomed to that stretch (km)
   //   &list=1  the river list open (&area=, &rg=, &sort=)   &h=<tray height px>   &u=ft
   var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u'];
-  // A link to river `id` from the page at `href`, with state `st` (keys not in st are
-  // removed, and an older link's td=; other parameters, e.g. ?rivers=, are kept).
+  // A link to river `id` (none: the map alone) from the page at `href`, with state `st`
+  // (keys not in st are removed; other parameters, e.g. ?rivers=, are kept).
   function riverLink(href, id, st) {
     var u = new URL(href), q = u.searchParams;
-    q.delete('td');
     LINK_KEYS.forEach(function (k) { q.delete(k); });
     if (id) q.set('river', id);
     LINK_KEYS.forEach(function (k) { if (k !== 'river' && st && st[k] != null) q.set(k, st[k]); });
@@ -38,11 +56,22 @@
   // (rivers.slug: "70598017 - 1" -> "r_70598017_1").
   function slug(id) { return 'r_' + String(id).replace(/\s+/g, '').split('-').filter(Boolean).join('_'); }
   // What a link asks of the river it opens: {x: [from, to] or null, sea: m asl or null}
-  // (below 0 for a river that ends below today's sea level).
+  // (below 0 for a river that ends below today's sea level; kept within -500 m, the
+  // lowest land, and SEA_MAX, above the highest).
+  var SEA_MAX = 9000;
   function parseLink(search) {
     var q = new URLSearchParams(search), x = (q.get('x') || '').split(',').map(Number);
     var sea = q.get('sea') == null || q.get('sea') === '' ? NaN : +q.get('sea');
-    return { x: x.length === 2 && x.every(isFinite) && x[1] > x[0] ? x : null, sea: isFinite(sea) ? sea : null };
+    return { x: x.length === 2 && x.every(isFinite) && x[1] > x[0] ? x : null,
+             sea: isFinite(sea) ? Math.max(-500, Math.min(SEA_MAX, sea)) : null };
+  }
+  // The stretch of the profile to show: a link's zoom (x) within the river, else all of it
+  // (a zoom outside the river, e.g. after the data changed, shows the whole river).
+  function viewFor(sKm, x) {
+    var all = [sKm[0], sKm[sKm.length - 1]];
+    if (!x) return all;
+    var v = [Math.max(all[0], x[0]), Math.min(all[1], x[1])];
+    return v[1] - v[0] > 0.01 ? v : all;
   }
 
   // ---------------------------------------------------------------- the river list
@@ -94,7 +123,8 @@
   }
 
   return {
-    niceTicks: niceTicks, riverName: riverName, esc: esc, LINK_KEYS: LINK_KEYS, riverLink: riverLink, parseLink: parseLink, slug: slug,
+    niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
+    parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
   };

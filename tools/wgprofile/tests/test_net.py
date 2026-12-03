@@ -119,17 +119,6 @@ def test_retry_backs_off_then_gives_up_but_not_on_not_found(monkeypatch):
         net.retry(lambda: (_ for _ in ()).throw(net.NotFound("x")), "x", log=lambda *a: None)
 
 
-def test_tile_head_must_be_200_before_downloading(monkeypatch, tmp_path):
-    from wgprofile import dem
-    monkeypatch.setattr(net, "_sleep_backoff", lambda *a, **k: None)
-    answers = iter([503, 503, 404])
-
-    class R:
-        def __init__(self, code):
-            self.status_code, self.headers = code, {}
-    monkeypatch.setattr(dem.requests, "head", lambda *a, **k: R(next(answers)))
-    with pytest.raises(net.NotFound):                     # 503 twice is retried, then the 404 is final
-        dem.TileStore(tmp_path, log=lambda *a: None).fetch("Copernicus_DSM_COG_10_N45_00_E006_00_DEM")
 
 
 def test_write_atomic_cleans_up_a_failed_write(tmp_path, monkeypatch):

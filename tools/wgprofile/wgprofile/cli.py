@@ -1,7 +1,7 @@
 """wgprofile: whole-river profiles for the public map (watergaps.com).
 
-    wgprofile rivers [--continent ..] [--ids ..]   every river of the TD watersheds, source to
-                                                   mouth, into out_rivers/ (see rivers.py);
+    wgprofile rivers [--continent ..] [--ids ..]   every river with a TD, source to mouth,
+                                                   into out_rivers/ (see rivers.py);
                                                    safe to interrupt and rerun
     wgprofile push   REMOTE                        rclone sync out_rivers/ to e.g. r2:bucket/rivers/v1
 
@@ -194,7 +194,15 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
     rec = json.loads(Path(rec_path).read_text())
     t0 = time.time()
     try:
-        prof = compute(rec, stores(Path(data), log=lambda *a: None)["cop30"])
+        store = stores(Path(data), log=lambda *a: None)["cop30"]
+        for attempt, wait in enumerate(NET_WAITS_S + (None,)):
+            try:
+                prof = compute(rec, store)
+                break
+            except Exception as e:                        # a dropped connection: wait, then again
+                if wait is None or not _network_error(e):
+                    raise
+                time.sleep(wait)
         prof["inputs_hash"] = rec["hash"]
         text = json.dumps(prof, separators=(",", ":"))
         write_atomic(Path(out) / "rivers" / f"{rec['slug']}.json", text)
@@ -203,6 +211,15 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
     except Exception as e:
         return {"id": rec["id"], "slug": rec["slug"], "status": "error", "reason": f"{type(e).__name__}: {e}",
                 "trace": traceback.format_exc()[-1500:]}
+
+
+NET_WAITS_S = (15, 60)   # a river whose terrain read fails on the network is tried again after these
+
+
+def _network_error(e: Exception) -> bool:
+    """A remote read that failed on the network (DNS, a dropped or empty reply, a timeout)."""
+    s = f"{type(e).__name__}: {e}"
+    return "RasterioIOError" in s and any(k in s for k in ("CURL", "Read failed", "vsicurl", "HTTP", "timed out"))
 
 
 def _sha(b: bytes) -> str:
@@ -257,8 +274,8 @@ def _write_index(out: Path, idx: dict) -> None:
 
 
 def cmd_rivers(a):
-    """Whole rivers for the public view (rivers.py): every river of the TD watersheds,
-    source to mouth, into out_rivers/ (rivers/<slug>.json, rivers.json, manifest.json).
+    """Whole rivers for the public view (rivers.py): every river of the TD watersheds that
+    crosses at least one TD, source to mouth, into out_rivers/ (rivers/<slug>.json, rivers.json, manifest.json).
     The index lists every river with a profile, whatever this run selected: a run of a
     few rivers, or a failed recompute, leaves the others listed as they were."""
     import hashlib
@@ -267,16 +284,22 @@ def cmd_rivers(a):
     out = a.out
     keep_awake()
     with RunLock(a.data):
-        lay = fetch_layers(a.data, log=log)
+        lay = fetch_layers(a.data, refresh=a.refresh_layers, log=log)
         allrecs = RV.load_rivers({"endo": lay["endo"], "exo": lay["exo"], "reach": lay["reach"]})
-        params = json.dumps([RV.FORMAT, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.XS_HALF_M, RV.XS_STEP_M, RV.MAX_XSECS])
+        # only rivers with a TD: the list is for stepping from TD to TD (a profile of a river
+        # without one, from an earlier run, is removed below like a river gone from the dataset)
+        allrecs = [r for r in allrecs if r["tds"]]
+        params = json.dumps([RV.FORMAT, RV.CODE_REV, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.XS_HALF_M,
+                             RV.XS_STEP_M, RV.MAX_XSECS, RV.REMOTE_RES_DEG])
         for r in allrecs:
             r["hash"] = hashlib.sha1((json.dumps([r["coords"], r["meta"], r["tds"]], sort_keys=True) + params).encode()).hexdigest()[:16]
         known = {r["id"]: r for r in allrecs}
         idx = _load_index(out, known)
-        gone = [i for i in idx if i not in known]           # no longer in the dataset
+        gone = [i for i in idx if i not in known]           # no longer in the dataset, or no TD
         for i in gone:
             (out / "rivers" / f"{idx.pop(i)['slug']}.json").unlink(missing_ok=True)
+        if gone:
+            _write_index(out, idx)                           # the list no longer offers them
         recs = allrecs
         if a.continent:
             recs = [r for r in recs if r["meta"].get("CONTINENT") in a.continent]
@@ -289,7 +312,7 @@ def cmd_rivers(a):
             (recdir / f"{r['slug']}.json").write_text(json.dumps(r))
         workers = a.workers or default_workers()
         log(f"rivers: {len(recs):,} selected, {len(todo):,} to compute ({len(recs) - len(todo):,} up to date), "
-            f"{workers} workers" + (f"; {len(gone)} no longer in the dataset, removed" if gone else ""))
+            f"{workers} workers" + (f"; {len(gone)} no longer published (gone from the dataset, or no TD), removed" if gone else ""))
         jobs = [((str(recdir / f"{r['slug']}.json"), str(a.data), str(out)), {"id": r["id"], "slug": r["slug"]}) for r in todo]
         err, t0, km = 0, time.time(), 0.0
         for k, res in enumerate(_pool_results(_river_one, jobs, workers), 1):
@@ -315,15 +338,44 @@ def cmd_rivers(a):
 
 def _published_count(remote: str) -> int | None:
     """How many rivers the published manifest lists (None if there is none yet)."""
+    import gzip
     r = subprocess.run(["rclone", "cat", remote.rstrip("/") + "/manifest.json", "--s3-no-check-bucket"],
-                       capture_output=True, text=True)
+                       capture_output=True)
     try:
         if r.returncode != 0:
             return None
-        m = json.loads(r.stdout)
+        raw = r.stdout if isinstance(r.stdout, bytes) else str(r.stdout).encode()
+        m = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)   # published compressed
         return m["count"] if "count" in m else len(m.get("profiles", {}))
     except (ValueError, KeyError, TypeError):
         return None
+
+
+GZ = ".gz"               # local only: the published copy of out/, gzip-compressed (see gz_mirror)
+
+
+def gz_mirror(out: Path) -> Path:
+    """out/.gz/: every JSON file of out/ compressed, the copy that is published (with
+    Content-Encoding: gzip, which R2 serves and browsers decompress: a river's profile
+    goes from ~145 KB to ~40 KB, the list from ~2 MB to ~0.4 MB). Only files newer than
+    their copy are compressed, without a timestamp, so an unchanged file compresses to the
+    same bytes and rclone's checksums skip it. Copies whose file is gone are removed."""
+    import gzip
+    dst = out / GZ
+    want = set()
+    for f in out.rglob("*.json"):
+        rel = f.relative_to(out)
+        if rel.parts[0] == GZ or rel.name == INDEX:
+            continue
+        want.add(rel)
+        g = dst / rel
+        if not g.exists() or g.stat().st_mtime_ns < f.stat().st_mtime_ns:
+            write_atomic(g, gzip.compress(f.read_bytes(), compresslevel=9, mtime=0))
+    for g in list(dst.rglob("*.json")) if dst.exists() else []:
+        if g.relative_to(dst) not in want:
+            g.unlink()
+    return dst
+
 
 def cmd_push(a):
     if not shutil.which("rclone"):
@@ -344,16 +396,18 @@ def cmd_push(a):
               "--s3-no-check-bucket"]
     if a.dry_run:
         common.append("--dry-run")
+    # everything is published compressed, from out/.gz/
+    src = str(gz_mirror(a.out))
+    common += ["--header-upload", "Content-Encoding: gzip", "--header-upload", "Content-Type: application/json"]
+    keep_local = ["--exclude", "*.tmp", "--exclude", "*.part"]
     # 1. the data (one profile per river), without the index files; nothing is deleted yet
-    keep_local = ["--exclude", "/" + INDEX,                              # never published
-                  "--exclude", "*.tmp", "--exclude", "*.part"]
-    data = ["rclone", "copy", str(a.out), a.remote] + keep_local + \
+    data = ["rclone", "copy", src, a.remote] + keep_local + \
            [x for f in INDEX_FILES for x in ("--exclude", "/" + f)] + common
     # 2. the index files
-    index = ["rclone", "copy", str(a.out), a.remote] + [x for f in INDEX_FILES for x in ("--include", "/" + f)] + common
+    index = ["rclone", "copy", src, a.remote] + [x for f in INDEX_FILES for x in ("--include", "/" + f)] + common
     # 3. then remove what out/ no longer has (the index no longer points to it)
     #    at most --max-delete files: rclone stops with an error past that
-    prune = ["rclone", "sync", str(a.out), a.remote, "--max-delete", str(a.max_delete)] + keep_local + common
+    prune = ["rclone", "sync", src, a.remote, "--max-delete", str(a.max_delete)] + keep_local + common
     for cmd in (data, index, prune):
         print(" ".join(cmd), flush=True)
         rc = subprocess.call(cmd)
@@ -376,6 +430,8 @@ def main(argv=None):
     s.add_argument("--workers", type=int, default=None,
                    help=f"worker processes (default: spare cores, at most one per {GB_PER_WORKER} GB of memory)")
     s.add_argument("--force", action="store_true", help="recompute every river")
+    s.add_argument("--refresh-layers", action="store_true",
+                   help="download the dataset's layers again (after the dataset is updated); otherwise the cached copies are used")
     s = sub.add_parser("push")
     s.add_argument("remote")
     s.add_argument("--dry-run", action="store_true")

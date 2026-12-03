@@ -1,8 +1,9 @@
 # wgprofile: river profiles for watergaps.com
 
-Precomputes an elevation profile for every river of the TD watersheds: the dataset's
-`TD watersheds exorheic streams` and `endorheic streams` layers, 7,860 rivers, source to
-mouth. The site's `profile.js` lists them (☰ Rivers) and shows a river in a tray along the
+Precomputes an elevation profile for every river of the TD watersheds that crosses at least
+one TD: from the dataset's `TD watersheds exorheic streams` and `endorheic streams` layers
+(7,860 rivers), the 5,196 with a TD on them, source to mouth. Rivers without a TD are left out
+so the list steps from TD to TD. The site's `profile.js` lists them (☰ Rivers) and shows a river in a tray along the
 bottom of the map: its profile, a cross-section of the valley, and a sea level to raise.
 
 The lake and pour-point tools (flood test, candidate gaps, review, link previews) are on the
@@ -22,22 +23,28 @@ The lake and pour-point tools (flood test, candidate gaps, review, link previews
 ```sh
 cd tools/wgprofile
 python3 -m pip install -e .
-wgprofile --data /path/to/data rivers               # every river; --continent NA, --ids '70598017 - 1'
+wgprofile --data /path/to/data rivers               # every river with a TD; --continent NA, --ids '70598017 - 1'
 wgprofile push r2:<bucket>/rivers/v1                # rclone remote; see below
 ```
 
-`rivers` is safe to interrupt and run again: each profile records a hash of its inputs and is
-redone only when they change. Stopping a run (Ctrl-C, `kill`) also stops its workers. One run at
+`rivers` is safe to interrupt and run again: each profile records a hash of its inputs, the
+settings and `rivers.CODE_REV` (bump it when a change to `compute()` changes its results), and is
+redone only when one of them changes. `--force` redoes everything; `--refresh-layers` downloads
+the dataset's layers again (otherwise the cached copies are used). Stopping a run (Ctrl-C, `kill`) also stops its workers. One run at
 a time per data folder (`<data>/wgprofile.lock`); a lock left by a run that died is taken over.
-Remote reads time out and retry, so a network drop doesn't hang a worker. Workers: one per spare
+Remote reads time out and retry, so a network drop doesn't hang a worker, and a river whose read
+still fails on the network is tried twice more (after 15 s and 60 s). Workers: one per spare
 core, at most one per 2 GB of memory and 6 in all (each peaks at about 0.4 GB; the reads are
 network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so just run it again.
 
 ## Per river (`rivers.py`)
 - **River bed** every 200 m (coarser for long rivers, so none has more than 3,000 points): the
   lowest ground within 90 m of the line.
-- **Orientation**: source to mouth (a line drawn the other way is turned round by its elevation).
-- **Cross-sections**, ±4 km in 100 m steps, at most 400 per river.
+- **Orientation**: source to mouth (a line drawn the other way is turned round, decided from a
+  few points at each end before the river is read).
+- **Cross-sections**, ±4 km in 100 m steps, at most 200 per river.
+- **Source and mouth**: the first / last km that has data (a river can start or end over open
+  water or a tile Copernicus withholds: Armenia, Azerbaijan).
 - **Summary** for the list: length, source and mouth elevation, drop, gradient, endorheic or not,
   trunk or tributary, TDs on it, and the highest ground seen (the sea-level slider's top).
 
@@ -45,10 +52,12 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
 - `manifest.json`: a few bytes, read on every visit: `{version, count}`. The version is a hash of
   every profile's contents; the page puts it on each profile's URL, so a changed profile is
   never served from a cache.
-- `rivers.json`: one summary row per river (~2 MB for 7,860), loaded only when the list is
+- `rivers.json`: one summary row per river (~1.3 MB for 5,196), loaded only when the list is
   opened (or ◀ ▶ used).
-- `rivers/<slug>.json`: one profile per river (median ~145 KB), named from its id
-  (`"70598017 - 1"` → `r_70598017_1.json`; the page does the same).
+- `rivers/<slug>.json`: one profile per river, named from its id (`"70598017 - 1"` →
+  `r_70598017_1.json`; the page does the same). Format 2: stations evenly spaced (`station_m`,
+  no distances stored), coordinates to 4 decimals (~11 m), each cross-section's heights relative
+  to its `z`; `wgp-core.js expand()` restores them.
 - `.index.json` (local, not published): what `out_rivers/` holds, so a run needn't read every
   profile. The index files always list every river with a profile, whatever a run selected:
   `--ids` or `--continent` runs, or a failed recompute, leave the others listed. Rebuilt from the
@@ -73,6 +82,9 @@ else.
    first (`manifest.json`, `rivers.json`), then removing what `out_rivers/` no longer has (at most
    `--max-delete`, default 100). It refuses if `out_rivers/` lists under 90% of the published
    rivers (`--allow-shrink` to override). `--dry-run` shows what it would do.
+   Everything is published gzip-compressed (`Content-Encoding: gzip`, which R2 serves and browsers
+   undo): a local copy in `out_rivers/.gz/` is kept up to date and uploaded, so only changed files
+   go up. A profile is ~3-4x smaller on the wire, the list ~5x.
 
 ## Releasing a change to profile.js
 `index.html` loads `profile.js?v=<version>` (and `wgp-core.js`): bump the version whenever they

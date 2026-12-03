@@ -199,3 +199,44 @@ test('the map popup offers the river profile', async ({ page }) => {
   await expect(page.locator('#wgp-title')).toHaveText('Backwards — river profile');
   expect(new URL(page.url()).searchParams.get('river')).toBe(R2);
 });
+
+test('the map popup offers no profile for a river without a TD', async ({ page }) => {
+  await page.goto(url(null));
+  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'pp'; document.body.appendChild(d); WGProfile.decoratePopup({ STREAM_INDEX_NO: '4 - 1' }, d); });
+  await expect(page.locator('#pp .popup-actions')).toHaveCount(0);           // removed once the list is in
+  await expect(page.locator('#pp .popup-profile-btn')).toHaveCount(0);
+});
+
+test('closing takes the river out of the address, and Back brings it back', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.locator('#wgp-close').click();
+  await expect(page.locator('#wgp')).toBeHidden();
+  expect(new URL(page.url()).searchParams.get('river')).toBeNull();
+  await page.goBack();
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+});
+
+test('a copied link carries the tray height only once you have set it', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  expect((await copied(page)).get('h')).toBeNull();
+  const box = await page.locator('#wgp-resize').boundingBox();
+  await page.mouse.move(box.x + 50, box.y + 4); await page.mouse.down();
+  await page.mouse.move(box.x + 50, box.y - 60); await page.mouse.up();
+  expect(+(await copied(page)).get('h')).toBeGreaterThan(300);
+});
+
+test('in feet, ten presses of + are exactly 100 ft', async ({ page }) => {
+  await page.goto(url(R1, '&u=ft'));
+  await expect(page.locator('#wgp-sea-v')).toContainText('ft above today');
+  for (let i = 0; i < 10; i++) await page.locator('#wgp-sea-up').click();
+  await expect(page.locator('#wgp-sea-v')).toHaveText('+100 ft above today');
+});
+
+test('a link zoomed outside the river shows all of it; a huge sea level is capped', async ({ page }) => {
+  await page.goto(url(R1, '&x=500,600&sea=999999'));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await expect(page.locator('.wgp-zoomout')).toBeHidden();                 // the whole river
+  expect(+(await page.locator('#wgp-sea').inputValue())).toBeLessThanOrEqual(9000);
+});

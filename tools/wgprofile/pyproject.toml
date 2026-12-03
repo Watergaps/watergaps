@@ -25,7 +25,7 @@ source = ["wgprofile"]
 omit = ["wgprofile/__main__.py"]
 
 [tool.coverage.report]
-fail_under = 70        # raise as coverage grows; CI fails if it drops below
+fail_under = 80        # raise as coverage grows; CI fails if it drops below
 
 [project.scripts]
 wgprofile = "wgprofile.cli:main"

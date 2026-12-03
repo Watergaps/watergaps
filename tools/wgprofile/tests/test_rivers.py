@@ -51,11 +51,15 @@ def make_world(tmp_path):
         # drawn from the mouth up: the pipeline turns it round
         {"STREAM_INDEX_NO": "2 - 1", "RIVER_NAME": "Backwards", "ENDORHEIC": 0, **meta,
          "geometry": LineString([(6.9, 45.5), (6.4, 45.5)])},
+        # no TD on it: not published
+        {"STREAM_INDEX_NO": "4 - 1", "RIVER_NAME": "No Gap Creek", "ENDORHEIC": 0, **meta,
+         "geometry": LineString([(6.1, 45.2), (6.4, 45.2)])},
     ]
     endo = [{"STREAM_INDEX_NO": "3 - 1", "RIVER_NAME": None, "MAIN_RIV_NAME": "Down River", "ENDORHEIC": 1,
              **dict(meta, STREAM_RANK="Tributary"), "geometry": LineString([(6.8, 45.5), (7.4, 45.5)])}]
-    reach = [{"TD_INDEX_NO": f"1 - 1 - {k} - Poss TD", "STREAM_INDEX_NO": "1 - 1",
-              "geometry": LineString([(6.3, 45.5), (6.4, 45.5)])} for k in (1, 2)]
+    reach = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid,
+              "geometry": LineString([(6.3, 45.5), (6.4, 45.5)])} for sid, ks in (("1 - 1", (1, 2)), ("2 - 1", (1,)), ("3 - 1", (1,)))
+             for k in ks]
     write = lambda rows, key: gpd.GeoDataFrame(rows, crs="EPSG:4326").to_file(data / "layers" / LAYERS[key], driver="FlatGeobuf")
     write(exo, "exo"); write(endo, "endo"); write(reach, "reach")
     return data
@@ -71,9 +75,9 @@ def world(tmp_path_factory):
 
 def test_each_river_once_with_its_attributes_and_tds(world):
     _, R = world
-    assert sorted(R) == ["1 - 1", "2 - 1", "3 - 1"]
+    assert sorted(R) == ["1 - 1", "2 - 1", "3 - 1", "4 - 1"] and R["4 - 1"]["tds"] == 0
     assert R["1 - 1"]["meta"]["RIVER_NAME"] == "Down River" and R["1 - 1"]["tds"] == 2
-    assert R["3 - 1"]["meta"]["ENDORHEIC"] == 1 and R["3 - 1"]["tds"] == 0
+    assert R["3 - 1"]["meta"]["ENDORHEIC"] == 1 and R["3 - 1"]["tds"] == 1
     assert R["1 - 1"]["slug"] == slug("1 - 1") == "r_1_1"
 
 
@@ -86,16 +90,24 @@ def test_a_river_from_source_to_mouth_with_its_summary(world):
     assert abs(sm["grad"] - sm["drop"] / sm["len_km"]) < 0.05
     assert sm["top"] > sm["src"] + 30 and sm["endo"] is False and sm["tds"] == 2   # the valley walls by the source count
     bed = [b for b in p["bed"] if b is not None]
-    assert len(bed) == len(p["s_km"]) and bed[0] > bed[-1]
-    assert p["station_m"] == 200 and len(p["xsec"]["rows"]) >= 60
+    assert len(bed) == len(p["lon"]) == len(p["lat"]) and bed[0] > bed[-1] and "s_km" not in p   # format 2
+    assert p["station_m"] == 200 and len(p["xsec"]["rows"]) >= 60 and p["format"] == 2
     row = p["xsec"]["rows"][10]
-    assert len(row["l"]) == len(row["r"]) == len(p["xsec"]["offsets_m"]) and row["l"][-1] > p["bed"][row["i"]] + 30   # the wall 4 km out
+    # heights relative to the row's reference, here the bed: the wall 4 km out is ~35 m above it
+    assert row["z"] == p["bed"][row["i"]] and len(row["l"]) == len(row["r"]) == len(p["xsec"]["offsets_m"]) and row["l"][-1] > 30
+    assert all(len(str(v).split(".")[-1]) <= 4 for v in p["lon"][:50] + row["tip_l"])    # 4 decimals (~11 m)
 
 
-def test_a_line_drawn_from_the_mouth_is_turned_round(world):
+def test_a_line_drawn_from_the_mouth_is_turned_round_and_read_once(world, monkeypatch):
+    import wgprofile.rivers as RV
     data, R = world
+    reads = []
+    real = RV.Mosaic
+    monkeypatch.setattr(RV, "Mosaic", lambda *a, **k: reads.append(a[1:5]) or real(*a, **k))
     p = compute(R["2 - 1"], TileStore(data, log=lambda *a: None))
     assert p["lon"][0] < p["lon"][-1] and p["summary"]["src"] > p["summary"]["mouth"]
+    # two small probes (one per end), then the river once: 39 km in two 25 km pieces
+    assert len(reads) == 2 + 2
 
 
 def test_a_river_ending_inland(world):
@@ -201,3 +213,50 @@ def test_a_river_ending_where_there_is_no_terrain(world):
     rec = dict(R["1 - 1"], coords=[[6.05, 45.5], [6.95, 45.5], [8.3, 45.5]])
     sm = compute(rec, TileStore(data, log=lambda *a: None))["summary"]
     assert sm["mouth"] is not None and sm["drop"] is not None and sm["mouth"] < 0   # the hollow, before the gap
+
+
+def test_a_network_error_is_tried_again_and_other_errors_are_not(tmp_path, monkeypatch):
+    import rasterio.errors
+    import wgprofile.rivers as RV
+    monkeypatch.setattr(cli, "NET_WAITS_S", (0, 0))
+    rec = tmp_path / "r.json"
+    rec.write_text(json.dumps({"id": "1 - 1", "slug": "r_1_1", "hash": "h", "coords": [[6, 45], [6.1, 45]], "meta": {}}))
+    calls = []
+
+    def flaky(r, store):
+        calls.append(1)
+        if len(calls) < 3:
+            raise rasterio.errors.RasterioIOError("CURL error: Could not resolve host: copernicus-dem-30m.s3.amazonaws.com")
+        return {"id": r["id"], "meta": {}, "lon": [6, 6.1], "lat": [45, 45],
+                "summary": {"len_km": 8, "src": 1, "mouth": 0, "drop": 1, "grad": 0.1, "endo": False, "rank": None, "tds": 0, "top": 1}}
+    monkeypatch.setattr(RV, "compute", flaky)
+    res = cli._river_one(str(rec), str(tmp_path), str(tmp_path / "out"))
+    assert res["status"] == "ok" and len(calls) == 3                  # two failures, then it worked
+    calls.clear()
+    monkeypatch.setattr(RV, "compute", lambda r, s: calls.append(1) or (_ for _ in ()).throw(ValueError("a bug")))
+    res = cli._river_one(str(rec), str(tmp_path), str(tmp_path / "out"))
+    assert res["status"] == "error" and len(calls) == 1               # not a network error: no retry
+
+
+def test_refresh_layers_downloads_them_again(tmp_path, monkeypatch):
+    import wgprofile.fetch as F
+    data = make_world(tmp_path)
+    seen = []
+    monkeypatch.setattr(F, "fetch_layers", lambda d, refresh=False, log=print: seen.append(refresh) or
+                        {k: d / "layers" / LAYERS[k] for k in ("exo", "endo", "reach")})
+    cli.keep_awake = lambda: None
+    for extra in ([], ["--refresh-layers"]):
+        cli.main(["--data", str(data), "--out", str(tmp_path / "out"), "rivers", "--workers", "1", *extra])
+    assert seen == [False, True]
+
+
+def test_only_rivers_with_a_td_are_published_and_an_older_profile_without_one_is_removed(tmp_path):
+    data, out = make_world(tmp_path), tmp_path / "out"
+    cli.keep_awake = lambda: None
+    (out / "rivers").mkdir(parents=True)
+    (out / "rivers" / "r_4_1.json").write_text("{}")                  # from a run that published every river
+    (out / ".index.json").write_text(json.dumps({"4 - 1": {"slug": "r_4_1", "h": "x", "sha": "y", "row": {"id": "4 - 1"}}}))
+    cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
+    rows = json.loads((out / "rivers.json").read_text())["rivers"]
+    assert sorted(r["id"] for r in rows) == ["1 - 1", "2 - 1", "3 - 1"] and all(r["tds"] >= 1 for r in rows)
+    assert not (out / "rivers" / "r_4_1.json").exists()

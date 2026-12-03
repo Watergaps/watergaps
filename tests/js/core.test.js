@@ -50,10 +50,9 @@ test('search ignores how id parts are separated', () => {
 
 // ---------------------------------------------------------------- links
 test('a river link carries the view and survives parsing', () => {
-  const url = C.riverLink('http://x/map/?rivers=out/&td=old', '70598017 - 1', { sea: 120, x: '10.0,40.5', list: 1, sort: 'drop', u: 'ft' });
+  const url = C.riverLink('http://x/map/?rivers=out/', '70598017 - 1', { sea: 120, x: '10.0,40.5', list: 1, sort: 'drop', u: 'ft' });
   const q = new URL(url).searchParams;
   assert.equal(q.get('river'), '70598017 - 1');
-  assert.equal(q.get('td'), null);                       // an older link's TD is dropped
   assert.equal(q.get('rivers'), 'out/');                 // other parameters stay
   assert.ok(!url.includes('+'), url);                    // spaces as %20
   assert.deepEqual(C.parseLink(new URL(url).search), { x: [10, 40.5], sea: 120 });
@@ -89,4 +88,24 @@ test('profile file names match the pipeline\'s (rivers.slug)', () => {
   assert.equal(C.slug('1 - 1'), 'r_1_1');
   assert.equal(C.slug('70598017 - 1'), 'r_70598017_1');
   assert.equal(C.slug('20490321 - 28'), 'r_20490321_28');
+});
+
+test('links: a huge or tiny sea level is kept in range; a zoom outside the river shows all of it', () => {
+  assert.equal(C.parseLink('?sea=1e9').sea, C.SEA_MAX);
+  assert.equal(C.parseLink('?sea=-5000').sea, -500);
+  assert.deepEqual(C.viewFor([0, 10, 20], [5, 15]), [5, 15]);
+  assert.deepEqual(C.viewFor([0, 10, 20], [30, 40]), [0, 20]);              // outside: the whole river
+  assert.deepEqual(C.viewFor([0, 10, 20], [-5, 25]), [0, 20]);              // wider: clipped
+  assert.deepEqual(C.viewFor([0, 10, 20], null), [0, 20]);
+  // without a river: the map's address, the river's state gone
+  assert.equal(C.riverLink('http://x/?river=a&sea=5&list=1', null, { list: 1 }), 'http://x/?list=1');
+});
+
+test('expand: a compact profile (format 2) as the page draws it', () => {
+  const d = C.expand({ station_m: 200, lon: [0, 0, 0, 0], summary: { len_km: 0.55 }, bed: [90, 80, 70, 60],
+    xsec: { offsets_m: [100, 200], rows: [{ i: 1, z: 80, l: [5, 20], r: [null, -3] }] } });
+  assert.deepEqual(d.s_km, [0, 0.2, 0.4, 0.55]);                          // the last station at the length
+  assert.deepEqual([d.xsec.rows[0].l, d.xsec.rows[0].r, 'z' in d.xsec.rows[0]], [[85, 100], [null, 77], false]);
+  const old = { s_km: [0, 1], lon: [0, 0], xsec: { rows: [{ i: 0, l: [5], r: [6] }] } };
+  assert.deepEqual(C.expand(old).xsec.rows[0].l, [5]);                    // format 1 as it was
 });
