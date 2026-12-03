@@ -3,11 +3,13 @@
     wgprofile rivers [--continent ..] [--ids ..]   every river with a TD, source to mouth,
                                                    into out_rivers/ (see rivers.py);
                                                    safe to interrupt and rerun
+              [--lakes]                            also the lake pass (lakewin.py): the flood
+                                                   test around each TD's pour point, and the
+                                                   pour points it discovers, into out_lakes/
     wgprofile push   REMOTE                        rclone sync out_rivers/ to e.g. r2:bucket/rivers/v1
+    wgprofile --out out_lakes push REMOTE          the lakes, e.g. to r2:test-bucket/lakes/v1
 
-Each run picks up where the last one stopped: up-to-date rivers are never redone. The
-lake and pour-point pipeline (flood test, candidate gaps, link previews) is on the
-elevation_profile_lakes branch.
+Each run picks up where the last one stopped: up-to-date rivers (and lakes) are never redone.
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ HERE = Path(__file__).resolve().parent.parent
 
 
 GB_PER_WORKER = 2        # a worker's peak is ~0.4 GB (a long river, read in 25 km pieces): room to spare
+GB_PER_LAKE_WORKER = 3   # the lake pass: the wide window's grid and the large-lake pass's
 MAX_WORKERS = 6          # remote terrain reads are network-bound: more workers only add memory
 
 
@@ -50,12 +53,12 @@ def total_ram_gb() -> float | None:
     except Exception:
         return None
 
-def default_workers() -> int:
-    """One worker per spare core, but no more than memory allows (GB_PER_WORKER each,
-    leaving some for the system) and at most MAX_WORKERS."""
+def default_workers(gb: float = GB_PER_WORKER) -> int:
+    """One worker per spare core, but no more than memory allows (``gb`` each, leaving
+    some for the system) and at most MAX_WORKERS."""
     cores = min(MAX_WORKERS, max(1, (os.cpu_count() or 2) - 1))
     ram = total_ram_gb()
-    return max(1, min(cores, int((ram - 2) // GB_PER_WORKER))) if ram else min(cores, 4)
+    return max(1, min(cores, int((ram - 2) // gb))) if ram else min(cores, 4)
 
 
 def log(*a):
@@ -185,10 +188,7 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
     # Remote tiles: read windows over HTTP; a dropped or stalled connection times out and
     # is retried (without timeouts a network failure hung the worker for good). A small
     # block cache per worker: six workers with 512 MB each used ~3 GB.
-    for k, v in (("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR"), ("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif"),
-                 ("GDAL_HTTP_TIMEOUT", "60"), ("GDAL_HTTP_CONNECTTIMEOUT", "20"),
-                 ("GDAL_HTTP_MAX_RETRY", "6"), ("GDAL_HTTP_RETRY_DELAY", "5"), ("GDAL_CACHEMAX", "128")):
-        os.environ.setdefault(k, v)
+    _gdal_env()
     from .dem import stores
     from .rivers import compute, list_row
     rec = json.loads(Path(rec_path).read_text())
@@ -214,6 +214,51 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
 
 
 NET_WAITS_S = (15, 60)   # a river whose terrain read fails on the network is tried again after these
+
+
+def _gdal_env():
+    for k, v in (("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR"), ("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif"),
+                 ("GDAL_HTTP_TIMEOUT", "60"), ("GDAL_HTTP_CONNECTTIMEOUT", "20"),
+                 ("GDAL_HTTP_MAX_RETRY", "6"), ("GDAL_HTTP_RETRY_DELAY", "5"), ("GDAL_CACHEMAX", "128")):
+        os.environ.setdefault(k, v)
+
+
+def _lake_one(win_path: str, data: str, out: str) -> dict:
+    """Worker process: one TD's lake profile, all three passes (lakewin.run). Never raises."""
+    _gdal_env()
+    from .dem import TileStore, USGS3DEPStore
+    from .lakewin import NoDemData, run
+    win = json.loads(Path(win_path).read_text())
+    t0 = time.time()
+    try:
+        quiet = lambda *a: None
+        st = {"cop30": TileStore(Path(data), log=quiet), "3dep": USGS3DEPStore(Path(data), log=quiet)}
+        for attempt, wait in enumerate(NET_WAITS_S + (None,)):
+            try:
+                prof, png, big = run(win, st, Path(data))
+                break
+            except Exception as e:                        # a dropped connection: wait, then again
+                if wait is None or not _network_error(e):
+                    raise
+                time.sleep(wait)
+        prof["inputs_hash"] = win["hash"]
+        o = Path(out)
+        write_atomic(o / "terrain" / f"{win['slug']}.png", png)
+        if big:
+            write_atomic(o / "terrain" / f"{win['slug']}_big.png", big)
+        else:
+            (o / "terrain" / f"{win['slug']}_big.png").unlink(missing_ok=True)
+        text = json.dumps(prof, separators=(",", ":"), allow_nan=False)
+        write_atomic(o / "profiles" / f"{win['slug']}.json", text)     # last: its presence means the rest is there
+        sp = prof["spill"]
+        return {"id": win["id"], "slug": win["slug"], "status": "ok", "sha": _sha(text.encode()),
+                "secs": round(time.time() - t0, 1), "wide": sp["win_m"] > 30000 or bool(sp.get("needs_wide")),
+                "big": bool(big), "dem": prof["dem_key"]}
+    except NoDemData as e:
+        return {"id": win["id"], "slug": win["slug"], "status": "error", "permanent": True, "reason": f"NoDemData: {e}"}
+    except Exception as e:
+        return {"id": win["id"], "slug": win["slug"], "status": "error", "reason": f"{type(e).__name__}: {e}",
+                "trace": traceback.format_exc()[-1500:]}
 
 
 def _network_error(e: Exception) -> bool:
@@ -329,12 +374,89 @@ def cmd_rivers(a):
                     f"{km:,.0f} km done, {km / max(1, time.time() - t0):.0f} km/s")
             if k % 500 == 0:
                 _write_index(out, idx)                       # progress survives an interrupted run
-        _annotate(out, idx, lay)
+        tdblocks = _annotate(out, idx, lay)
         _write_index(out, idx)
         log(f"rivers: done in {(time.time() - t0) / 60:.1f} min: {len(todo) - err} computed, {err} errors; "
             f"rivers.json lists {len(idx):,}")
+        if a.lakes:
+            err += _lakes_stage(a, [r["id"] for r in recs if r["id"] in idx], idx, tdblocks)
         if err:
             sys.exit(2)
+
+
+LAKE_INDEX = ".index.json"   # out_lakes/: {TD id: {f: file stem, h: inputs hash, sha: profile's}}
+
+
+def _write_lake_index(lout: Path, lidx: dict) -> None:
+    """manifest.json (what the lab view reads: {TD id: {f, h}}, h the profile's checksum, on
+    its URL and its terrain's so a changed one is never served from a cache) and the index."""
+    write_atomic(lout / "manifest.json", json.dumps(
+        {"format": 1, "kind": "lakes", "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+         "count": len(lidx), "profiles": {i: {"f": e["f"], "h": e["sha"][:8]} for i, e in sorted(lidx.items())}},
+        separators=(",", ":")))
+    write_atomic(lout / LAKE_INDEX, json.dumps(lidx, separators=(",", ":")))
+
+
+def _lakes_stage(a, river_ids: list, idx: dict, tdblocks: dict) -> int:
+    """The lake pass (lakewin.py) for every TD on the selected rivers, into --lakes-out.
+    Resumable like the rivers: a TD whose window and settings are unchanged is skipped. A TD
+    gone from the dataset loses its files. Returns the number of errors."""
+    from . import lakes as LK
+    from . import lakewin as LW
+    lout = a.lakes_out
+    (lout / "profiles").mkdir(parents=True, exist_ok=True)
+    (lout / "terrain").mkdir(parents=True, exist_ok=True)
+    try:
+        lidx = json.loads((lout / LAKE_INDEX).read_text())
+    except (OSError, ValueError):
+        lidx = {}
+    lidx = {i: e for i, e in lidx.items() if (lout / "profiles" / f"{e['f']}.json").exists()}
+    alive = {r["id"] for b in tdblocks.values() for r in (b or {}).get("reaches", [])}
+    for i in [i for i in lidx if i not in alive]:              # no longer in the dataset
+        f = lidx.pop(i)["f"]
+        for p in (lout / "profiles" / f"{f}.json", lout / "terrain" / f"{f}.png", lout / "terrain" / f"{f}_big.png"):
+            p.unlink(missing_ok=True)
+    wins = []
+    for rid in river_ids:
+        f = a.out / "rivers" / f"{idx[rid]['slug']}.json"
+        if f.exists():
+            wins += LW.windows(json.loads(f.read_text()))
+    wins = list({w["id"]: w for w in wins}.values())
+    todo = [w for w in wins if a.force or lidx.get(w["id"], {}).get("h") != w["hash"]]
+    windir = a.data / "lake_windows"
+    windir.mkdir(parents=True, exist_ok=True)
+    for w in todo:
+        (windir / f"{w['slug']}.json").write_text(json.dumps(w))
+    if todo:
+        try:                                                   # the 3DEP tile list, once (cached), before the workers need it
+            from .dem import USGS3DEPStore
+            USGS3DEPStore(a.data, log=log).existing()
+        except Exception as e:
+            log(f"lakes: no USGS 3DEP tile list ({type(e).__name__}: {e}); Copernicus everywhere this run")
+    workers = a.workers or default_workers(GB_PER_LAKE_WORKER)
+    log(f"lakes: {len(wins):,} TDs, {len(todo):,} to compute ({len(wins) - len(todo):,} up to date), {workers} workers; "
+        f"about 15-60 s per TD on one worker (more where a lake needs the wider or the large-lake pass)")
+    jobs = [((str(windir / f"{w['slug']}.json"), str(a.data), str(lout)), {"id": w["id"], "slug": w["slug"]}) for w in todo]
+    err, t0 = 0, time.time()
+    for k, res in enumerate(_pool_results(_lake_one, jobs, workers), 1):
+        if res["status"] != "ok":
+            err += 0 if res.get("permanent") else 1
+            log(f"  [{k}/{len(todo)}] ERROR {res['id']}: {res.get('reason', '')[:150]}")
+            with open(a.data / "failures.jsonl", "a") as fh:
+                fh.write(json.dumps({**res, "lakes": True, "t": time.time()}) + "\n")
+            continue
+        lidx[res["id"]] = {"f": res["slug"], "h": next(w["hash"] for w in todo if w["id"] == res["id"]), "sha": res["sha"]}
+        if k % 25 == 0 or k == len(todo) or res["secs"] > 120:
+            el = time.time() - t0
+            log(f"  [{k}/{len(todo)}] {res['id']} ({res['secs']}s, {res['dem']}{', wide' if res['wide'] else ''}"
+                f"{', large lake' if res['big'] else ''}); about {el / k * (len(todo) - k) / 60:.0f} min left")
+        if k % 200 == 0:
+            _write_lake_index(lout, lidx)
+    _write_lake_index(lout, lidx)
+    LK.write_lakes(lout, workers=max(1, min(4, workers)), log=log)
+    log(f"lakes: done in {(time.time() - t0) / 60:.1f} min: {len(todo) - err} computed, {err} errors; "
+        f"the manifest lists {len(lidx):,}")
+    return err
 
 
 def _annotate(out: Path, idx: dict, lay: dict) -> None:
@@ -344,7 +466,7 @@ def _annotate(out: Path, idx: dict, lay: dict) -> None:
     from . import tds
     from .rivers import list_row
     info = tds.load(lay["reach"], lay["pp"], lay.get("segments"))
-    changed = 0
+    changed, blocks = 0, {}
     for i, e in idx.items():
         f = out / "rivers" / f"{e['slug']}.json"
         if not f.exists():
@@ -356,8 +478,10 @@ def _annotate(out: Path, idx: dict, lay: dict) -> None:
             write_atomic(f, text)
             e["sha"] = _sha(text.encode())
             changed += 1
+        blocks[i] = prof.get("td")
     log(f"rivers: TDs and relative elevation: {changed:,} profiles updated, "
         f"{sum(1 for i in idx if i in info and 'seg' in info[i]):,} with relative elevation")
+    return blocks
 
 
 def _published_count(remote: str) -> int | None:
@@ -423,7 +547,7 @@ def cmd_push(a):
     # everything is published compressed, from out/.gz/
     src = str(gz_mirror(a.out))
     common += ["--header-upload", "Content-Encoding: gzip", "--header-upload", "Content-Type: application/json"]
-    keep_local = ["--exclude", "*.tmp", "--exclude", "*.part"]
+    keep_local = ["--exclude", "*.tmp", "--exclude", "*.part", "--exclude", "/terrain/**"]
     # 1. the data (one profile per river), without the index files; nothing is deleted yet
     data = ["rclone", "copy", src, a.remote] + keep_local + \
            [x for f in INDEX_FILES for x in ("--exclude", "/" + f)] + common
@@ -432,14 +556,22 @@ def cmd_push(a):
     # 3. then remove what out/ no longer has (the index no longer points to it)
     #    at most --max-delete files: rclone stops with an error past that
     prune = ["rclone", "sync", src, a.remote, "--max-delete", str(a.max_delete)] + keep_local + common
-    for cmd in (data, index, prune):
+    steps = [data, index, prune]
+    if (a.out / "terrain").is_dir():
+        # the lakes' terrain grids (PNG, already compressed): published as they are, before
+        # the profiles that point to them, and pruned on their own (at most --max-delete)
+        plain = [x for x in common if x not in ("Content-Encoding: gzip", "Content-Type: application/json", "--header-upload")]
+        terrain = ["rclone", "sync", str(a.out / "terrain"), a.remote.rstrip("/") + "/terrain", "--max-delete", str(a.max_delete),
+                   "--exclude", "*.tmp", "--header-upload", "Content-Type: image/png"] + plain
+        steps.insert(0, terrain)
+    for cmd in steps:
         print(" ".join(cmd), flush=True)
         rc = subprocess.call(cmd)
         if rc:
             sys.exit(rc)
 
 
-INDEX_FILES = ("manifest.json", "rivers.json")
+INDEX_FILES = ("manifest.json", "rivers.json", "lakes.json")
 
 
 def main(argv=None):
@@ -456,6 +588,10 @@ def main(argv=None):
     s.add_argument("--force", action="store_true", help="recompute every river")
     s.add_argument("--refresh-layers", action="store_true",
                    help="download the dataset's layers again (after the dataset is updated); otherwise the cached copies are used")
+    s.add_argument("--lakes", action="store_true",
+                   help="also the lake pass (lakewin.py): the flood test around each TD's pour point and the pour points "
+                        "it discovers, for the page's lab view (?lab=1). Slow: hours for the world")
+    s.add_argument("--lakes-out", type=Path, default=HERE / "out_lakes", help="where the lake pass writes (default out_lakes/)")
     s = sub.add_parser("push")
     s.add_argument("remote")
     s.add_argument("--dry-run", action="store_true")

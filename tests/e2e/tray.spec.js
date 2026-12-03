@@ -426,3 +426,77 @@ test('the lines come in at the zoom where the pour-point dots grow to full size'
   expect(await at(10001)).toEqual({ lines: false, far: true });
   expect(await at(10000)).toEqual({ lines: true, far: false });               // the dots' full size starts here too (resolution ≤ 10,000)
 });
+
+// ---------------------------------------------------------------- lab view (hidden)
+const LAKES = '/tests/e2e/.fixture/out_lakes/';
+const labUrl = (river, extra = '') => url(river, '&lakes=' + encodeURIComponent(LAKES) + extra);
+
+test('lab view: off by default, nothing of it drawn or downloaded', async ({ page }) => {
+  const asked = [];
+  page.on('request', (r) => { if (r.resourceType() === 'fetch' && /out_lakes|profiles\/v1|lakes\/v1/.test(r.url())) asked.push(r.url()); });
+  await page.goto(labUrl(R1));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#wgp-labtag')).toHaveCount(0);
+  await expect(page.locator('.wgp-lab-cand, .wgp-lab-band')).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
+test('lab view: ?lab=1 draws the flood test and the discovered pour points; a click floods the lake; ?lab=0 ends it', async ({ page }) => {
+  await page.goto(labUrl(R1, '&lab=1'));
+  await expect(page.locator('#wgp-labtag')).toBeVisible();
+  await expect(page.locator('.wgp-lab-band').first()).toBeAttached();
+  const cands = page.locator('.wgp-lab-cand');
+  await expect(cands.first()).toBeAttached();
+  await expect(page.locator('#wgp-legend')).toContainText('Discovered pour point');
+  // the best one (#1) is at the gorge (lon 6.575, ~41 km from the source)
+  const best = cands.filter({ hasText: '#1' }).first();
+  expect(await best.getAttribute('data-tip')).toMatch(/Discovered pour point #1 of TD 1 - 1 - \d+ \(lab\), km 4[0-3]\./);
+  await best.dispatchEvent('click');
+  await expect(page.locator('#wgp-lab-info')).toContainText('Lake');
+  await expect(page.locator('#wgp-lab-info')).toContainText('Volume');
+  expect(await page.evaluate(() => map.getLayers().getArray().some((l) => l instanceof ol.layer.Image && l.getVisible()))).toBe(true);
+  // Esc clears the lake first, then closes the tray
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wgp-lab-info')).toBeHidden();
+  await expect(page.locator('#wgp')).toHaveClass(/open/);
+  expect(await page.evaluate(() => map.getLayers().getArray().some((l) => l instanceof ol.layer.Image && l.getVisible()))).toBe(false);
+  // remembered without the parameter; ?lab=0 turns it off
+  await page.goto(labUrl(R1));
+  await expect(page.locator('#wgp-labtag')).toBeVisible();
+  await page.goto(labUrl(R1, '&lab=0'));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await expect(page.locator('#wgp-labtag')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('wgp-lab'))).toBeNull();
+});
+
+test('lab view: the hover tip gives the flood test there', async ({ page }) => {
+  await page.goto(labUrl(R1, '&lab=1&x=35,45'));
+  await expect(page.locator('.wgp-lab-band').first()).toBeAttached();
+  const box = await page.locator('#wgp-prof').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6);
+  await expect(page.locator('#wgp-tip')).toContainText('Flood test');
+  await expect(page.locator('#wgp-tip')).toContainText('km plug');
+});
+
+test('← / → step from pour point to pour point; in the lab view the discovered ones too', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('circle.wgp-pp')).toHaveCount(2);
+  await page.keyboard.press('ArrowRight');                  // from the middle (~35 km): TD 6's, ~44 km
+  await expect(page.locator('circle.wgp-pp.on')).toHaveCount(1);
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 6');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#wgp-toast')).toContainText('No pour point farther upstream');
+  // the sea level keeps ↑ / ↓; ← / → don't move it
+  await expect(page.locator('#wgp-sea-v')).toContainText('above today');
+  const sea = await page.locator('#wgp-sea').inputValue();
+  await page.keyboard.press('ArrowRight');
+  expect(await page.locator('#wgp-sea').inputValue()).toBe(sea);
+  // lab view: a discovered pour point is a stop, and going to it floods its lake
+  await page.goto(labUrl(R1, '&lab=1'));
+  await expect(page.locator('.wgp-lab-cand').first()).toBeAttached();
+  for (let n = 0; n < 12 && !(await page.locator('#wgp-lab-info').isVisible()); n++) await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#wgp-lab-info')).toContainText('(lab)');
+});

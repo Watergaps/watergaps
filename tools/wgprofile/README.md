@@ -6,7 +6,9 @@ one TD: from the dataset's `TD watersheds exorheic streams` and `endorheic strea
 so the list steps from TD to TD. The site's `profile.js` lists them (☰ Rivers) and shows a river in a tray along the
 bottom of the map: its profile, a cross-section of the valley, and a sea level to raise.
 
-The lake and pour-point tools (flood test, candidate gaps, review, link previews) are on the
+Optionally (`--lakes`) also the lake pass: the flood test of the earlier per-TD pipeline around
+each TD's pour point, and the pour points it discovers, for the page's hidden lab view (see
+"The lake pass" below). The review workflow and link previews of that pipeline stay on the
 `elevation_profile_lakes` branch.
 
 ## Inputs
@@ -71,18 +73,60 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   `--ids` or `--continent` runs, or a failed recompute, leave the others listed. Rebuilt from the
   profiles when missing; rivers no longer in the dataset are removed.
 
+## The lake pass (`--lakes`, `lakewin.py`)
+`wgprofile rivers --lakes [--lakes-out DIR]` runs, after the rivers, the flood test of the earlier
+per-TD pipeline (`elevation_profile_lakes`) for every TD on the selected rivers, into `out_lakes/`
+(needs Pillow: `pip install -e ".[lakes]"`). Per TD:
+- **Window**: the TD's river (its whole-river profile's line) from 60 km upstream to 40 km
+  downstream of the pour point, every 200 m; `river_i` records the river station under each point,
+  so the lab view places it on the river exactly. Windows under 8 km are skipped.
+- **Terrain**: USGS 3DEP 10 m where it covers the whole search area (gaps filled from Copernicus),
+  else Copernicus GLO-30 at 30 m, read remotely like the rivers (nothing downloaded whole). The bed
+  is the lowest ground within 60 m, made to fall only (water runs downhill); cross-sections every km.
+- **Flood test** (`spill.py`): every km, for plugs of 0.5-3 km radius, how high water would rise
+  behind the plug before it found a way around (spill depth), and the area of the lake; on a 60 m
+  grid, searching 30 km around. Pass 2: 60 km when a real lake reaches that edge. Pass 3
+  (`biglake.py`): the top basin outlets whose lake still reaches the edge get a growing, coarser
+  window (90-600 km), its grid saved as `terrain/<slug>_big.png`.
+- **Plug size** (`auto_plug_m`): 1.5x the valley floor's half-width, from the cross-sections.
+
+Output (`out_lakes/`, the earlier pipeline's format, so its published data reads the same way):
+`profiles/<slug>.json` (`"70814357 - 18 - 15 - Poss TD"` → `70814357_18_15_poss_td`),
+`terrain/<slug>.png` (elevation + 1000 m, red the high byte, green the low), `manifest.json`
+(`{profiles: {TD id: {f, h}}}`), `lakes.json` (`lakes.py`: each TD's top candidates and its
+published pour point, with area, depth, volume and quality flags) and `.index.json` (local).
+Resumable like the rivers: a TD whose window and settings are unchanged is skipped
+(`lakewin.LAKES_REV`: bump it when the results change); a TD gone from the dataset loses its files.
+
+Time: the earlier pipeline's estimate was 7-12 hours for the world's ~6,300 TDs on 6 cores
+(15-60 s per TD, more with the wider or the large-lake pass), and its output ~30 GB, nearly all
+terrain grids. Workers: at most one per 3 GB of memory. Publish to the **test** bucket only:
+`wgprofile --out out_lakes push r2:<test-bucket>/lakes/v1` (the terrain grids go up first,
+uncompressed, and are pruned on their own, at most `--max-delete`).
+
 ## Tests
 ```
 pip install -e ".[test]"
 pytest
 ```
-Offline, on small synthetic terrains and layers; about 2 seconds. GitHub Actions
+Offline, on small synthetic terrains and layers (the lake pass with a small, coarse flood test);
+about 8 seconds. GitHub Actions
 (`.github/workflows/tests.yml`) runs them with coverage, plus the page's unit and browser tests.
 
 ## Previewing locally
 Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8770/`. On
 localhost, `profile.js` reads `tools/wgprofile/out_rivers/`; `?rivers=<url>` points it anywhere
 else.
+
+**Lab view** (hidden): add `?lab=1` (remembered in the browser; `?lab=0` turns it off). For each TD
+on the open river, the flood test from its lake profile (a light band: the water level behind a
+plug at each km; orange where it ponds into a wide basin) and the pour points it discovers (numbered
+diamonds, #1 the best: spill depth x lake area). Click a diamond for its lake on the map (from the
+terrain grid, at the fullest level that stays behind the plug), with its area, depth and volume;
+Esc clears it. Lake data, first found: `?lakes=<url>`; on localhost `tools/wgprofile/out_lakes/`,
+then `tools/wgprofile/out/` (the earlier pipeline's output); `<meta name="wgp-lakes">`; the test
+bucket's `lakes/v1/`, then its `profiles/v1/` (the earlier pipeline's). Profiles from the earlier
+pipeline are placed on the river by position (their line was traced on its own).
 
 ## Publishing (needs the bucket owner)
 1. An R2 API token with write access to the bucket; `rclone config` → remote `r2`, type S3 / Cloudflare.

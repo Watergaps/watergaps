@@ -20,10 +20,13 @@ N = 300                     # pixels per 1-degree tile (12 arcsec, ~370 m): smal
 def elevation(lon, lat):
     """A valley along lat 45.5 that falls east from 500 m (lon 6.0) to 100 m (lon 7.0),
     with walls rising 50 m within ~5 km, and east of 7.0 a closed hollow whose floor is
-    30 m below sea level (like Chott Melrhir)."""
+    30 m below sea level (like Chott Melrhir). A ridge (up to 30 m, ~3 km thick) crosses
+    the valley at lon 6.575, cut by a gorge ~1.3 km wide that the river runs through: plug
+    the gorge and water ponds ~40 m deep in the valley above it (the lake pass's basin)."""
     lon, lat = np.asarray(lon, float), np.asarray(lat, float)
     z = 500 - 400 * np.clip(lon - 6.0, 0, 1) + 50 * np.minimum(1, np.abs(lat - 45.5) / 0.05)
-    return np.where(lon > 7.0, -30.0 + 50 * np.minimum(1, np.abs(lat - 45.5) / 0.05), z)
+    ridge = 30 * np.clip(1 - np.abs(lon - 6.575) / 0.02, 0, 1) * (np.abs(lat - 45.5) > 0.006)
+    return np.where(lon > 7.0, -30.0 + 50 * np.minimum(1, np.abs(lat - 45.5) / 0.05), z + ridge)
 
 
 def tile(dirpath, la, lo):
@@ -41,6 +44,8 @@ def make_world(tmp_path):
     (data / "dem").mkdir()
     names = [tile(data / "dem", la, lo) for la in (44, 45, 46) for lo in (5, 6, 7)]
     (data / "dem" / "tileList.txt").write_text("\n".join(names) + "\n")
+    (data / "dem3dep").mkdir()
+    (data / "dem3dep" / "tiles.txt").write_text("")         # no USGS 3DEP here: the lake pass uses Copernicus
     meta = {"CONTINENT": "EU", "MAIN_BAS_NAME": "Test basin", "STREAM_RANK": "Trunk", "GLACIAL": None, "ORD_CLAS": 1}
     exo = [
         # each river is in the layer twice, as in the dataset (one copy without a name here)

@@ -7,7 +7,8 @@
  * static JSON made by tools/wgprofile. No libraries; needs the page's global `map`
  * (OpenLayers).
  *
- * The lake and pour-point tools (flood test, candidate gaps, review) are on the
+ * Hidden (?lab=1): the flood test of each TD and the pour points it discovers, from the lake
+ * pass (`wgprofile rivers --lakes`); see "lab" below. The review tools are on the
  * elevation_profile_lakes branch.
  */
 (function () {
@@ -278,7 +279,7 @@
   var seq = 0, currentId = null;  // latest request wins if clicks outrun the network
   function open(id, st) {
     if (!id) return;
-    var my = ++seq; currentId = id; restore = st || null;
+    var my = ++seq; currentId = id; restore = st || null; ppSel = null;
     // each river starts with the sea at today's level, unless its link (or Back to it) says otherwise
     sea.set = !!(st && st.sea != null);
     if (sea.set) sea.level = st.sea;
@@ -302,7 +303,7 @@
       document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + esc(d.dem) + '. River line: the TD dataset\'s stream (' + esc(d.id) + '). ' +
         'Drag across the profile to zoom in, double-click for the whole river; ? for the keys.';
       seaRiver();
-      drawMapRiver(); requestAnimationFrame(function () { drawAll(); fitMap(); });
+      drawMapRiver(); labLoad(); requestAnimationFrame(function () { drawAll(); fitMap(); });
     }).catch(function (e) {
       if (my !== seq) return;
       if (mapSrc) { mapSrc.clear(); haloSrc.clear(); } hoverDot = hoverXs = null;
@@ -334,6 +335,7 @@
     }
     seq++; currentId = null; restore = null;
     root.classList.remove('open'); syncList(); if (mapSrc) { mapSrc.clear(); haloSrc.clear(); } hoverDot = hoverXs = null; D = null;
+    if (LAB) { lab.seq++; lab.items = []; labClear(); }
     seaShow();
   }
   function clearSvgs() { ['wgp-prof', 'wgp-xs'].forEach(function (k) { var e = document.getElementById(k); if (e) e.innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
@@ -469,7 +471,7 @@
              '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Land around the river (average)</span>' : '') +
       (reaches ? '<span><i style="background:' + TD_SHADE + ';opacity:.18"></i>TD reach</span>' +
                  '<span><i style="background:' + TD_RED + ';border-radius:50%;width:9px;box-shadow:0 0 0 2px #fff inset"></i>Pour point</span>' : '') +
-      '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>';
+      '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend();
   }
 
   var X, Y, M = { l: 52, r: 44, t: 12, b: 20 }, W, H, i0, i1;
@@ -491,7 +493,7 @@
       (seg && seg.rel != null ? '<br><span class="k">Land around</span> ' + (seg.rel >= 0 ? '+' : '−') + fmt(Math.abs(seg.rel)) +
         ' above the river' + (seg.tr ? '<br><b style="color:' + TD_RED + '">Transverse segment</b>' : '') : '') +
       (reach ? '<br><span class="k">TD</span> ' + esc(C.tdName(reach.id)) : '') +
-      (pp ? '<br><b style="color:' + TD_RED + '">Pour point</b> of TD ' + esc(C.tdName(pp.id)) : '');
+      (pp ? '<br><b style="color:' + TD_RED + '">Pour point</b> of TD ' + esc(C.tdName(pp.id)) : '') + labTip(i);
   }
   function hoverAt(px) {
     var S = D.s_km, i = nearestIdx(sAt(px)), xx = X(S[i]), tip = document.getElementById('wgp-tip');
@@ -557,7 +559,7 @@
       hi = Math.max(hi, z); lo = Math.min(lo, z);
       return { s: (g.from + g.to) / 2, z: z };
     });
-    hi = Math.max(hi, sea.level);
+    hi = Math.max(hi, sea.level, labTop());
     var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
     X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };
     // the TD reaches' IDs, above the chart (up to 3 rows; the top margin grows to fit them)
@@ -595,6 +597,7 @@
       var a = X(r.from), b = X(r.to); if (b - a < 3) { var c = (a + b) / 2; a = c - 1.5; b = c + 1.5; }
       el('rect', { x: a, y: M.t, width: b - a, height: base - M.t, fill: TD_SHADE, 'fill-opacity': 0.12 }, plot);
     });
+    labBand(plot, base);
     var bedD = ''; for (i = i0; i <= i1; i++) if (BED[i] != null) bedD += (bedD ? 'L' : 'M') + X(S[i]).toFixed(1) + ',' + Y(BED[i]).toFixed(1);
     if (bedD) el('path', { d: bedD + 'L' + X(S[i1]).toFixed(1) + ',' + base + 'L' + X(S[i0]).toFixed(1) + ',' + base + 'Z', fill: V('--river') }, plot);
 
@@ -619,14 +622,19 @@
     REACHES.forEach(function (r) {
       if (r.pp == null || r.pp < view[0] || r.pp > view[1]) return;
       var b0 = BED[nearestIdx(r.pp)]; if (b0 == null) return;
-      el('circle', { class: 'wgp-pp', cx: X(r.pp), cy: Y(b0), r: 5, fill: TD_RED, stroke: '#fff', 'stroke-width': 2 }, plot);
+      var on = ppSel && ppSel.kind === 'pp' && ppSel.r.id === r.id;
+      el('circle', { class: 'wgp-pp' + (on ? ' on' : ''), cx: X(r.pp), cy: Y(b0), r: on ? 7 : 5, fill: TD_RED, stroke: on ? '#191919' : '#fff', 'stroke-width': 2 }, plot);
     });
     setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
     hoverLayer(svg, base);
+    labMarks(svg);
   }
 
   // The cross-section rests at the middle of the stretch shown when the mouse isn't over the chart.
-  function xsRest() { return D ? nearestIdx((view[0] + view[1]) / 2) : 0; }
+  function xsRest() {   // the pour point ← / → went to, while it is in view; else the middle
+    if (!D) return 0;
+    return ppSel && ppSel.s >= view[0] && ppSel.s <= view[1] ? nearestIdx(ppSel.s) : nearestIdx((view[0] + view[1]) / 2);
+  }
   function xsRange() {
     if (D._xsRange) return D._xsRange;
     var lo = 0, hi = 0;
@@ -771,6 +779,7 @@
     '<tr><td><kbd>Esc</kbd></td><td>Close the profile</td></tr>' +
     '<tr><td><kbd>/</kbd></td><td>Search the map</td></tr>' +
     '<tr><td><kbd>?</kbd></td><td>This list</td></tr>' +
+    '<tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>The next pour point upstream / downstream (in the lab view, also the discovered ones)</td></tr>' +
     '<tr><td colspan="2"><h4>Sea level</h4></td></tr>' +
     '<tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Raise / lower by 10 m (10 ft in feet)</td></tr>' +
     '<tr><td><kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td><td>By 1</td></tr>' +
@@ -1322,6 +1331,307 @@
       if (!root.classList.contains('open') && !rl.classList.contains('open')) return;
       ev.preventDefault(); step(k === ']' || k === 'n' || k === 'N' ? 1 : -1);
     }
+  });
+
+  // ------------------------------------------------------------ lab: the flood test (hidden)
+  // ?lab=1 (remembered in this browser; ?lab=0 turns it off) overlays, for each TD on the open
+  // river, the flood test from its lake profile (`wgprofile rivers --lakes`, or the older per-TD
+  // pipeline on the elevation_profile_lakes branch): how high water would pond behind a plug at
+  // each km (the light band, from the river bed up), the stretches where it ponds into a wide,
+  // shallow basin (orange), and the pour points that discovers (numbered diamonds, #1 the best:
+  // spill depth x lake area). Click a diamond for its lake on the map. Linked from nowhere: it is
+  // for checking the algorithm against the dataset, not for visitors.
+  var LAB = (function () {
+    var q = new URLSearchParams(location.search).get('lab');
+    try {
+      if (q === '1') localStorage.setItem('wgp-lab', '1'); else if (q === '0') localStorage.removeItem('wgp-lab');
+      return localStorage.getItem('wgp-lab') === '1';
+    } catch (e) { return q === '1'; }
+  })();
+  var lab = { base: null, manifest: null, ready: null, items: [], seq: 0, sel: null, grids: {}, layer: null, plugSrc: null, canvas: null, status: '' };
+  var RISE = '#f47230', LAB_OPT = { detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3 };
+  // Where the lake data lives, first match wins: ?lakes=<url>; on localhost the new pipeline's
+  // output, then the older one's; <meta name="wgp-lakes">; the test bucket (new, then older).
+  function labBases() {
+    var q = new URLSearchParams(location.search).get('lakes'), meta = document.querySelector('meta[name="wgp-lakes"]');
+    var TEST = 'https://pub-987a115438674a168a01b5bdf0030b09.r2.dev/';
+    var list = q ? [q] : LOCAL ? ['tools/wgprofile/out_lakes/', 'tools/wgprofile/out/']
+      : (meta && meta.content ? [meta.content] : []).concat([TEST + 'lakes/v1/', TEST + 'profiles/v1/']);
+    return list.map(function (b) { return /\/$/.test(b) ? b : b + '/'; });
+  }
+  function labManifest() {
+    if (lab.ready) return lab.ready;
+    var bases = labBases();
+    var at = function (i) {
+      if (i >= bases.length) return Promise.reject(new Error('none in ' + bases.join(', ')));
+      return fetch(bases[i] + 'manifest.json', { cache: 'no-cache' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (m) { if (!m.profiles) throw new Error('not lake data'); lab.base = bases[i]; lab.manifest = m.profiles; })
+        .catch(function () { return at(i + 1); });
+    };
+    lab.ready = at(0);
+    lab.ready.catch(function () { lab.ready = null; });   // try again with the next river
+    return lab.ready;
+  }
+  function labStatus(t) { lab.status = t; var e = document.getElementById('wgp-labtag'); if (e) e.setAttribute('data-tip', 'Lab view (?lab=0 turns it off): the flood test and the pour points it discovers. ' + t); }
+  function labLoad() {
+    if (!LAB || !D) return;
+    var my = ++lab.seq, river = D, reaches = (D.td && D.td.reaches) || [];
+    labClear(); lab.items = [];
+    labManifest().then(function () {
+      return Promise.all(reaches.map(function (r) {
+        var e = lab.manifest[r.id]; if (!e) return null;
+        return fetch(lab.base + 'profiles/' + e.f + '.json?h=' + e.h)
+          .then(function (x) { return x.ok ? x.json() : null; })
+          .then(function (L) { return L && L.spill ? labItem(L, r, e, river) : null; })
+          .catch(function (err) { console.warn('[lab] ' + r.id, err); return null; });
+      }));
+    }).then(function (items) {
+      if (my !== lab.seq || D !== river) return;
+      lab.items = items.filter(Boolean);
+      labStatus(lab.items.length + ' of ' + reaches.length + ' TDs on this river have lake data (' + lab.base + ').');
+      drawAll();
+    }).catch(function (e) { if (my === lab.seq) labStatus('No lake data found: ' + e.message); });
+  }
+  // One TD's flood test, placed on the river: the plug size (as the pipeline chose it), the
+  // discovered pour points (top 3), and the river km of each flood-test station.
+  function labItem(L, r, e, river) {
+    var at = C.alignLake(L, river), radii = L.spill.radii_m;
+    var idx = L.xsec ? C.autoPlug(L).idx : Math.max(0, radii.indexOf(L.spill.auto_plug_m));
+    var key = String(radii[idx]), Q = C.spillSeries(L, LAB_OPT, key), NO = L.spill.no_escape;
+    var fin = Q.sd.filter(function (v) { return v != null && v !== NO; });
+    return { L: L, r: r, h: e.h, key: key, Q: Q, NO: NO, at: at,
+      ranked: C.rankedOutlets(L, Q, key, 'basin').slice(0, 3),
+      cap: Math.max(100, Math.min(1000, fin.length ? Math.max.apply(null, fin) : 100)),
+      S: L.spill.i.map(function (i) { return river.s_km[at[i]]; }) };
+  }
+  // The water level behind a plug at flood-test station j, m asl (a lake that never closes
+  // within the area searched: drawn at the chart's cap, dashed).
+  function labLevel(it, j) {
+    var v = it.Q.sd[j], b = C.bedAt(it.L, it.L.spill.i[j]);
+    if (v == null || b == null) return null;
+    return b + (v === it.NO ? it.cap : Math.min(v, it.cap));
+  }
+  function labTop() {   // the highest lab level in the stretch shown (the chart's y range)
+    var hi = -Infinity;
+    if (!LAB) return hi;
+    lab.items.forEach(function (it) { it.S.forEach(function (s, j) { if (s >= view[0] && s <= view[1]) { var z = labLevel(it, j); if (z != null) hi = Math.max(hi, z); } }); });
+    return hi;
+  }
+  function labHalf(it) { return Math.max(it.L.spill.step_m, D.station_m || 0) / 2000; }
+  function labBand(plot, base) {
+    if (!LAB) return;
+    lab.items.forEach(function (it) {
+      var half = it.L.spill.step_m / 2000, hi = it.Q.hi || [];
+      it.S.forEach(function (s, j) {
+        if (s + half < view[0] || s - half > view[1]) return;
+        var z = labLevel(it, j); if (z == null) return;
+        var a = X(s - half), w = Math.max(1, X(s + half) - a), y = Y(z);
+        el('rect', { class: 'wgp-lab-band', x: a, width: w, y: y, height: Math.max(0, base - y), fill: hi[j] ? RISE : V('--land'), 'fill-opacity': hi[j] ? 0.75 : 0.9 }, plot);
+        if (it.Q.sd[j] === it.NO) el('line', { x1: a, x2: a + w, y1: y, y2: y, stroke: '#191919', 'stroke-dasharray': '3 2' }, plot);
+      });
+    });
+  }
+  function labMarks(svg) {
+    if (!LAB) return;
+    var labelled = [];   // label x positions: a number only where it doesn't run into another
+    lab.items.forEach(function (it) {
+      it.ranked.forEach(function (o, n) {
+        var s = it.S[o.k]; if (s == null || s < view[0] || s > view[1]) return;
+        var b = D.bed[it.at[it.L.spill.i[o.k]]]; if (b == null) b = C.bedAt(it.L, it.L.spill.i[o.k]);
+        var qx = X(s), qy = Y(b), top = n === 0 && !o.weak, on = lab.sel && lab.sel.it === it && lab.sel.k === o.k;
+        var g = el('g', { class: 'wgp-lab-cand', style: 'cursor:pointer', 'data-tip': 'Discovered pour point #' + (n + 1) + ' of TD ' + C.tdName(it.r.id) + ' (lab), km ' + s.toFixed(1) +
+          (o.weak ? '. No wide basin on this TD: the best local peak of spill x lake area instead' : '') +
+          '. Water would pond ' + (o.spill === it.NO ? 'without getting out (within the area searched)' : fmt(o.spill)) + ' above the river behind a ' + (+it.key / 1000) + ' km plug' +
+          (o.area != null ? ', a lake of ' + Math.round(o.area).toLocaleString() + ' km²' : '') + '. Click: the lake on the map.' }, svg);
+        el('path', { d: 'M' + qx + ',' + (qy - 9) + 'l7,9l-7,9l-7,-9z', fill: top ? '#191919' : '#fff', stroke: on ? RISE : top ? '#fff' : '#191919', 'stroke-width': on ? 3 : 1.5 }, g);
+        if (!labelled.some(function (x) { return Math.abs(x - qx) < 20; })) {
+          labelled.push(qx);
+          el('text', { x: qx, y: qy - 12, 'text-anchor': 'middle', style: 'font-weight:700;fill:#191919;paint-order:stroke;stroke:#fff;stroke-width:3px' }, g).textContent = '#' + (n + 1);
+        }
+        g.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+        g.addEventListener('click', function (ev) { ev.stopPropagation(); labPick(it, o.k); });
+      });
+    });
+  }
+  function labTip(i) {
+    if (!LAB || !lab.items.length) return '';
+    var s0 = D.s_km[i], best = null;
+    lab.items.forEach(function (it) {
+      var half = labHalf(it) + 0.01;
+      it.S.forEach(function (s, j) { var dk = Math.abs(s - s0); if (dk <= half && (!best || dk < best.dk)) best = { it: it, j: j, dk: dk }; });
+    });
+    if (!best) return '';
+    var it = best.it, sp = it.L.spill, j = best.j, v = it.Q.sd[j], a = it.Q.la[j];
+    var dep = function (x) { return x == null ? '–' : x === it.NO ? 'never gets out' : '+' + fmt(x); };
+    var others = sp.radii_m.filter(function (r) { return String(r) !== it.key; }).map(function (r) { return (r / 1000) + ' km ' + dep(sp.depth[String(r)][j]); }).join(', ');
+    return '<br><b style="color:' + RISE + '">Flood test</b> (lab, TD ' + esc(C.tdName(it.r.id)) + ')' +
+      '<br><span class="k">Behind a ' + (+it.key / 1000) + ' km plug</span> ' + dep(v) +
+      (a != null ? '<br><span class="k">Lake</span> ' + Math.round(a).toLocaleString() + ' km²' : '') +
+      (others ? '<br><span class="k">Other plugs</span> ' + others : '');
+  }
+  function labLegend() {
+    if (!LAB || !lab.items.length) return '';
+    return '<span data-tip="Lab: how high water would pond behind a plug across the valley at each km before it found a way around (the flood test)"><i style="background:' + V('--land') + '"></i>Flood test</span>' +
+      '<span data-tip="Lab: where the pond would be a wide, shallow basin (at least 20 m deep and 3 km², area/depth at least 0.1)"><i style="background:' + RISE + ';opacity:.75"></i>Basin behind the plug</span>' +
+      '<span data-tip="Lab: the pour points the flood test discovers, best first (spill depth x lake area). Click one for its lake.">◆ Discovered pour point</span>';
+  }
+  // ---- the lake behind a discovered pour point, on the map
+  function utmCode(epsg) {
+    var code = 'EPSG:' + epsg;
+    if (!proj4.defs(code)) {
+      proj4.defs(code, '+proj=utm +zone=' + (epsg % 100) + (epsg >= 32700 ? ' +south' : '') + ' +datum=WGS84 +units=m +no_defs');
+      ol.proj.proj4.register(proj4);
+    }
+    return code;
+  }
+  // The terrain grid (a PNG: elevation + z_offset in whole metres, red the high byte, green the low).
+  function labGrid(it, g) {
+    var L = it.L, key = L.id + '|' + g.file;
+    if (lab.grids[key]) return lab.grids[key];
+    var p = fetch(lab.base + g.file + '?h=' + it.h).then(function (r) { if (!r.ok) throw new Error('terrain HTTP ' + r.status); return r.blob(); })
+      .then(function (b) { return createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); })
+      .then(function (bmp) {
+        var c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+        var cx = c.getContext('2d'); cx.drawImage(bmp, 0, 0);
+        var px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height, z = new Int32Array(n);
+        for (var q = 0; q < n; q++) z[q] = (px[4 * q] << 8 | px[4 * q + 1]) - g.z_offset;
+        var code = utmCode(g.epsg);
+        var rc = L.lon.map(function (lo, i) { var xy = proj4('EPSG:4326', code, [lo, L.lat[i]]); return [Math.round((g.y1 - xy[1]) / g.res_m), Math.round((xy[0] - g.x0) / g.res_m)]; });
+        return { g: g, z: z, w: bmp.width, h: bmp.height, rc: rc, code: code };
+      });
+    p.catch(function () { delete lab.grids[key]; });
+    return (lab.grids[key] = p);
+  }
+  // A pour point measured again on the large-lake pass (a wider, coarser window), if this one was.
+  function labBig(it, k) {
+    var b = it.L.spill.big; if (!b || !b.outlets) return null;
+    return b.outlets.find(function (o) { return o.k === k && String(o.r) === it.key; }) || null;
+  }
+  function labInfo(html) {
+    var e = document.getElementById('wgp-lab-info'); if (!e) return;
+    e.innerHTML = html || ''; e.style.display = html ? 'block' : 'none';
+    var x = e.querySelector('.x'); if (x) x.onclick = function () { labClear(); drawProfile(); };
+    if (D && xsCur != null) drawXs(xsCur);   // the info box changes the cross-section's height
+  }
+  function labPick(it, k) {
+    if (typeof map === 'undefined') return;
+    lab.sel = { it: it, k: k }; drawProfile();
+    var L = it.L, kSt = L.spill.i[k], rM = +it.key, big = labBig(it, k), g = big && it.L.spill.big.grid ? it.L.spill.big.grid : L.spill.grid;
+    var n = it.ranked.findIndex(function (o) { return o.k === k; }) + 1;
+    var head = '<b>#' + n + '</b> of TD ' + esc(C.tdName(it.r.id)) + ' (lab) <button class="x" title="Clear the lake (Esc)">✖</button><br>';
+    labInfo(head + 'Loading terrain…');
+    labGrid(it, g).then(function (G) {
+      if (!lab.sel || lab.sel.it !== it || lab.sel.k !== k) return;
+      var bed = C.bedAt(L, kSt), sd = big && big.depth != null ? big.depth : it.Q.sd[k], finite = sd != null && sd !== it.NO;
+      var held = finite ? C.heldLevel(G, kSt, L.s_km.length, rM, bed, sd) : { above: 300, leaked: false };
+      var res = C.floodLake(G, kSt, L.s_km.length, rM, bed + held.above), m = res.mask, gg = G.g;
+      var open = !finite || res.edge || (big && big.status && big.status !== 'bounded');
+      if (res.cells) {
+        var bx = res.box, bw = bx[3] - bx[2] + 1, bh = bx[1] - bx[0] + 1, col = res.reached ? [214, 39, 40] : [37, 125, 224];
+        var c = lab.canvas || (lab.canvas = document.createElement('canvas')); c.width = bw; c.height = bh;
+        var cx = c.getContext('2d'), img = cx.createImageData(bw, bh), a = img.data;
+        for (var rr = 0; rr < bh; rr++) {
+          var q0 = (bx[0] + rr) * G.w + bx[2], o = rr * bw * 4;
+          for (var cc = 0; cc < bw; cc++, o += 4) if (m[q0 + cc]) { a[o] = col[0]; a[o + 1] = col[1]; a[o + 2] = col[2]; a[o + 3] = 150; }
+        }
+        cx.putImageData(img, 0, 0);
+        var ext = [gg.x0 + bx[2] * gg.res_m, gg.y1 - (bx[1] + 1) * gg.res_m, gg.x0 + (bx[3] + 1) * gg.res_m, gg.y1 - bx[0] * gg.res_m];
+        var src = new ol.source.ImageStatic({ url: c.toDataURL(), imageExtent: ext, projection: G.code });
+        if (!lab.layer) { lab.layer = new ol.layer.Image({ source: src, zIndex: 99975 }); map.addLayer(lab.layer); }
+        else { lab.layer.setSource(src); lab.layer.setVisible(true); }
+      } else if (lab.layer) lab.layer.setVisible(false);
+      if (!lab.plugSrc) {
+        lab.plugSrc = new ol.source.Vector();
+        var pl = new ol.layer.Vector({ source: lab.plugSrc, zIndex: 99985, style: new ol.style.Style({
+          stroke: new ol.style.Stroke({ color: '#191919', width: 2 }), fill: new ol.style.Fill({ color: 'rgba(244,114,48,.55)' }) }) });
+        map.addLayer(pl); clickThrough(pl);
+      }
+      var plug = ol.geom.Polygon.circular([L.lon[kSt], L.lat[kSt]], rM, 72).transform('EPSG:4326', map.getView().getProjection());
+      lab.plugSrc.clear(); lab.plugSrc.addFeature(new ol.Feature(plug));
+      var fitE = plug.getExtent().slice();
+      if (res.cells) ol.extent.extend(fitE, ol.proj.transformExtent(ext, G.code, map.getView().getProjection()));
+      ourMove(); map.getView().fit(fitE, { padding: mapPad(), duration: 400, maxZoom: 13 });
+      var area = res.cells * gg.res_m * gg.res_m / 1e6, depth = bed + held.above - res.minZ, ge = open ? '≥' : '';
+      var chip = function (label, val) { return '<span class="wgp-chip">' + label + ' <b>' + val + '</b></span> '; };
+      labInfo(head + chip('Plug', (rM / 1000) + ' km') + chip('Water', finite ? '+' + fmt(held.above) : 'never gets out') +
+        (res.cells ? chip('Lake', ge + Math.round(area).toLocaleString() + ' km²') + chip('Depth', ge + fmt(depth)) + chip('Volume', ge + C.fmtVol(res.vol)) : '') +
+        (open ? '<br>Open: the water reaches the edge of the area searched, so these are minimums.' : '') +
+        (held.leaked ? '<br>On this terrain the water gets around a little lower: shown at the highest level that holds.' : '') +
+        (res.reached ? '<br>Red: the water gets around the plug.' : '') +
+        '<br>Elevation: ' + esc(L.dem_key === '3dep' ? 'USGS 3DEP' : L.dem_key === 'cop30' ? 'Copernicus GLO-30' : (L.dem || '?')) + ', ' + gg.res_m + ' m grid.');
+    }).catch(function (e) { if (lab.sel && lab.sel.it === it) labInfo(head + 'Could not load the terrain (' + esc(e.message) + ').'); });
+  }
+  function labClear() {
+    lab.sel = null;
+    if (lab.layer) lab.layer.setVisible(false);
+    if (lab.plugSrc) lab.plugSrc.clear();
+    labInfo('');
+  }
+  if (LAB) {
+    var tag = document.createElement('span'); tag.id = 'wgp-labtag'; tag.textContent = 'LAB';
+    var sub = document.getElementById('wgp-sub'); sub.parentNode.insertBefore(tag, sub);
+    var info = document.createElement('div'); info.id = 'wgp-lab-info'; info.className = 'cap';
+    var side = root.querySelector('.side'); side.insertBefore(info, side.firstChild);
+    style.textContent += '#wgp-labtag { background:' + RISE + '; color:#fff; font:700 10px sans-serif; padding:2px 5px; border-radius:3px; margin-right:6px; letter-spacing:.05em; }' +
+      '#wgp-lab-info { display:none; padding:6px 0 4px; line-height:1.6; border-bottom:1px solid #eee; }' +
+      '#wgp-lab-info .x { border:0; background:none; color:#888; cursor:pointer; float:right; font-size:12px; }' +
+      '#wgp-lab-info .wgp-chip { display:inline-block; background:#f3f1ec; border-radius:3px; padding:0 5px; white-space:nowrap; }';
+    labStatus('');
+    document.addEventListener('keydown', function (e) {   // Esc clears the lake before it closes the tray
+      if (e.key === 'Escape' && lab.sel && root.classList.contains('open')) { e.preventDefault(); e.stopImmediatePropagation(); labClear(); drawProfile(); }
+    }, true);
+  }
+
+  // ------------------------------------------------------------ ← / →: from pour point to pour point
+  // ← the next pour point upstream, → downstream: the dataset's (red dots) and, in the lab view,
+  // the discovered ones (diamonds; going to one floods its lake). The profile pans to keep it in
+  // view (at the same zoom), the map centres on it, and the tip shows the heights there.
+  var ppSel = null;   // {s, kind: 'pp' | 'lab', key, ...}
+  function ppList() {
+    var out = [];
+    ((D && D.td && D.td.reaches) || []).forEach(function (r) { if (r.pp != null) out.push({ s: r.pp, kind: 'pp', key: 'pp|' + r.id, r: r }); });
+    if (LAB) lab.items.forEach(function (it) {
+      it.ranked.forEach(function (o, n) { if (it.S[o.k] != null) out.push({ s: it.S[o.k], kind: 'lab', key: 'lab|' + it.r.id + '|' + o.k, it: it, k: o.k, n: n + 1 }); });
+    });
+    return out.sort(function (a, b) { return a.s - b.s || (a.kind === 'pp' ? -1 : 1); });
+  }
+  function stepPP(dir) {
+    var list = ppList(); if (!list.length) { toast('No pour points on this river'); return; }
+    var j = ppSel ? list.findIndex(function (p) { return p.key === ppSel.key; }) : -1, next;
+    if (j >= 0) next = list[j + dir];
+    else {
+      var from = ppSel ? ppSel.s : (view[0] + view[1]) / 2;
+      next = dir > 0 ? list.find(function (p) { return p.s > from + 1e-6; })
+                     : list.slice().reverse().find(function (p) { return p.s < from - 1e-6; });
+    }
+    if (!next) { toast(dir > 0 ? 'No pour point farther downstream' : 'No pour point farther upstream'); return; }
+    goPP(next);
+  }
+  function goPP(p) {
+    ppSel = p;
+    var w = view[1] - view[0], a = D.s_km[0], b = D.s_km[D.s_km.length - 1];
+    if (p.s < view[0] + w * 0.05 || p.s > view[1] - w * 0.05) {
+      var lo = Math.max(a, Math.min(b - w, p.s - w / 2)); view = [lo, Math.min(b, lo + w)];
+    }
+    var i = nearestIdx(p.s);
+    if (p.kind === 'lab') labPick(p.it, p.k);          // floods its lake and fits the map to it
+    else {
+      if (LAB) labClear();
+      drawProfile();
+      if (typeof map !== 'undefined') {
+        var v = map.getView();
+        ourMove(); v.animate({ center: ol.proj.fromLonLat([D.lon[i], D.lat[i]]), zoom: Math.max(v.getZoom() || 0, 10), duration: 300 });
+      }
+    }
+    if (hov) hoverAt(X(D.s_km[i]));                     // the tip, cross-section and map dot there
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    if (!D || !root.classList.contains('open') || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+    var t = ev.target;
+    if (t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable || (t.closest && t.closest('.ol-viewport')))) return;
+    ev.preventDefault(); stepPP(ev.key === 'ArrowRight' ? 1 : -1);
   });
 
   // ------------------------------------------------------------ public API

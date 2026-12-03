@@ -25,6 +25,18 @@ def _push_env(monkeypatch, tmp_path, local=10, published=None, rc=0):
     return calls
 
 
+def test_push_of_the_lakes_publishes_their_terrain_first_uncompressed(monkeypatch, tmp_path):
+    calls = _push_env(monkeypatch, tmp_path)
+    (tmp_path / "terrain").mkdir()
+    cli.main(["--out", str(tmp_path), "push", "r2:b/lakes/v1"])
+    assert [c[1] for c in calls] == ["sync", "copy", "copy", "sync"]
+    terrain, data, index, prune = calls
+    assert terrain[2:4] == [str(tmp_path / "terrain"), "r2:b/lakes/v1/terrain"]
+    assert "Content-Encoding: gzip" not in terrain and "Content-Type: image/png" in terrain
+    assert terrain[terrain.index("--max-delete") + 1] == "100"
+    assert "/terrain/**" in prune and "/lakes.json" in index        # the JSON prune leaves the terrain alone
+
+
 def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
     calls = _push_env(monkeypatch, tmp_path)
     cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1"])

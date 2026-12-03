@@ -151,3 +151,114 @@ test('the map view: which rivers cross it, also across the antimeridian', () => 
 test('the name sort puts named rivers first, then tributaries, then numbers', () => {
   assert.deepEqual(['Amur', 'Tributary of the Nile', '60001814 - 1 - 195', 'Unnamed river'].map(C.nameRank), [0, 1, 2, 2]);
 });
+
+// ---------------------------------------------------------------- the flood test's results
+// A river of 10 stations; spill depth and lake area at each (one plug size, 500 m).
+function profile(depth, area, extra = {}) {
+  return { s_km: depth.map((_, j) => j), bed: depth.map(() => 100),
+    spill: { i: depth.map((_, j) => j), radii_m: [500, 1000], step_m: 1000, no_escape: 9999,
+      depth: { 500: depth }, lake_km2: { 500: area }, ...extra } };
+}
+const BASIN = { detect: 'basin', bSmin: 20, bAmin: 3, bRatio: 0.1 };
+
+test('basin outlets: stretches, their biggest lake, ranked by spill x area', () => {
+  const d = profile([0, 30, 30, 5, 60, 60, 0, 25, 9999, null], [0, 10, 20, 1, 50, 40, 0, 2, 900, null]);
+  const Q = C.spillSeries(d, BASIN, '500');
+  assert.deepEqual(Q.runs, [{ a: 1, b: 2 }, { a: 4, b: 5 }]);   // 7 fails lake >= 3; 8 never closes
+  assert.equal(Q.preds[0].k, 4);                                 // 60 x 50 beats 30 x 20
+  assert.deepEqual(Q.others.map(o => o.k), [2]);
+  assert.deepEqual(C.rankedOutlets(d, Q, '500', 'basin').map(o => [o.k, o.predicted]), [[4, true], [2, false]]);
+});
+
+test('no basin outlet: the best local peaks, marked weak', () => {
+  const d = profile([0, 10, 5, 15, 0, 0, 0, 0, 0, 0], [0, 1, 1, 2, 0, 0, 0, 0, 0, 0]);
+  const out = C.rankedOutlets(d, C.spillSeries(d, BASIN, '500'), '500', 'basin');
+  assert.deepEqual(out.map(o => [o.k, o.weak]), [[3, true], [1, true]]);
+});
+
+test('high-spill stretches: start, end or deepest, at least minRun long', () => {
+  const d = profile([0, 60, 80, 70, 0, 55, 0, 0, 0, 0], new Array(10).fill(null));
+  const opt = r => ({ detect: 'spill', th: 50, minRun: 2, rule: r });
+  assert.deepEqual(C.spillSeries(d, opt('end'), '500').runs, [{ a: 1, b: 3 }]);  // 5 is too short
+  assert.equal(C.spillSeries(d, opt('start'), '500').preds[0].s, 0.5);
+  assert.equal(C.spillSeries(d, opt('end'), '500').preds[0].s, 3.5);
+  assert.equal(C.spillSeries(d, opt('max'), '500').preds[0].k, 2);
+});
+
+test('auto plug: the pipeline\'s stored choice wins; else 1.5 x the valley floor', () => {
+  const xsec = { offsets_m: [0, 200, 400, 600, 800], rows: [{ i: 0, l: [100, 102, 104, 120, 140], r: [100, 101, 130, 140, 150] }] };
+  const d = { bed: [100], xsec, spill: { radii_m: [500, 1000, 1500] } };
+  // floor half-width: left reaches offset 600 (index 3) -> 300, right offset 400 -> 200: 500 m; x1.5 = 750
+  assert.deepEqual(C.autoPlug(d), { idx: 1, floorHalfM: 500 });
+  d.spill.auto_plug_m = 1500;
+  assert.equal(C.autoPlug(d).idx, 2);
+});
+
+// ---------------------------------------------------------------- the lake on the map
+// A 60 x 60 grid (100 m cells): plateau 100 m, a basin floor at 10 m (rows 10-40,
+// cols 5-40), the river along row 25 leaving east in a channel at 5 m.
+function grid(notch) {
+  const w = 60, h = 60, z = new Int32Array(w * h).fill(100);
+  for (let r = 10; r <= 40; r++) for (let c = 5; c <= 40; c++) z[r * w + c] = 10;
+  for (let c = 40; c < w; c++) z[25 * w + c] = 5;
+  if (notch) {      // a low way round: north rim at row 9, col 30, down to the channel past the plug
+    for (let r = 3; r <= 9; r++) z[r * w + 30] = notch;
+    for (let c = 30; c <= 55; c++) z[3 * w + c] = notch;
+    for (let r = 3; r <= 25; r++) z[r * w + 55] = notch;
+  }
+  const rc = []; for (let c = 0; c < w; c++) rc.push([25, c]);
+  return { w, h, z, rc, g: { res_m: 100 } };
+}
+
+test('floodLake: the basin behind a plug in its outlet', () => {
+  const res = C.floodLake(grid(), 45, 60, 500, 50);
+  assert.equal(res.reached, false);
+  assert.equal(res.edge, false);
+  assert.equal(res.cells, 31 * 36 - 1);       // the basin floor, less the one corner cell inside the plug disc
+  assert.ok(Math.abs(res.vol - 31 * 36 * 1e4 * 40 / 1e9) < 0.01);              // ~0.45 km³
+  assert.deepEqual(res.box.slice(0, 2), [10, 40]);
+});
+
+test('floodLake: above a low way round, the water reaches the river below the plug', () => {
+  assert.equal(C.floodLake(grid(30), 45, 60, 500, 25).reached, false);
+  assert.equal(C.floodLake(grid(30), 45, 60, 500, 35).reached, true);
+});
+
+test('floodLake: flooding one grid again and again gives what a fresh grid gives', () => {
+  // The fill reuses the grid's buffers: a high lake, then a low one, then a way round,
+  // must each match a fresh grid cell for cell (nothing left over from the fill before).
+  const G = grid(30), key = (r) => [r.cells, r.reached, r.edge, r.box.join(), Array.from(r.mask).join('')];
+  for (const level of [35, 50, 12, 25, 35, 11]) {
+    assert.deepEqual(key(C.floodLake(G, 45, 60, 500, level)), key(C.floodLake(grid(30), 45, 60, 500, level)), 'level ' + level);
+  }
+});
+
+test('heldLevel: the fullest lake that stays behind the plug, just below the spill level', () => {
+  // floor 10 m: a spill level of 40 m above the bed holds at 0.5 m below
+  assert.deepEqual(C.heldLevel(grid(), 45, 60, 500, 10, 40), { above: 39.5, leaked: false });
+  // a way round at 30 m: 0.5, 1 and 2 m below the spill (at +40) all get around: bisect below 30 m
+  const h = C.heldLevel(grid(30), 45, 60, 500, 10, 40);
+  assert.equal(h.leaked, true);
+  assert.ok(h.above < 20 && h.above > 19, h.above);            // just below the notch (30 m = +20)
+  assert.equal(C.floodLake(grid(30), 45, 60, 500, 10 + h.above).reached, false);
+});
+
+test('bedAt fills a gap in the bed from its neighbours', () => {
+  const d = { bed: [100, null, null, 94, null] };
+  assert.equal(C.bedAt(d, 0), 100);
+  assert.equal(C.bedAt(d, 1), 98);
+  assert.equal(C.bedAt(d, 4), 94);
+  assert.equal(C.bedAt({ bed: [null, null] }, 0), null);
+});
+
+test('fmtVol: million m³ below 0.01 km³', () => {
+  assert.equal(C.fmtVol(0.0042), '4.2 million m³');
+  assert.equal(C.fmtVol(3.214), '3.21 km³');
+  assert.equal(C.fmtVol(null), '–');
+});
+
+test('alignLake: a lake profile cut from this river by its river_i, an older one by position', () => {
+  const river = { id: 'r1', lon: [0, 0.01, 0.02, 0.03, 0.04], lat: [0, 0, 0, 0, 0] };
+  assert.deepEqual(C.alignLake({ river: 'r1', river_i: [2, 3, 4, 9], lon: [0, 0, 0, 0], lat: [0, 0, 0, 0] }, river), [2, 3, 4, 4]);
+  assert.deepEqual(C.alignLake({ lon: [0.031, 0.009, 0.0201], lat: [0.001, 0, 0] }, river), [3, 1, 2]);
+});

@@ -5,8 +5,9 @@ the one you open, its elevation profile from source to mouth, a cross-section of
 and a sea level you can raise.
 
 The lake and pour-point tools (the flood test, candidate gaps, the review workflow, link
-previews) were built first and are kept on the `elevation_profile_lakes` branch; this branch
-leaves them out.
+previews) were built first and are kept on the `elevation_profile_lakes` branch. Of those, the
+flood test and the pour points it discovers are back behind a hidden lab view (`?lab=1`) and an
+optional pipeline pass (`wgprofile rivers --lakes`): see tools/wgprofile/README.md.
 
 ## What the page shows (`profile.js`, `wgp-core.js`)
 - **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
@@ -35,6 +36,8 @@ leaves them out.
     (or its link's). The profile and the cross-section show the sea over
     the bed and the ground; the map shades everything lower than the level.
   - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
+  - ← / →: the next pour point upstream / downstream (in the lab view, the discovered ones too,
+    each flooding its lake): the profile pans to it at the same zoom, the map centres on it.
   - m / ft (miles in feet), Copy link (the river, sea level, zoom, list), the tray's height
     remembered.
 - **The map's sea** is drawn in the browser from the public AWS Terrain Tiles (credited in the

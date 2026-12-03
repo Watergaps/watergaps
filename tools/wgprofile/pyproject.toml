@@ -15,7 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "pytest-cov>=5"]
+lakes = ["pillow>=10"]     # the optional lake pass (`rivers --lakes`): terrain grids as PNG
+test = ["pytest>=8", "pytest-cov>=5", "pillow>=10"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
