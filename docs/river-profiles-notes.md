@@ -59,6 +59,16 @@ without a river.
   progress / Leave feedback" note shows under the title box (beside the zoom buttons) instead.
 - The layers panel and the search box start folded away (the ≡ and 🔍 buttons, or the / key,
   open them).
+- Zoomed far out (coarser than 10 km a pixel, about zoom 4: where the pour-point dots grow to full
+  size) only the pour points show; the
+  lines and the points up/downstream of the pour points (160 MB of the 175 MB) show, and are
+  downloaded, only from there in ("(zoom in to see)" beside them in the layers panel). The root
+  page went from 175 MB and ~13 s to 2.7 MB and ~2 s, and panning there from ~320 to ~14 ms a frame.
+- The layers are fetched without a `?v=<time>` on the URL, which made every visit download all of
+  them again: the browser now checks with R2 (ETag) and reuses its copy when the file hasn't
+  changed. Each layer's styles are built once instead of for every feature on every frame.
+- A search from far out opens the reach's info box once the reach layer has loaded after the
+  zoom in (before, it looked in the layer straight away).
 
 ## Open items
 - Rivers that cross the tiles Copernicus withholds (Armenia, Azerbaijan) have no elevation there:

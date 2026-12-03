@@ -70,6 +70,8 @@
 
             /* Legend Icons */
             .legend-icon { display: inline-block; margin-right: 8px; vertical-align: middle; flex-shrink: 0; }
+            .zoom-hint { display: none; color: #888; font-style: italic; margin-left: 4px; }
+            body.zoomed-out .zoom-hint { display: inline; }
             .legend-circle { border-radius: 50%; border: 1.5px solid white; box-shadow: 0 0 2px rgba(0,0,0,0.3); }
             .legend-line { width: 18px; border-radius: 1px; }
             .legend-line-dashed { width: 18px; height: 0 !important; border-bottom: 3px dashed #e31a1c; background: transparent !important; }
@@ -258,26 +260,22 @@
                 highlightSource.addFeature(locationDot);
                 clearBtn.style.display = 'inline-block';
 
-                // 2. Only auto-open a TD Reach popup if the search is directly on a reach (within 1.5 km)
-                var matchedFeature = null;
-                var searchBuffer = 1500;
-                if (tdReachLayer && tdReachLayer.getSource()) {
-                    var source = tdReachLayer.getSource();
-                    var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), searchBuffer);
-                    source.forEachFeatureIntersectingExtent(searchExtent, function(f) {
-                        if (!matchedFeature) matchedFeature = f;
-                    });
-                }
-
-                // 3. Center on the searched location and display popup
+                // 2. Center on the searched location
                 map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
 
-                if (matchedFeature) {
-                    renderFeaturePopup(matchedFeature, searchedCoord);
-                } else {
-                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
-                    overlay.setPosition(searchedCoord);
-                }
+                // 3. Only auto-open a TD Reach popup if the search is directly on a reach (within 1.5 km).
+                // Searched from far out, the reach layer loads only after the zoom in: wait for it.
+                content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
+                overlay.setPosition(searchedCoord);
+                (tdReachLayer && tdReachLayer.whenLoaded || Promise.resolve()).then(function () {
+                    if (!tdReachLayer || !highlightSource.getFeatures().includes(locationDot)) return;   // searched again since
+                    var matchedFeature = null;
+                    var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), 1500);
+                    tdReachLayer.getSource().forEachFeatureIntersectingExtent(searchExtent, function(f) {
+                        if (!matchedFeature) matchedFeature = f;
+                    });
+                    if (matchedFeature) renderFeaturePopup(matchedFeature, searchedCoord);
+                });
             })
             .catch(function(err) {
                 searchBtn.textContent = '🔍';
@@ -294,20 +292,25 @@
             }
         });
 
+        // A layer's few styles (zoomed far out or not; dashed or not) are built once and reused:
+        // building a new one for every feature on every frame made panning slow.
         function getVectorStyle(color, width, radius, strokeColor, isTdReach) {
+            var cache = {};
             return function(feature, resolution) {
-                var finalRadius = resolution > 10000 ? radius * 0.6 : radius;
-                var finalWidth = resolution > 10000 ? width * 0.8 : width;
-                var lineDash = null;
+                var far = resolution > FAR_RES;
+                var dashed = false;
 
                 if (isTdReach) {
                     var idMethod = (feature.get('ID_METHOD') || feature.get('id_method') || '').toString().trim().toLowerCase();
-                    if (idMethod === 'visual verification only') {
-                        lineDash = [6, 6];
-                    }
+                    dashed = idMethod === 'visual verification only';
                 }
+                var key = (far ? 'f' : 'n') + (dashed ? 'd' : '');
+                if (cache[key]) return cache[key];
+                var finalRadius = far ? radius * 0.6 : radius;
+                var finalWidth = far ? width * 0.8 : width;
+                var lineDash = dashed ? [6, 6] : null;
 
-                return new ol.style.Style({
+                return cache[key] = new ol.style.Style({
                     stroke: new ol.style.Stroke({
                         color: color,
                         width: finalWidth,
@@ -323,8 +326,14 @@
             };
         }
 
-        function loadR2Layer(fileName, color, width, layerTitle, zIndex, radius, strokeColor, type) {
-            const url = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/" + fileName.replace(/ /g, "%20") + "?v=" + Date.now();
+        // Zoomed far out (coarser than FAR_RES m a pixel, about zoom 4: the zoom where the dots grow to
+        // full size) only the pour points show: one dot per TD. The lines and the points up/downstream
+        // of them (160 MB of the 175 MB) show from there in (a layer out of its range isn't drawn).
+        var FAR_RES = 10000;
+        var prefetching = {};   // url -> the background download of a layer not shown yet (see below)
+        function loadR2Layer(fileName, color, width, layerTitle, zIndex, radius, strokeColor, type, maxRes) {
+            // no cache-busting: the browser asks R2 whether the file changed (ETag) and reuses its copy if not
+            const url = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/" + fileName.replace(/ /g, "%20");
             const isTdReach = (fileName === 'TD reach.fgb');
 
             let titleHtml = '';
@@ -348,34 +357,65 @@
                     : `<span class="legend-icon legend-line" style="background:${color}; height:${width}px;"></span>`;
                 titleHtml = iconHtml + layerTitle;
             }
+            if (maxRes != null) titleHtml += '<span class="zoom-hint">(zoom in to see)</span>';
 
+            let loaded; const whenLoaded = new Promise(r => { loaded = r; });   // resolves once the features are in
             const source = new ol.source.Vector({ loader: function(extent, resolution, projection) { 
-                fetch(url).then(res => res.arrayBuffer()).then(async buf => { 
+                this.started = true;
+                // a background download under way: wait for it, then read the file from the browser's cache
+                (prefetching[url] || Promise.resolve()).catch(() => {}).then(() => fetch(url, { cache: 'no-cache' })).then(res => res.arrayBuffer()).then(async buf => { 
                     const iter = flatgeobuf.deserialize(new Uint8Array(buf)); 
                     for await (const f of iter) { f.getGeometry().transform('EPSG:4326', projection); this.addFeature(f); } 
-                }); 
+                }).finally(loaded); 
             } });
             const layer = new ol.layer.Vector({
                 title: titleHtml,
                 source: source,
                 zIndex: zIndex,
+                maxResolution: maxRes != null ? maxRes + 1e-6 : undefined,   // shown at FAR_RES and finer
                 style: getVectorStyle(color, width, radius, strokeColor, isTdReach)
             });
             overlayGroup.getLayers().push(layer);
             ls.renderPanel(); 
             
             // Store reference to TD reach layer for spatial search matching
+            layer.whenLoaded = whenLoaded;
+            layer.url = url;
             if (isTdReach) {
                 tdReachLayer = layer;
             }
+            return layer;
         }
 
-        loadR2Layer('TD watersheds endorheic streams.fgb', '#845232', 1.8, 'TD watershed endorheic', 1, 0, '', 'line');
-        loadR2Layer('TD watersheds exorheic streams.fgb', '#1f78b4', 1.8, 'TD watershed exorheic', 2, 0, '', 'line');
-        loadR2Layer('TD reach.fgb', '#e31a1c', 3.0, 'TD reach', 100, 0, '', 'line');
-        loadR2Layer('points upstream of pp.fgb', '#ffffff', 1, 'Points upstream of PP', 110, 3.5, '#333', 'circle');
-        loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle');
-        loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
+        var endoLayer = loadR2Layer('TD watersheds endorheic streams.fgb', '#845232', 1.8, 'TD watershed endorheic', 1, 0, '', 'line', FAR_RES);
+        var exoLayer = loadR2Layer('TD watersheds exorheic streams.fgb', '#1f78b4', 1.8, 'TD watershed exorheic', 2, 0, '', 'line', FAR_RES);
+        var reachLayer = loadR2Layer('TD reach.fgb', '#e31a1c', 3.0, 'TD reach', 100, 0, '', 'line', FAR_RES);
+        var upLayer = loadR2Layer('points upstream of pp.fgb', '#ffffff', 1, 'Points upstream of PP', 110, 3.5, '#333', 'circle', FAR_RES);
+        var downLayer = loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle', FAR_RES);
+        var ppLayer = loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
+        // Once the far-out view is drawn and the page is idle, the other layers are downloaded in the
+        // background, one at a time, smallest first, at low priority, into the browser's cache, so the
+        // first zoom in finds them there. Not when the browser asks to save data or the connection is slow.
+        (function () {
+            var c = navigator.connection;
+            if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))) return;
+            var idle = window.requestIdleCallback || function (f) { setTimeout(f, 1500); };
+            ppLayer.whenLoaded.then(function () {
+                idle(function () {
+                    [endoLayer, upLayer, reachLayer, downLayer, exoLayer].reduce(function (prev, l) {
+                        return prev.then(function () {
+                            if (l.getSource().started) return;                       // zoomed in already: it loads itself
+                            var p = fetch(l.url, { cache: 'no-cache', priority: 'low' }).then(function (r) { return r.arrayBuffer(); }).then(function () {});
+                            prefetching[l.url] = p;
+                            return p.catch(function () {});
+                        });
+                    }, Promise.resolve());
+                }, { timeout: 4000 });
+            });
+        })();
+        // "(zoom in to see)" in the layers panel, beside the layers hidden at this zoom
+        map.getView().on('change:resolution', function () { document.body.classList.toggle('zoomed-out', map.getView().getResolution() > FAR_RES); });
+        document.body.classList.toggle('zoomed-out', map.getView().getResolution() > FAR_RES);
 
         // The layers panel and the search start folded away: the ≡ button and the 🔍
         // button (or the / key) open them.

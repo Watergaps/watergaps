@@ -392,3 +392,37 @@ test('… also when the page first pans the map to fit the popup in the window',
   await expect.poll(async () => page.evaluate(() =>
     document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
 });
+
+test('zoomed far out only the pour points are drawn; the other layers download afterwards in the background', async ({ page }) => {
+  const asked = [];
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev/, (r) => { asked.push(decodeURIComponent(r.request().url().split('/').pop())); r.abort(); });
+  await page.goto(url(null));
+  await expect.poll(() => asked.length, { timeout: 10000 }).toBe(6);
+  expect(asked[0]).toBe('pour points into the td.fgb');                     // first; no ?v=: the browser may keep it
+  expect(asked.slice(1)).toEqual(['TD watersheds endorheic streams.fgb', 'points upstream of pp.fgb', 'TD reach.fgb',
+    'points downstream of pp.fgb', 'TD watersheds exorheic streams.fgb']);   // one at a time, smallest first
+  await expect(page.locator('body')).toHaveClass(/zoomed-out/);
+  expect(await page.evaluate(() => map.getAllLayers().filter((l) => l.getSource().started).length)).toBe(1);   // only the pour points drawn
+  await page.evaluate(() => map.getView().setZoom(7));
+  await expect(page.locator('body')).not.toHaveClass(/zoomed-out/);
+  await expect.poll(() => page.evaluate(() => map.getAllLayers().filter((l) => l.getSource().started).length)).toBe(6);
+});
+
+test('no background download when the browser asks to save data', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true, effectiveType: '4g' } }));
+  const asked = [];
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev/, (r) => { asked.push(decodeURIComponent(r.request().url().split('/').pop())); r.abort(); });
+  await page.goto(url(null));
+  await expect.poll(() => asked.length).toBe(1);
+  await page.waitForTimeout(6000);
+  expect(asked).toEqual(['pour points into the td.fgb']);
+});
+
+test('the lines come in at the zoom where the pour-point dots grow to full size', async ({ page }) => {
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev/, (r) => r.abort());
+  await page.goto(url(null));
+  const at = (res) => page.evaluate((res) => { map.getView().setResolution(res); map.renderSync();
+    return { lines: tdReachLayer.isVisible(map.getView()), far: document.body.classList.contains('zoomed-out') }; }, res);
+  expect(await at(10001)).toEqual({ lines: false, far: true });
+  expect(await at(10000)).toEqual({ lines: true, far: false });               // the dots' full size starts here too (resolution ≤ 10,000)
+});
