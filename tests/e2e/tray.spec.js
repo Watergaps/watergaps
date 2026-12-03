@@ -5,7 +5,8 @@ const { test, expect } = require('@playwright/test');
 
 const DATA = '/tests/e2e/.fixture/out/';
 const R1 = '1 - 1 - 1 - Poss TD', R2 = '2 - 1 - 1 - Poss TD';
-const url = (td, extra = '') => `/?td=${encodeURIComponent(td)}&profiles=${encodeURIComponent(DATA)}${extra}`;
+// Review unless a test asks for a view (the page's own default is the Lake tour)
+const url = (td, extra = '') => `/?td=${encodeURIComponent(td)}&profiles=${encodeURIComponent(DATA)}${/[?&](view|mode)=/.test(extra) ? '' : '&view=review'}${extra}`;
 
 test.beforeEach(async ({ page }) => {
   // The tray needs none of the site's map layers (FlatGeobuf files of up to 85 MB on R2)
@@ -42,7 +43,7 @@ test('the info box follows the plug from a link to another candidate', async ({ 
 test('Explore hides the review tools, and Enter goes on to the next river', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toContainText('River 1');
-  await page.locator('#wgp-mode button[data-v=explore]').click();
+  await page.locator('#wgp-view').selectOption('full');
   await expect(page.locator('#wgp-review')).toBeHidden();
   await expect(page.locator('#wgp-xs')).toBeVisible();          // the cross-section stays
   await page.waitForTimeout(600);
@@ -233,9 +234,25 @@ test('picks show only in Review', async ({ page }) => {
   const mark = page.locator('#wgp-rl .row[data-i] .pk').filter({ hasText: /[✓✎]/ });
   await expect(flag).toHaveCount(1);
   await expect(mark).toHaveCount(1);
-  await page.locator('#wgp-mode button[data-v=explore]').click();
+  await page.locator('#wgp-view').selectOption('standard');
   await expect(flag).toHaveCount(0);
   await expect(mark).toHaveCount(0);
-  await page.locator('#wgp-mode button[data-v=review]').click();     // the pick is still there
+  await page.locator('#wgp-view').selectOption('review');     // the pick is still there
   await expect(flag).toHaveCount(1);
+});
+
+test('one menu: the Lake tour by default, Review in the same menu, and links keep the choice', async ({ page }) => {
+  await page.goto(`/?td=${encodeURIComponent(R1)}&profiles=${encodeURIComponent(DATA)}`);      // no view: a first visit
+  await expect(lakeInfo(page)).toContainText('Plug km');
+  await expect(page.locator('#wgp-view')).toHaveValue('lakes');
+  await expect(page.locator('#wgp-review')).toBeHidden();
+  await expect(page.locator('#wgp-mode')).toHaveCount(0);                                     // no separate toggle
+  await page.locator('#wgp-view').selectOption('review');
+  await expect(page.locator('#wgp-review')).toBeVisible();
+  await page.locator('#wgp-share').click();
+  await expect.poll(() => page.evaluate(() => window.__copied.length)).toBe(1);
+  expect(new URL(await page.evaluate(() => window.__copied[0])).searchParams.get('view')).toBe('review');
+  // an older link (mode=explore) still opens an explore view
+  await page.goto(url(R1, '&mode=explore'));
+  await expect(page.locator('#wgp-review')).toBeHidden();
 });

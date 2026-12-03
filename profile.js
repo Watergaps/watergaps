@@ -235,8 +235,7 @@
   /* Explore views, from least to most: Simple (the predicted gap and its lake), Standard
      (+ water level and the other candidate gaps), Full (+ plug size and the lake-area
      strip), and Lake tour (the candidate lakes one by one, close up). */
-  #wgp-view { display:none; font-size:11px; padding:1px 2px; border:1px solid #bbb; border-radius:3px; margin-left:4px; }
-  #wgp.explore #wgp-view { display:inline-block; }
+  #wgp-view { font-size:11.5px; padding:2px 3px; border:1px solid #bbb; border-radius:3px; margin-left:4px; }
   #wgp.explore.v-simple #wgp-plug-ctl, #wgp.explore.v-simple #wgp-plug-v, #wgp.explore.v-simple #wgp-flags,
   #wgp.explore.v-simple #wgp-outlets, #wgp.explore.v-simple #wgp-strips, #wgp.explore.v-simple .lg-oth,
   #wgp.explore.v-simple #wgp-lake-row > label, #wgp.explore.v-simple #wgp-level-v,
@@ -261,7 +260,7 @@
       <span class="wgp-nav" title="Step through the river list (N / P, or ] [ )"><button id="wgp-prev" title="Previous river in the list (P)">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list (N)">▶</button><button id="wgp-listbtn" title="Show the list of rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <button id="wgp-share" title="Copy a link to this river as you see it: plug, lake, water level, zooms, river list, tray height and units">🔗 Copy link</button>
-      <span class="seg" id="wgp-mode" title="Review: check pour points and record your picks. Explore: the same profile, lakes, candidate gaps and cross-section, without the review tools"><button data-v="review" class="on">Review</button><button data-v="explore">Explore</button></span><select id="wgp-view" title="How much to show in Explore"><option value="simple">Simple</option><option value="standard">Standard</option><option value="full">Full</option><option value="lakes">Lake tour</option></select>
+      <select id="wgp-view" title="What to show: Review (check pour points and record your picks) or a view to explore"><option value="review">Review</option><option value="simple">Simple</option><option value="standard">Standard</option><option value="full">Full</option><option value="lakes">Lake tour</option></select>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
     </header>
@@ -1740,13 +1739,13 @@
   }
   // ---- Review / Explore mode (remembered in this browser; a link's mode= wins)
   function isExplore() { return root.classList.contains('explore'); }
-  var VIEWS = ['simple', 'standard', 'full', 'lakes'], exploreView = 'standard';
+  var VIEWS = ['simple', 'standard', 'full', 'lakes'], exploreView = 'lakes';
   function exView() { return isExplore() ? exploreView : null; }
   function setView(v) {
     if (VIEWS.indexOf(v) < 0) v = 'standard';
     exploreView = v;
     VIEWS.forEach(function (x) { root.classList.toggle('v-' + x, x === v); });
-    document.getElementById('wgp-view').value = v;
+    document.getElementById('wgp-view').value = isExplore() ? v : 'review';
     try { localStorage.setItem('wgp-view', v); } catch (e) {}
     // Lake tour: each lake close up as you step through the candidates
     if (v === 'lakes' && isExplore() && typeof closeUp === 'function' && typeof map !== 'undefined' && mapMode !== 'close' && D) closeUp(true);
@@ -1756,22 +1755,29 @@
   function setMode(v) {
     var ex = v === 'explore';
     root.classList.toggle('explore', ex);
-    document.querySelectorAll('#wgp-mode button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === (ex ? 'explore' : 'review')); });
     try { localStorage.setItem('wgp-mode', ex ? 'explore' : 'review'); } catch (e) {}
     if (typeof fitSide === 'function') setTimeout(fitSide, 0);
   }
-  seg('wgp-mode', function (v) {
-    setMode(v); setView(exploreView);
+  // One menu: Review, or one of the explore views.
+  function choose(v) {
+    var rev = v === 'review';
+    setMode(rev ? 'review' : 'explore');
+    setView(rev ? exploreView : v);
     if (typeof rl !== 'undefined' && rl.classList.contains('open')) renderList();   // the list's review marks
-  });
-  document.getElementById('wgp-view').addEventListener('change', function (e) { setView(e.target.value); e.target.blur(); });
+  }
+  document.getElementById('wgp-view').addEventListener('change', function (e) { choose(e.target.value); e.target.blur(); });
   document.getElementById('wgp-tour-prev').addEventListener('click', function () { if (shown()) showCand(cand.i - 1); });
   document.getElementById('wgp-tour-next').addEventListener('click', function () { if (shown()) showCand(cand.i < 0 ? 0 : cand.i + 1); });
+  // A link's view wins (view=review, view=lakes…; older links: mode=review / mode=explore),
+  // then this browser's last choice; the default is the Lake tour.
   (function () {
-    var u = new URLSearchParams(location.search), q = u.get('mode'), saved = null, sv = null;
+    var u = new URLSearchParams(location.search), qv = u.get('view'), qm = u.get('mode'), saved = null, sv = null;
     try { saved = localStorage.getItem('wgp-mode'); sv = localStorage.getItem('wgp-view'); } catch (e) {}
-    if (q === 'explore' || q === 'review') setMode(q); else if (saved === 'explore') setMode('explore');
-    setView(u.get('view') || sv || 'standard');
+    if (VIEWS.indexOf(sv) >= 0) exploreView = sv;
+    if (qv === 'review' || (!qv && qm === 'review')) choose('review');
+    else if (VIEWS.indexOf(qv) >= 0) choose(qv);
+    else if (qm === 'explore') choose(exploreView);
+    else choose(saved === 'review' ? 'review' : exploreView);
   })();
   seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
   // ---- tray layout: drag the top edge to resize (remembered); lake opacity
@@ -2035,7 +2041,7 @@
     }
     st.h = Math.round(root.getBoundingClientRect().height);
     if (ft) st.u = 'ft';
-    if (isExplore()) { st.mode = 'explore'; st.view = exploreView; }
+    st.view = isExplore() ? exploreView : 'review';   // always: the default (Lake tour) is not everyone's
     return tdLink(D.id, st);
   }
   // The river's share page when it has one (same parameters, minus td), else the map link.
