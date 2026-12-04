@@ -24,7 +24,9 @@
   //   <meta name="wgp-rivers" content>     a site's own setting (e.g. a test site's bucket)
   //   R2 bucket rivers/v1/                 the published set
   var qp = new URLSearchParams(location.search).get('rivers');
-  var LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  // this machine, or one on the local network (a phone trying the page served from a laptop):
+  // the pipeline's output beside the page
+  var LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local)$/.test(location.hostname);
   var META = document.querySelector('meta[name="wgp-rivers"]');
   var R2 = 'https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/rivers/v1/';
   var candidates = qp ? [qp] : LOCAL ? ['tools/wgprofile/out_rivers/']
@@ -162,6 +164,69 @@
   .popup-profile-btn { flex:1; display:block; margin:0; background:#257de0; color:#fff !important; text-align:center;
     padding:5px 6px; border-radius:4px; font-size:10.5px; font-weight:600; cursor:pointer; text-decoration:none; border:0; width:100%; }
   .popup-profile-btn:hover { background:#1a64b8; }
+  /* ---- touch screens (html.wgp-touch): the tray's top edge is a handle to drag */
+  html.wgp-touch #wgp-resize { top:-20px; height:34px; touch-action:none;
+    background:linear-gradient(#a9a9a9, #a9a9a9) center 21px/48px 5px no-repeat; }
+  /* a long press on a touch screen selects text and opens the Copy / Look Up menu, which got
+     in the way of the handle and the chart: no selecting in the tray, the list or the map's
+     panels (the search box and the list's search still take text) */
+  html.wgp-touch body, html.wgp-touch #wgp, html.wgp-touch #wgp * { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  html.wgp-touch #wgp svg text.wgp-tdl { -webkit-user-select:none; user-select:none; }
+  html.wgp-touch input, html.wgp-touch textarea { -webkit-user-select:text; user-select:text; }
+  html.wgp-touch #wgp-prof { touch-action:none; -webkit-user-select:none; }
+  html.wgp-phone.wgp-touch #wgp-title { touch-action:none; }
+  /* ---- phones (html.wgp-phone: a narrow screen, or a short touch screen in landscape).
+     Tablets keep the desktop layout. The cross-section: off, a tab beside the profile, or
+     below it (xs-none / xs-tab / xs-stack, the ⋯ menu). */
+  #wgp-more, #wgp-tabs, #wgp-menu { display:none; }
+  html.wgp-phone #wgp { height:calc(17vh + 112px); min-height:0; }
+  html.wgp-phone #wgp.xs-none { height:calc(17vh + 80px); }
+  html.wgp-phone #wgp.xs-stack { height:calc(36vh + 80px); }
+  html.wgp-phone.wgp-land #wgp { height:64vh; }
+  html.wgp-phone #wgp header { gap:6px; padding:4px 8px; }
+  html.wgp-phone #wgp header .sub, html.wgp-phone #wgp #wgp-pos, html.wgp-phone #wgp #wgp-share,
+    html.wgp-phone #wgp #wgp-units, html.wgp-phone #wgp #wgp-keysbtn { display:none; }
+  html.wgp-phone #wgp header h2 { font-size:13px; min-width:0; }
+  html.wgp-phone #wgp .wgp-nav { gap:4px; }
+  html.wgp-phone #wgp .wgp-nav button { padding:5px 10px; font-size:13px; }
+  html.wgp-phone #wgp-more { display:inline-block; border:1px solid #ccc; background:#fff; border-radius:3px; padding:4px 10px;
+    font-size:15px; line-height:1; cursor:pointer; color:#333; }
+  html.wgp-phone #wgp .x { font-size:20px; padding:2px 4px; }
+  html.wgp-phone #wgp-menu.open { display:flex; position:absolute; right:6px; top:40px; z-index:6; flex-direction:column; gap:8px;
+    background:#fff; border:1px solid #ccc; border-radius:6px; box-shadow:0 4px 14px rgba(0,0,0,.2); padding:10px 12px; font-size:13px; min-width:210px; }
+  #wgp-menu .mi { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  #wgp-menu button.act { border:1px solid #ccc; background:#fff; border-radius:3px; padding:6px 10px; font-size:13px; cursor:pointer; text-align:left; }
+  #wgp-menu .seg button { padding:5px 10px; font-size:12px; }
+  html.wgp-phone #wgp #wgp-legend { display:none; }
+  html.wgp-phone #wgp.legend-on #wgp-legend { display:flex; }
+  html.wgp-phone #wgp .tools { gap:6px; padding:4px 8px 2px; }
+  html.wgp-phone #wgp #wgp-sea-row > span:first-child, html.wgp-phone #wgp .tools > .sp, html.wgp-phone #wgp .zoom .hint { display:none; }
+  html.wgp-phone #wgp #wgp-sea-v { min-width:0; }
+  html.wgp-phone #wgp .tools > input[type=range] { flex:1 1 auto; min-width:60px; width:auto; }
+  html.wgp-phone #wgp #wgp-sea-row button { min-width:32px; height:28px; }
+  html.wgp-phone #wgp .zoom .grp button { width:32px; height:28px; }
+  html.wgp-phone #wgp .body { flex-direction:column; }
+  html.wgp-phone.wgp-land #wgp .body { flex-direction:row; }
+  html.wgp-phone #wgp .main { flex:1 1 0; }
+  html.wgp-phone #wgp .side { flex:1 1 0; min-width:0; border-left:0; border-top:1px solid #eee; }
+  html.wgp-phone.wgp-land #wgp .side { border-top:0; border-left:1px solid #eee; }
+  html.wgp-phone #wgp.xs-stack .main { flex:1.3 1 0; }
+  html.wgp-phone #wgp #wgp-foot { display:none; }
+  html.wgp-phone #wgp.xs-none .side, html.wgp-phone #wgp.xs-tab.tab-prof .side { display:none; }
+  html.wgp-phone #wgp.xs-tab.tab-xs #wgp-prof, html.wgp-phone #wgp.xs-tab.tab-xs #wgp-legend { display:none; }
+  html.wgp-phone #wgp.xs-tab.tab-xs .main { flex:0 0 auto; }
+  html.wgp-phone #wgp.xs-tab #wgp-tabs { display:flex; margin:0 8px; border-bottom:1px solid #eee; }
+  #wgp-tabs button { flex:1; border:0; border-bottom:2px solid transparent; background:none; padding:5px 0; font-size:12px; color:#666; cursor:pointer; }
+  #wgp-tabs button.on { color:#191919; font-weight:600; border-bottom-color:#257de0; }
+  html.wgp-phone #wgp .tip { width:170px; font-size:10.5px; padding:4px 6px; }
+  html.wgp-phone #wgp-rl { width:auto; right:0; top:0 !important; z-index:3500; }
+  html.wgp-phone #wgp-rl .hd { padding:8px 10px; }
+  html.wgp-phone #wgp-rl .hd button { font-size:22px; padding:0 4px; }
+  html.wgp-phone #wgp-rl .ctl input { font-size:16px; padding:6px 8px; }
+  html.wgp-phone #wgp-rl .ctl select { font-size:13px; padding:4px; max-width:none; flex:1 1 40%; }
+  html.wgp-phone #wgp-rl-open { top:80px; padding:7px 11px; font-size:13px; }
+  html.wgp-phone.wgp-land #wgp-rl-open { top:10px; left:auto; right:120px; }
+  html.wgp-phone #wgp-keys .box { min-width:0; max-width:calc(100vw - 32px); }
   `;
   var style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
 
@@ -174,8 +239,16 @@
       <button id="wgp-share" title="Copy a link to this river as you see it: sea level, profile zoom, river list, tray height and units">🔗 Copy link</button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="keys" id="wgp-keysbtn" title="Keyboard shortcuts and mouse tips (?)">⌨ ?</button>
+      <button id="wgp-more" aria-label="More" aria-haspopup="true">⋯</button>
       <button class="x" id="wgp-close" title="Close (Esc)">✖</button>
+      <div id="wgp-menu" role="menu">
+        <button class="act" data-act="share">🔗 Copy link</button>
+        <div class="mi"><span>Units</span><span class="seg" id="wgp-menu-units"><button data-v="m">m</button><button data-v="ft">ft</button></span></div>
+        <div class="mi"><span>Key</span><span class="seg" id="wgp-menu-key"><button data-v="0">hidden</button><button data-v="1">shown</button></span></div>
+        <div class="mi"><span>Cross-section</span><span class="seg" id="wgp-menu-xs"><button data-v="none">off</button><button data-v="tab">tab</button><button data-v="stack">below</button></span></div>
+      </div>
     </header>
+    <div id="wgp-tabs" role="tablist"><button data-v="prof" class="on" role="tab">Profile</button><button data-v="xs" role="tab">Cross-section</button></div>
     <div class="body">
       <div class="main">
         <div class="legend" id="wgp-legend"></div>
@@ -258,6 +331,9 @@
   var LAB = new URLSearchParams(location.search).get('lab') === '1';
   try { localStorage.removeItem('wgp-lab'); } catch (e) {}   // an earlier version remembered it
   var D = null, ft = false, view = null, trayH = null;
+  var PHONE_MQ = matchMedia('(max-width: 600px), (max-height: 480px) and (pointer: coarse)');
+  function isPhone() { return PHONE_MQ.matches; }
+  function isTouch() { return matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0; }
   var TRAY_MIN = 180;   // px: the header, the sea row and a profile still worth reading (the legend goes first)
   var restore = null;   // a shared link's view ({x}) waiting for its river to load
   var NS = 'http://www.w3.org/2000/svg';
@@ -303,8 +379,7 @@
       var m = d.meta || {};
       document.getElementById('wgp-title').textContent = riverName(m.RIVER_NAME || m.NAME, null, m.MAIN_RIV_NAME) + ' — river profile';
       setSub();
-      document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + esc(d.dem) + '. River line: the TD dataset\'s stream (' + esc(d.id) + '). ' +
-        'Drag across the profile to zoom in, double-click for the whole river; ? for the keys.';
+      hints();
       seaRiver(); riseRiver();
       drawMapRiver(); labLoad(); requestAnimationFrame(function () { drawAll(); fitMap(); });
     }).catch(function (e) {
@@ -337,7 +412,8 @@
       if (u !== location.href) history.pushState({ river: null }, '', u);
     }
     seq++; currentId = null; restore = null;
-    root.classList.remove('open'); syncList(); if (mapSrc) { mapSrc.clear(); haloSrc.clear(); } hoverDot = hoverXs = null; D = null;
+    // the river stays marked on the map (until another opens): only the readout's dot and line go
+    root.classList.remove('open'); syncList(); if (mapSrc) mapSrc.clear(); hoverDot = hoverXs = null; D = null;
     if (LAB) { lab.seq++; lab.items = []; labClear(); labTrace(); }
     seaShow(); riseShow();
   }
@@ -354,7 +430,7 @@
     var coords = D.lon.map(function (lo, i) { return ol.proj.fromLonLat([lo, D.lat[i]]); });
     haloSrc.clear(); haloSrc.addFeature(ourFeature('river', new ol.geom.LineString(coords)));
   }
-  function mapPad() { return [90, 70, root.clientHeight + 30, 60]; }
+  function mapPad() { return isPhone() ? [60, 20, root.clientHeight + 16, 20] : [90, 70, root.clientHeight + 30, 60]; }
   function fitMap() {
     if (!mapSrc || typeof map === 'undefined' || !D) return;
     var a = nearestIdx(view[0]), b = nearestIdx(view[1]);
@@ -412,7 +488,8 @@
     sl.max = Math.max(sea.top, Math.ceil(sea.level));
     sl.value = sea.level;
     var v = document.getElementById('wgp-sea-v');
-    v.textContent = sea.level < 0 ? fmt(-sea.level) + ' below today' : '+' + fmt(sea.level) + ' above today';
+    v.textContent = isPhone() ? (sea.level < 0 ? '−' + fmt(-sea.level) : '+' + fmt(sea.level))
+      : sea.level < 0 ? fmt(-sea.level) + ' below today' : '+' + fmt(sea.level) + ' above today';
     v.setAttribute('data-tip', 'Sea level ' + (sea.level < 0 ? fmt(-sea.level) + ' below' : fmt(sea.level) + ' above') + ' today\'s (' + fmt(sea.level) + ' asl). ' +
       'On the map, blue is everything lower than that, including low ground inland the sea might not reach. ' +
       (sea.min < 0 ? 'This river ends ' + fmt(-sea.min) + ' below sea level, in a closed basin: the slider starts there, dry. ' : '') +
@@ -541,16 +618,78 @@
     });
     hit.addEventListener('dblclick', function () { clearTimeout(plugTimer); zoomOut(); });
   }
+  // A finger on the profile: touch or slide = the readout there (it stays when you lift the
+  // finger, until you touch elsewhere); two fingers = zoom (pinch); double-tap = the whole
+  // river; in the lab, a tap plugs the river there. On the svg, not the chart's hit area:
+  // the chart is redrawn while pinching. preventDefault on pointerdown keeps the browser's
+  // emulated mouse events (the mouse's drag-to-zoom, hover tips) out of it.
+  (function () {
+    var svg = document.getElementById('wgp-prof'), pts = {}, pinch = null, tap = null, lastTap = 0, raf = 0;
+    var pxOf = function (ev) { return ev.clientX - svg.getBoundingClientRect().left; };
+    var inPlot = function (px) { return px >= M.l - 4 && px <= W - M.r + 4; };
+    var ids = function () { return Object.keys(pts); };
+    svg.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType === 'mouse' || !D || !hov) return;
+      var px = pxOf(ev); if (!ids().length && !inPlot(px)) return;
+      ev.preventDefault();
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) {}
+      pts[ev.pointerId] = px;
+      if (ids().length === 2) {
+        var a = pts[ids()[0]], b = pts[ids()[1]];
+        pinch = { d0: Math.max(20, Math.abs(a - b)), v0: view.slice(), s: sAt((a + b) / 2) }; tap = null;
+        hoverOff(); return;
+      }
+      tap = { px: px, t: Date.now() };
+      hoverAt(Math.max(M.l, Math.min(W - M.r, px)));
+    });
+    svg.addEventListener('pointermove', function (ev) {
+      if (ev.pointerType === 'mouse' || !(ev.pointerId in pts) || !D) return;
+      var px = pxOf(ev); pts[ev.pointerId] = px;
+      if (pinch) {
+        if (ids().length < 2) return;
+        var a = pts[ids()[0]], b = pts[ids()[1]], mid = (a + b) / 2;
+        var S = D.s_km, lo = S[0], hi = S[S.length - 1];
+        var span = Math.max(0.5, Math.min(hi - lo, (pinch.v0[1] - pinch.v0[0]) * pinch.d0 / Math.max(20, Math.abs(a - b))));
+        var f = (mid - M.l) / Math.max(1, W - M.l - M.r), v0 = pinch.s - f * span;   // the spot under the fingers stays there
+        v0 = Math.max(lo, Math.min(hi - span, v0));
+        view = [v0, v0 + span];
+        cancelAnimationFrame(raf); raf = requestAnimationFrame(function () { drawProfile(); });
+        return;
+      }
+      if (tap && Math.abs(px - tap.px) > 10) tap = null;
+      if (hov) hoverAt(Math.max(M.l, Math.min(W - M.r, px)));
+    });
+    var up = function (ev) {
+      if (ev.pointerType === 'mouse' || !(ev.pointerId in pts)) return;
+      var px = pts[ev.pointerId]; delete pts[ev.pointerId];
+      if (pinch) { if (!ids().length) { pinch = null; fitMap(); } return; }   // the last finger of a pinch is no tap
+      if (ev.type === 'pointerup' && tap && Date.now() - tap.t < 350) {
+        var now = Date.now();
+        if (now - lastTap < 350) { lastTap = 0; clearTimeout(plugTimer); zoomOut(); tap = null; return; }
+        lastTap = now;
+        if (labOn()) { var s0 = sAt(px); clearTimeout(plugTimer); plugTimer = setTimeout(function () { labPlugAt(s0); }, 360); }
+      }
+      tap = null;
+    };
+    svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+    // touching anywhere else puts the readout away
+    document.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType !== 'mouse' && hov && !svg.contains(ev.target) && document.getElementById('wgp-tip').style.display === 'block') hoverOff();
+    }, true);
+  })();
   // The zoom buttons, and the hint: how to zoom while the whole river shows, how to get back once zoomed.
   function setZoomOut(full) {
     document.getElementById('wgp-zout').disabled = full;
     document.getElementById('wgp-zall').disabled = full;
-    document.getElementById('wgp-zhint').textContent = full ? 'Drag over the chart to zoom' : 'Double-click: whole river';
+    var touch = isTouch() && !matchMedia('(hover: hover)').matches;
+    document.getElementById('wgp-zhint').textContent = full ? (touch ? 'Pinch the chart to zoom' : 'Drag over the chart to zoom')
+      : (touch ? 'Double-tap: whole river' : 'Double-click: whole river');
   }
 
   function drawProfile() {
     var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
     W = svg.clientWidth; H = svg.clientHeight; if (W < 50 || H < 50 || !D) return;
+    M.r = isPhone() ? 14 : 44; M.l = isPhone() ? 46 : 52;
     var S = D.s_km, BED = D.bed;
     i0 = Math.max(0, nearestIdx(view[0]) - 1); i1 = Math.min(S.length - 1, nearestIdx(view[1]) + 1);
     var lo = Infinity, hi = -Infinity;
@@ -598,7 +737,7 @@
     });
     el('text', { x: M.l - 6, y: M.t - 2, 'text-anchor': 'end' }, svg).textContent = ft ? 'ft' : 'm';
     var kx = ft ? 0.621371 : 1;
-    niceTicks(view[0] * kx, view[1] * kx, 8).forEach(function (t) { el('text', { x: X(t / kx), y: H - 5, 'text-anchor': 'middle' }, svg).textContent = t.toLocaleString() + (ft ? ' mi' : ' km'); });
+    niceTicks(view[0] * kx, view[1] * kx, Math.max(2, Math.min(8, Math.floor((W - M.l - M.r) / 75)))).forEach(function (t) { el('text', { x: X(t / kx), y: H - 5, 'text-anchor': 'middle' }, svg).textContent = t.toLocaleString() + (ft ? ' mi' : ' km'); });
     var defs = el('defs', {}, svg), cp = el('clipPath', { id: 'wgp-clip' }, defs);
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
     var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
@@ -726,25 +865,130 @@
       if (rl.classList.contains('open')) renderList();
     });
   }
-  seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); });
+  seg('wgp-units', function (v) { ft = v === 'ft'; if (scaleBar) scaleBar.setUnits(ft ? 'imperial' : 'metric'); syncMenu(); });
+  // ---- phones and touch screens. A phone (narrow, or a short touch screen in landscape)
+  // gets the compact tray: the ⋯ menu, no legend unless asked, and the cross-section off,
+  // on a tab beside the profile, or below it (xsMode; ?xs= for a visit, else remembered).
+  // Tablets keep the desktop layout; every touch screen gets the touch gestures.
+  var XS_MODES = ['none', 'tab', 'stack'];
+  var xsMode = (function () {
+    var q = new URLSearchParams(location.search).get('xs');
+    if (XS_MODES.indexOf(q) >= 0) return q;
+    try { var s = localStorage.getItem('wgp-xs'); if (XS_MODES.indexOf(s) >= 0) return s; } catch (e) {}
+    return 'tab';
+  })(), xsTab = 'prof', legendOn = false;
+  function syncMenu() {
+    var on = function (id, v) { document.querySelectorAll('#' + id + ' button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); }); };
+    on('wgp-menu-units', ft ? 'ft' : 'm'); on('wgp-menu-key', legendOn ? '1' : '0'); on('wgp-menu-xs', xsMode);
+    document.querySelectorAll('#wgp-tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === xsTab); });
+  }
+  function layout() {
+    var de = document.documentElement, was = de.classList.contains('wgp-phone');
+    de.classList.toggle('wgp-phone', isPhone());
+    de.classList.toggle('wgp-touch', isTouch());
+    de.classList.toggle('wgp-land', window.innerWidth > window.innerHeight);
+    XS_MODES.forEach(function (m) { root.classList.toggle('xs-' + m, xsMode === m); });
+    root.classList.toggle('tab-prof', xsTab === 'prof'); root.classList.toggle('tab-xs', xsTab === 'xs');
+    root.classList.toggle('legend-on', legendOn);
+    // a height dragged on one layout doesn't carry over to the other
+    if (was !== isPhone() && trayH) { root.style.height = ''; trayH = null; }
+    if (was !== isPhone() && rl.classList.contains('open')) showList(true);
+    syncMenu(); hints();
+    if (D) requestAnimationFrame(function () { drawAll(); seaApply(true); });
+  }
+  function setXsMode(m) {
+    xsMode = m; if (m !== 'tab') xsTab = 'prof';
+    try { localStorage.setItem('wgp-xs', m); } catch (e) {}
+    root.style.height = ''; trayH = null;          // each mode has its own height
+    layout();
+  }
+  // How to read and zoom the profile, for a mouse or a finger.
+  function hints() {
+    var touch = isTouch() && !matchMedia('(hover: hover)').matches;
+    var f = document.getElementById('wgp-foot');
+    if (f && D) f.innerHTML = 'Elevation: ' + esc(D.dem) + '. River line: the TD dataset\'s stream (' + esc(D.id) + '). ' +
+      (touch ? 'Touch the profile to read it, pinch it to zoom, double-tap for the whole river.'
+             : 'Drag across the profile to zoom in, double-click for the whole river; ? for the keys.');
+    var lf = rl && rl.querySelector('.foot');
+    if (lf) lf.textContent = touch ? 'Tap a river to open it. ◀ ▶ in the profile step through this list.'
+                                   : 'Click a river to open it. ◀ ▶ in the profile (or the [ ] keys) step through this list.';
+  }
+  (function () {
+    var menu = document.getElementById('wgp-menu');
+    document.getElementById('wgp-more').addEventListener('click', function (e) { e.stopPropagation(); syncMenu(); menu.classList.toggle('open'); });
+    document.addEventListener('pointerdown', function (e) {
+      if (menu.classList.contains('open') && !e.target.closest('#wgp-menu, #wgp-more')) menu.classList.remove('open');
+    }, true);
+    menu.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var box = b.parentElement.id;
+      if (b.dataset.act === 'share') { menu.classList.remove('open'); document.getElementById('wgp-share').click(); }
+      else if (box === 'wgp-menu-units') { var u = document.querySelector('#wgp-units button[data-v=' + b.dataset.v + ']'); if (u) u.click(); }
+      else if (box === 'wgp-menu-key') { legendOn = b.dataset.v === '1'; layout(); }
+      else if (box === 'wgp-menu-xs') setXsMode(b.dataset.v);
+    });
+    document.getElementById('wgp-tabs').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      xsTab = b.dataset.v; layout();
+    });
+  })();
   // ---- tray layout: drag the top edge to resize (remembered)
   (function () {
     var KEY = 'wgp-layout', st = {};
     try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
     var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
-    if (st.h) { root.style.height = st.h + 'px'; trayH = st.h; }
-    var drag = null;
-    document.getElementById('wgp-resize').addEventListener('mousedown', function (e) {
-      drag = { y: e.clientY, h: root.getBoundingClientRect().height }; e.preventDefault();
-    });
-    window.addEventListener('mousemove', function (e) {
+    if (st.h && !isPhone()) { root.style.height = st.h + 'px'; trayH = st.h; }
+    var drag = null, grip = document.getElementById('wgp-resize');
+    // a phone's sheet, for a tap on the handle: just the header (peek), the usual height
+    // (the layout's own, CSS), or nearly the whole screen
+    var stops = function () {
+      var hd = root.querySelector('header').offsetHeight + 2, vh = window.innerHeight, was = root.style.height;
+      root.style.height = ''; var usual = Math.round(root.getBoundingClientRect().height); root.style.height = was;
+      return [hd, usual, Math.round(vh * 0.9)];
+    };
+    // A mouse: pointer events. A finger: touch events (iOS Safari keeps a pointer-event drag
+    // of a finger less reliably), on the handle and, on a phone, on the tray's title too.
+    var start = function (y) { drag = { y: y, h: root.getBoundingClientRect().height, t: Date.now(), last: y, min: isPhone() ? stops()[0] : TRAY_MIN }; };
+    var move = function (y) {
       if (!drag) return;
-      root.style.height = Math.max(TRAY_MIN, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY))) + 'px';
+      drag.last = y;
+      root.style.height = Math.max(drag.min, Math.min(window.innerHeight * (isPhone() ? 0.9 : 0.85), drag.h + (drag.y - y))) + 'px';
+    };
+    grip.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'touch') return;
+      start(e.clientY); e.preventDefault();
+      try { grip.setPointerCapture(e.pointerId); } catch (x) {}
     });
-    window.addEventListener('mouseup', function () {
+    grip.addEventListener('pointermove', function (e) { if (e.pointerType !== 'touch') move(e.clientY); });
+    var touchStart = function (e) {
+      if (e.touches.length !== 1) return;
+      if (e.currentTarget !== grip && !isPhone()) return;
+      e.preventDefault(); start(e.touches[0].clientY); drag.title = e.currentTarget !== grip;
+    };
+    var touchMove = function (e) { if (drag && e.touches.length) { e.preventDefault(); move(e.touches[0].clientY); } };
+    var touchEnd = function (e) { if (drag) { e.preventDefault(); end({ clientY: drag.last }); } };
+    [grip, document.getElementById('wgp-title')].forEach(function (el) {
+      el.addEventListener('touchstart', touchStart, { passive: false });
+      el.addEventListener('touchmove', touchMove, { passive: false });
+      el.addEventListener('touchend', touchEnd, { passive: false });
+      el.addEventListener('touchcancel', touchEnd, { passive: false });
+    });
+    var end = function (e) {
       if (!drag) return;
-      drag = null; st.h = trayH = Math.round(root.getBoundingClientRect().height); save();
-    });
+      var h = root.getBoundingClientRect().height, moved = Math.abs(e.clientY - drag.y), d0 = drag; drag = null;
+      if (d0.title && moved < 6) return;   // a tap on the title: nothing (only the handle steps through the heights)
+      if (isPhone()) {
+        // a tap: the next height; a drag: where you let go (down to near the header: just the header)
+        var s = stops(), best = h;
+        if (moved < 6 && Date.now() - d0.t < 400) best = h < s[1] - 4 ? s[1] : h < s[2] - 4 ? s[2] : s[0];
+        else if (h < s[0] + 50) best = s[0];
+        root.style.height = Math.round(best) + 'px'; trayH = Math.round(best);
+        return;
+      }
+      st.h = trayH = Math.round(h); save();
+    };
+    grip.addEventListener('pointerup', function (e) { if (e.pointerType !== 'touch') end(e); });
+    grip.addEventListener('pointercancel', function (e) { if (e.pointerType !== 'touch') end(e); });
   })();
   // ---- hover tips: one JavaScript tooltip instead of the browser's. Any element in the
   // tray or the river list with a title (or data-tip) gets it; the title is moved to
@@ -760,7 +1004,21 @@
       tt.style.left = x + 'px'; tt.style.top = y + 'px';
     };
     var hide = function () { clearTimeout(timer); cur = null; tt.style.display = 'none'; };
+    var touched = 0;   // a finger's tap also sends mouse events: no hover tips from those
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse') return;
+      touched = Date.now();
+      // a tap on a label (not a control: a tap there does its job) shows its tip, until the next touch
+      var el = e.target && e.target.closest ? e.target.closest('[title], [data-tip]') : null;
+      hide();
+      if (!el || !scope(el) || el.closest('button, a, input, select, label, .row')) return;
+      if (el.hasAttribute('title')) { el.setAttribute('data-tip', el.getAttribute('title')); el.removeAttribute('title'); }
+      if (!el.getAttribute('data-tip')) return;
+      cur = el; lastXY = [e.clientX, e.clientY];
+      tt.textContent = el.getAttribute('data-tip'); tt.style.display = 'block'; place();
+    }, true);
     document.addEventListener('mouseover', function (e) {
+      if (Date.now() - touched < 1500) return;
       var el = e.target && e.target.closest ? e.target.closest('[title], [data-tip]') : null;
       if (!el || !scope(el)) { if (cur && !(el && el === cur)) hide(); return; }
       if (el.hasAttribute('title')) { el.setAttribute('data-tip', el.getAttribute('title')); el.removeAttribute('title'); }
@@ -772,8 +1030,8 @@
       }, 350);
     });
     document.addEventListener('mousemove', function (e) { if (cur) { lastXY = [e.clientX, e.clientY]; if (tt.style.display === 'block') place(); } });
-    document.addEventListener('mouseout', function (e) { if (cur && (!e.relatedTarget || !cur.contains(e.relatedTarget))) hide(); });
-    document.addEventListener('mousedown', hide, true);
+    document.addEventListener('mouseout', function (e) { if (Date.now() - touched < 1500) return; if (cur && (!e.relatedTarget || !cur.contains(e.relatedTarget))) hide(); });
+    document.addEventListener('mousedown', function () { if (Date.now() - touched >= 1500) hide(); }, true);
     document.addEventListener('keydown', hide, true);
   })();
   var scaleBar = null;
@@ -834,6 +1092,7 @@
     cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(function () { if (D) drawAll(); });
   }).observe(document.getElementById('wgp-prof'));
+  new ResizeObserver(function () { if (D) drawXs(xsCur != null ? xsCur : xsRest()); }).observe(document.getElementById('wgp-xs'));
   // When the tray is too short for the profile (at least 120 px), the legend goes.
   (function () {
     var main = root.querySelector('.main'), prof = document.getElementById('wgp-prof'), LEGEND = 22;
@@ -1251,7 +1510,8 @@
     var tb = document.getElementById('title-box');
     rl.style.top = (tb ? Math.round(tb.getBoundingClientRect().bottom + 8) : 0) + 'px';
     var mapEl = document.getElementById('map');
-    if (mapEl) {
+    if (mapEl && isPhone()) { mapEl.style.position = mapEl.style.left = mapEl.style.top = mapEl.style.width = ''; if (typeof map !== 'undefined' && map.updateSize) map.updateSize(); }
+    else if (mapEl) {
       if (on) { mapEl.style.position = 'absolute'; mapEl.style.left = RL_W + 'px'; mapEl.style.top = '0'; mapEl.style.width = 'calc(100% - ' + RL_W + 'px)'; }
       else { mapEl.style.position = ''; mapEl.style.left = ''; mapEl.style.top = ''; mapEl.style.width = ''; }
       if (typeof map !== 'undefined' && map.updateSize) {
@@ -1306,6 +1566,14 @@
   document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
   document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
   applyLinkUi();
+  layout();
+  (function () {
+    var t = 0, again = function () { clearTimeout(t); t = setTimeout(layout, 120); };
+    if (PHONE_MQ.addEventListener) PHONE_MQ.addEventListener('change', again);
+    window.addEventListener('orientationchange', again);
+    var lastLand = window.innerWidth > window.innerHeight;
+    window.addEventListener('resize', function () { var l = window.innerWidth > window.innerHeight; if (l !== lastLand) { lastLand = l; again(); } });
+  })();
   document.getElementById('wgp-prev').addEventListener('click', function () { step(-1); });
   document.getElementById('wgp-next').addEventListener('click', function () { step(1); });
   document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
@@ -1313,7 +1581,8 @@
       RL.st.region = ''; RL.st.inview = false; rlInview.checked = false; showRegionOutline(null);
       renderAreaOptions(); saveListState(); renderList(); syncList(true); return;
     }
-    var row = ev.target.closest('.row[data-i]'); if (row) go(RL.shown[+row.dataset.i].id);
+    var row = ev.target.closest('.row[data-i]');
+    if (row) { var id = RL.shown[+row.dataset.i].id; if (isPhone()) showList(false); go(id); }
   });
   var rlRaf = 0;
   document.getElementById('wgp-rl-rows').addEventListener('scroll', function () {

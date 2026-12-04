@@ -34,6 +34,26 @@
                 #abstract-box p { display: none; }
                 #abstract-box .disclaimer { margin: 0; font-size: 11px; }
             }
+            /* Phones (narrow, or a short touch screen in landscape): the title on one line with a
+               small DOI link, the note one short line under it, and no zoom buttons on a touch
+               screen (pinch). Tablets keep the desktop layout. */
+            @media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
+                #title-box { padding: 6px 10px; width: auto; max-width: calc(100% - 128px); box-sizing: border-box; display: flex; align-items: center; gap: 8px; }
+                #title-box h1 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+                #title-box > div { margin: 0 !important; padding: 0 !important; border: 0 !important; flex-shrink: 0; }
+                #title-box > div > span, #title-box > div img { display: none !important; }
+                #title-box > div a::after { content: 'DOI'; font: 600 10px/1 'Segoe UI', Tahoma, sans-serif; color: #fff; background: #1f7ed0; border-radius: 3px; padding: 3px 5px; }
+                #abstract-box { left: 10px; top: 50px; width: auto; max-width: calc(100% - 20px); padding: 3px 8px; }
+                #abstract-box .disclaimer { font-size: 0; }
+                #abstract-box .disclaimer::before { content: 'Work in progress · '; font-size: 11px; }
+                #abstract-box .disclaimer a { font-size: 11px; }
+                .ol-zoom { top: 118px !important; }
+                .ol-popup { width: min(280px, calc(100vw - 40px)); max-height: 45vh; box-sizing: border-box; }
+                .layer-switcher .panel { width: min(260px, calc(100vw - 40px)) !important; }
+            }
+            @media (max-width: 600px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse) {
+                .ol-zoom { display: none; }
+            }
             
             #search-container {
                 position: absolute;
@@ -267,10 +287,10 @@
                 // Searched from far out, the reach layer loads only after the zoom in: wait for it.
                 content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
                 overlay.setPosition(searchedCoord);
-                (tdReachLayer && tdReachLayer.whenLoaded || Promise.resolve()).then(function () {
+                var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), 1500);
+                (tdReachLayer ? tdReachLayer.ensureArea(searchExtent) : Promise.resolve()).then(function () {
                     if (!tdReachLayer || !highlightSource.getFeatures().includes(locationDot)) return;   // searched again since
                     var matchedFeature = null;
-                    var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), 1500);
                     tdReachLayer.getSource().forEachFeatureIntersectingExtent(searchExtent, function(f) {
                         if (!matchedFeature) matchedFeature = f;
                     });
@@ -331,6 +351,34 @@
         // of them (160 MB of the 175 MB) show from there in (a layer out of its range isn't drawn).
         var FAR_RES = 10000;
         var prefetching = {};   // url -> the background download of a layer not shown yet (see below)
+        // Phones and tablets (a touch screen) read only the part of each layer on screen: the files
+        // have a spatial index, so the features in an area come from a few HTTP range requests
+        // (flatgeobuf reads the index first) instead of the whole file (up to 85 MB, 175 MB in all,
+        // too much for a phone to download and draw). One read per layer for the view and a margin
+        // around it (an area already read covers the closer views in it); a feature read again
+        // for an overlapping area is kept once (by its contents).
+        var VIEW_LOAD = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+        function featureKey(f) {
+            var g = f.getGeometry(), c = g && g.getFlatCoordinates ? g.getFlatCoordinates() : [];
+            var p = Object.assign({}, f.getProperties()); delete p.geometry;
+            return JSON.stringify(p) + '|' + c.length + '|' + c.slice(0, 2).join(',') + '|' + c.slice(-2).join(',');
+        }
+        // read the features of url within extent (EPSG:3857) into source; resolves when done
+        function readArea(url, source, extent, projection) {
+            var ll = ol.proj.transformExtent(extent, projection || 'EPSG:3857', 'EPSG:4326');
+            var rect = { minX: Math.max(-180, ll[0]), minY: Math.max(-90, ll[1]), maxX: Math.min(180, ll[2]), maxY: Math.min(90, ll[3]) };
+            return (async function () {
+                var batch = [];
+                for await (const f of flatgeobuf.deserialize(url, rect)) {
+                    f.getGeometry().transform('EPSG:4326', projection || 'EPSG:3857');
+                    var k = featureKey(f);
+                    if (source.getFeatureById(k)) continue;
+                    f.setId(k); batch.push(f);
+                    if (batch.length >= 500) { source.addFeatures(batch); batch = []; }
+                }
+                if (batch.length) source.addFeatures(batch);
+            })();
+        }
         function loadR2Layer(fileName, color, width, layerTitle, zIndex, radius, strokeColor, type, maxRes) {
             // no cache-busting: the browser asks R2 whether the file changed (ETag) and reuses its copy if not
             const url = "https://pub-cd860c4a373e4093b459558baa5eb15f.r2.dev/" + fileName.replace(/ /g, "%20");
@@ -360,7 +408,18 @@
             if (maxRes != null) titleHtml += '<span class="zoom-hint">(zoom in to see)</span>';
 
             let loaded; const whenLoaded = new Promise(r => { loaded = r; });   // resolves once the features are in
-            const source = new ol.source.Vector({ loader: function(extent, resolution, projection) { 
+            // the pour points (2.7 MB, all of them shown far out) come in one piece; by area, the
+            // whole world would take hundreds of small requests
+            const byArea = VIEW_LOAD && maxRes != null;
+            const source = byArea ? new ol.source.Vector({
+                // the view and half its size again on each side (a pan within that needs nothing new)
+                strategy: function (extent) { return [ol.extent.buffer(extent, Math.max(ol.extent.getWidth(extent), ol.extent.getHeight(extent)) * 0.5)]; },
+                loader: function (extent, resolution, projection, success, failure) {
+                    this.started = true;
+                    readArea(url, this, extent, projection).then(function () { if (success) success([]); }, function (e) {
+                        console.warn('[layers] ' + fileName, e); if (failure) failure();
+                    }).finally(loaded);
+                } }) : new ol.source.Vector({ loader: function(extent, resolution, projection) { 
                 this.started = true;
                 // a background download under way: wait for it, then read the file from the browser's cache
                 (prefetching[url] || Promise.resolve()).catch(() => {}).then(() => fetch(url, { cache: 'no-cache' })).then(res => res.arrayBuffer()).then(async buf => { 
@@ -372,7 +431,7 @@
                 title: titleHtml,
                 source: source,
                 zIndex: zIndex,
-                maxResolution: maxRes != null ? maxRes + 1e-6 : undefined,   // shown at FAR_RES and finer
+                maxResolution: maxRes != null ? maxRes + 1e-6 : undefined,   // shown at FAR_RES and finer (NEAR_RES on a touch screen)
                 style: getVectorStyle(color, width, radius, strokeColor, isTdReach)
             });
             overlayGroup.getLayers().push(layer);
@@ -381,24 +440,30 @@
             // Store reference to TD reach layer for spatial search matching
             layer.whenLoaded = whenLoaded;
             layer.url = url;
+            // the features around a spot, read now if the layer loads by area (the search uses it)
+            layer.ensureArea = function (extent) { return byArea ? readArea(url, source, extent).catch(function () {}) : whenLoaded; };
             if (isTdReach) {
                 tdReachLayer = layer;
             }
             return layer;
         }
 
-        var endoLayer = loadR2Layer('TD watersheds endorheic streams.fgb', '#845232', 1.8, 'TD watershed endorheic', 1, 0, '', 'line', FAR_RES);
-        var exoLayer = loadR2Layer('TD watersheds exorheic streams.fgb', '#1f78b4', 1.8, 'TD watershed exorheic', 2, 0, '', 'line', FAR_RES);
-        var reachLayer = loadR2Layer('TD reach.fgb', '#e31a1c', 3.0, 'TD reach', 100, 0, '', 'line', FAR_RES);
-        var upLayer = loadR2Layer('points upstream of pp.fgb', '#ffffff', 1, 'Points upstream of PP', 110, 3.5, '#333', 'circle', FAR_RES);
-        var downLayer = loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle', FAR_RES);
+        // A phone or tablet shows the lines and the points up/downstream from closer in (1,200 m a
+        // pixel: a view about 500 km wide on a phone): wider, they are clutter on a small screen,
+        // and the area to read grows past what a phone downloads quickly (~6 MB there, ~16 MB at twice that).
+        var NEAR_RES = VIEW_LOAD ? 1200 : FAR_RES;
+        var endoLayer = loadR2Layer('TD watersheds endorheic streams.fgb', '#845232', 1.8, 'TD watershed endorheic', 1, 0, '', 'line', NEAR_RES);
+        var exoLayer = loadR2Layer('TD watersheds exorheic streams.fgb', '#1f78b4', 1.8, 'TD watershed exorheic', 2, 0, '', 'line', NEAR_RES);
+        var reachLayer = loadR2Layer('TD reach.fgb', '#e31a1c', 3.0, 'TD reach', 100, 0, '', 'line', NEAR_RES);
+        var upLayer = loadR2Layer('points upstream of pp.fgb', '#ffffff', 1, 'Points upstream of PP', 110, 3.5, '#333', 'circle', NEAR_RES);
+        var downLayer = loadR2Layer('points downstream of pp.fgb', '#6a3d9a', 1, 'Points downstream of PP', 120, 3.5, 'white', 'circle', NEAR_RES);
         var ppLayer = loadR2Layer('pour points into the td.fgb', '#e31a1c', 1, 'Pour points (PP) into the TD', 130, 6, 'white', 'circle');
         // Once the far-out view is drawn and the page is idle, the other layers are downloaded in the
         // background, one at a time, smallest first, at low priority, into the browser's cache, so the
         // first zoom in finds them there. Not when the browser asks to save data or the connection is slow.
         (function () {
             var c = navigator.connection;
-            if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))) return;
+            if (VIEW_LOAD || (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')))) return;   // a phone reads what it shows
             var idle = window.requestIdleCallback || function (f) { setTimeout(f, 1500); };
             ppLayer.whenLoaded.then(function () {
                 idle(function () {
@@ -414,8 +479,8 @@
             });
         })();
         // "(zoom in to see)" in the layers panel, beside the layers hidden at this zoom
-        map.getView().on('change:resolution', function () { document.body.classList.toggle('zoomed-out', map.getView().getResolution() > FAR_RES); });
-        document.body.classList.toggle('zoomed-out', map.getView().getResolution() > FAR_RES);
+        map.getView().on('change:resolution', function () { document.body.classList.toggle('zoomed-out', map.getView().getResolution() > NEAR_RES); });
+        document.body.classList.toggle('zoomed-out', map.getView().getResolution() > NEAR_RES);
 
         // The layers panel and the search start folded away: the ≡ button and the 🔍
         // button (or the / key) open them.
@@ -459,6 +524,6 @@
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
         <script src="wgp-core.js?v=2026-12-03.16"></script>
-        <script src="profile.js?v=2026-12-03.35"></script>
+        <script src="profile.js?v=2026-12-04.7"></script>
     </body>
 </html>
