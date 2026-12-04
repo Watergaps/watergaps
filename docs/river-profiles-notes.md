@@ -38,6 +38,9 @@ both sides anywhere along it.
   - the profile, source (left) to mouth; drag across it to zoom in (a zoom cursor and a hint
     beside the zoom buttons say so), double-click or ⤢ for the whole river, 🔍+ / 🔍− twice / half
     as close around the middle;
+  - zooming or panning the map zooms the profile to the stretch of the river in what you see of
+    the map (above the tray): all of it in view, the whole profile; none of it, the profile stays.
+    The page's own map moves (fitting the map to the profile) don't count;
   - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a red dot on the bed, and where the
     dataset has them (2,916 rivers), a line of the average land around the river: per segment,
     the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on

@@ -474,6 +474,32 @@
     var coords = []; for (var i = a; i <= b; i++) coords.push(ol.proj.fromLonLat([D.lon[i], D.lat[i]]));
     ourMove(); map.getView().fit(ol.extent.boundingExtent(coords), { padding: mapPad(), duration: 400, maxZoom: 13 });
   }
+  // The other way round: you zoom or pan the map, and the profile zooms to the stretch of the
+  // river in what you can see of the map (above the tray). The whole river in view: the whole
+  // profile; none of it: the profile stays as it was. The page's own moves (fitMap and the
+  // like, marked by ourMove) don't count, so the two don't chase each other.
+  function viewFromMap() {
+    if (!D || !root.classList.contains('open') || typeof map === 'undefined' || !map.getSize()) return;
+    var sz = map.getSize(), bottom = sz[1] - (root.getBoundingClientRect().height || 0);
+    if (bottom < 40) return;
+    var p0 = map.getCoordinateFromPixel([0, 0]), p1 = map.getCoordinateFromPixel([sz[0], bottom]);
+    if (!p0 || !p1) return;
+    var ll0 = ol.proj.toLonLat(p0), ll1 = ol.proj.toLonLat(p1);
+    var w = Math.min(ll0[0], ll1[0]), e = Math.max(ll0[0], ll1[0]), so = Math.min(ll0[1], ll1[1]), no = Math.max(ll0[1], ll1[1]);
+    var S = D.s_km, lo = null, hi = null;
+    for (var i = 0; i < S.length; i++) {
+      var x = D.lon[i], y = D.lat[i];
+      if (y < so || y > no) continue;
+      if (w <= e ? (x < w || x > e) : (x < w && x > e)) continue;   // (a view across the antimeridian)
+      if (lo == null) lo = i; hi = i;
+    }
+    if (lo == null) return;
+    var a = S[0], b = S[S.length - 1], from = S[lo], to = S[hi];
+    var min = Math.min(b - a, Math.max(1, 3 * (D.station_m || 200) / 1000));   // at least ~1 km
+    if (to - from < min) { var c = (from + to) / 2; from = Math.max(a, Math.min(b - min, c - min / 2)); to = from + min; }
+    if (view && Math.abs(view[0] - from) < 1e-6 && Math.abs(view[1] - to) < 1e-6) return;
+    view = [from, to]; drawProfile();
+  }
   var hoverDot = null, plugTimer = 0;
   function mapHover(i) {
     if (!mapSrc || !D) return;
@@ -1532,6 +1558,7 @@
     RL.view = mapView();
     map.on('moveend', function () {
       if (Date.now() < ourMoveUntil) return;
+      viewFromMap();
       RL.view = mapView();
       if (RL.st.inview && RL.rows) { renderList(); syncList(true); }
     });

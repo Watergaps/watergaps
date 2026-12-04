@@ -267,6 +267,23 @@ test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, �
   expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor
 });
 
+test('zooming or panning the map zooms the profile to the stretch of the river in view', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  const x = async () => (await copied(page)).get('x');
+  const look = (fromKm, toKm) => page.evaluate(([fromKm, toKm, data]) => fetch(data + 'rivers/r_1_1.json').then((r) => r.json()).then((d) => {
+    const at = (km) => { const i = Math.min(d.lon.length - 1, Math.round(km * 1000 / d.station_m)); return ol.proj.fromLonLat([d.lon[i], d.lat[i]]); };
+    if (!window.__later) { const t = Date.now; Date.now = () => t() + 5000; window.__later = 1; }   // past the page's own fit on opening
+    map.getView().fit(ol.extent.boundingExtent([at(fromKm), at(toKm)]),
+      { padding: [20, 20, document.getElementById('wgp').getBoundingClientRect().height + 20, 20], duration: 0 });
+  }), [fromKm, toKm, DATA]);
+  await expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);   // the page's own fit, done
+  await look(20, 30);                                                         // you zoom the map in on km 20-30
+  await expect.poll(async () => (await x()).split(',').map(Number).map(Math.round)).toEqual([20, 30]);
+  await look(0, 999);                                                         // and out to all of it
+  await expect(page.locator('#wgp-zall')).toBeDisabled();
+});
+
 test('↑ / ↓ move the sea by 10 (Shift: 1), also on the slider; not from a text box', async ({ page }) => {
   await page.goto(url(R1));
   const v = page.locator('#wgp-sea-v');
