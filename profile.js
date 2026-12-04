@@ -245,8 +245,11 @@
   html.wgp-phone #wgp.xs-stack .main { flex:1.3 1 0; }
   html.wgp-phone #wgp #wgp-foot { display:none; }
   html.wgp-phone #wgp.xs-none .side, html.wgp-phone #wgp.xs-tab.tab-prof .side { display:none; }
-  html.wgp-phone #wgp.xs-tab.tab-xs #wgp-prof, html.wgp-phone #wgp.xs-tab.tab-xs #wgp-legend { display:none; }
-  html.wgp-phone #wgp.xs-tab.tab-xs .main { flex:0 0 auto; }
+  /* the Cross-section tab: the whole river in a strip above it, to drag along (the profile and
+     its controls are on the Profile tab) */
+  html.wgp-phone #wgp.xs-tab.tab-xs .main { display:none; }
+  #wgp-strip { display:none; }
+  html.wgp-phone #wgp.xs-tab.tab-xs #wgp-strip { display:block; flex:0 0 46px; height:46px; touch-action:none; cursor:ew-resize; border-bottom:1px solid #eee; }
   /* a phone: a row of its own, equal tabs on a grey band */
   html.wgp-phone #wgp-tabs { margin:0; gap:0; background:#f1f3f6; border-bottom:1px solid #e2e5ea; }
   html.wgp-phone #wgp-tabs button { flex:1 1 0; justify-content:center; gap:4px; height:40px; padding:0 2px; font-size:13px; min-width:0; }
@@ -310,6 +313,7 @@
         <div class="tip" id="wgp-tip"></div>
       </div>
       <div class="side">
+        <svg id="wgp-strip" aria-label="The whole river: drag along it to move the cross-section"></svg>
         <div class="cap" id="wgp-xs-title" style="padding-top:6px">Cross-section</div>
         <svg id="wgp-xs" style="flex:1 0 90px;min-height:90px"></svg>
         <div class="cap" id="wgp-foot" style="padding-bottom:6px"></div>
@@ -715,7 +719,7 @@
     svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
     // touching anywhere else puts the readout away
     document.addEventListener('pointerdown', function (ev) {
-      if (ev.pointerType !== 'mouse' && hov && !svg.contains(ev.target) && document.getElementById('wgp-tip').style.display === 'block') hoverOff();
+      if (ev.pointerType !== 'mouse' && hov && !svg.contains(ev.target) && !(ev.target.closest && ev.target.closest('#wgp-strip')) && document.getElementById('wgp-tip').style.display === 'block') hoverOff();
     }, true);
   })();
   // The zoom buttons, and the hint: how to zoom while the whole river shows, how to get back once zoomed.
@@ -892,8 +896,58 @@
     el('text', { x: m.l + 2, y: m.t - 4, style: 'fill:#191919' }, svg).textContent = 'left';
     el('text', { x: w - m.r, y: m.t - 4, 'text-anchor': 'end', style: 'fill:#191919' }, svg).textContent = 'right';
     document.getElementById('wgp-xs-title').textContent = 'Cross-section, ' + fmtKm(D.s_km[k]) + ' from the source · height above the river (at ' + fmt(D.bed[k]) + ')';
+    drawStrip(k);
     return row;
   }
+  // The Cross-section tab on a phone: the whole river's bed in a strip, its pour points, and a
+  // marker at the cross-section; a finger dragged along it moves the cross-section (and the
+  // map's dot), snapping to a pour point within a few pixels.
+  var STRIP = { l: 6, r: 6, t: 6, b: 6 };
+  function stripX(s, w) { var S = D.s_km; return STRIP.l + (s - S[0]) / ((S[S.length - 1] - S[0]) || 1) * (w - STRIP.l - STRIP.r); }
+  function drawStrip(k) {
+    var svg = document.getElementById('wgp-strip'), w = svg.clientWidth, h = svg.clientHeight;
+    if (!D || w < 50 || h < 20) return;
+    if (!D._strip || D._strip.w !== w || D._strip.h !== h) {
+      var S = D.s_km, B = D.bed, lo = Infinity, hi = -Infinity, i;
+      for (i = 0; i < B.length; i++) if (B[i] != null) { lo = Math.min(lo, B[i]); hi = Math.max(hi, B[i]); }
+      if (!isFinite(lo)) return;
+      var fy = function (v) { return STRIP.t + (1 - (v - lo) / ((hi - lo) || 1)) * (h - STRIP.t - STRIP.b); };
+      var d = '', lastX = -1, x0 = null, x1 = null;
+      for (i = 0; i < S.length; i++) {
+        if (B[i] == null) continue;
+        var x = stripX(S[i], w); if (x - lastX < 0.75 && i < S.length - 1) continue;   // about a point a pixel
+        d += (d ? 'L' : 'M') + x.toFixed(1) + ',' + fy(B[i]).toFixed(1); lastX = x;
+        if (x0 == null) x0 = x; x1 = x;
+      }
+      var pps = ((D.td && D.td.reaches) || []).filter(function (r) { return r.pp != null; }).map(function (r) {
+        var j = nearestIdx(r.pp); return { s: r.pp, x: stripX(r.pp, w), y: B[j] == null ? h / 2 : fy(B[j]) };
+      });
+      D._strip = { w: w, h: h, d: d, fill: d + 'L' + x1.toFixed(1) + ',' + (h - 1) + 'L' + x0.toFixed(1) + ',' + (h - 1) + 'Z', fy: fy, pps: pps };
+    }
+    var c = D._strip; svg.innerHTML = '';
+    el('path', { d: c.fill, fill: V('--river'), 'fill-opacity': 0.25 }, svg);
+    el('path', { d: c.d, fill: 'none', stroke: V('--river'), 'stroke-width': 1.5 }, svg);
+    c.pps.forEach(function (p) { el('circle', { cx: p.x, cy: p.y, r: 3.5, fill: TD_RED, stroke: '#fff', 'stroke-width': 1 }, svg); });
+    var mx = stripX(D.s_km[k], w);
+    el('line', { x1: mx, x2: mx, y1: 0, y2: h, stroke: '#191919', 'stroke-width': 1.5 }, svg);
+    if (D.bed[k] != null) el('circle', { class: 'wgp-strip-at', cx: mx, cy: c.fy(D.bed[k]), r: 5.5, fill: V('--river'), stroke: '#fff', 'stroke-width': 2 }, svg);
+  }
+  (function () {
+    var svg = document.getElementById('wgp-strip'), on = false;
+    var at = function (e) {
+      if (!D) return;
+      var r = svg.getBoundingClientRect(), w = r.width, px = e.clientX - r.left, S = D.s_km;
+      var s = S[0] + (px - STRIP.l) / (w - STRIP.l - STRIP.r) * (S[S.length - 1] - S[0]);
+      var near = D._strip && D._strip.pps.filter(function (p) { return Math.abs(p.x - px) <= 8; })
+        .sort(function (a, b) { return Math.abs(a.x - px) - Math.abs(b.x - px); })[0];
+      var i = nearestIdx(near ? near.s : Math.max(S[0], Math.min(S[S.length - 1], s)));
+      mapHover(i, drawXs(i));
+    };
+    svg.addEventListener('pointerdown', function (e) { on = true; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (x) {} at(e); });
+    svg.addEventListener('pointermove', function (e) { if (on) at(e); });
+    svg.addEventListener('pointerup', function () { on = false; });
+    svg.addEventListener('pointercancel', function () { on = false; });
+  })();
 
   // ------------------------------------------------------------ controls
   function seg(id, fn) {
