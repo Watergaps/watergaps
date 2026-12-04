@@ -23,13 +23,13 @@ both sides anywhere along it.
   browser. Rows are drawn only as they scroll into
   view, so the full list stays quick.
 - **The tray** (a river from the list, or a click on the map; there is no info popup):
-  - a click (a tap) on a TD reach or pour point opens its river on the Details tab with that TD
+  - a click (a tap) on a TD reach or pour point opens its river on the Profile tab with that TD
     chosen: a chip in the header names it, its pour point is marked on the profile (the profile keeps the whole river; the map stays where it is).
     Several TDs under the click: a list to choose from first (only TD reaches and pour points
     are listed). Another feature (a watershed stream, a point up/downstream) opens its river if
     it has a profile, else the Details tab alone. A click on empty map leaves the tray open;
-  - tabs: Details | Profile; a click on the
-    map opens on Details, a river from the list or a link on Profile. Details has the
+  - tabs: Profile | Details; everything opens on Profile until you choose a tab (then that
+    tab, remembered). Details has the
     "Comment / Suggest correction / Report error" link (a prefilled GitHub issue) and the
     attributes of the chosen TD's reach and pour point, else of the river or the feature clicked;
   - a search that lands within 1.5 km of a TD reach opens it the same way; the place found is

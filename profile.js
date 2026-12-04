@@ -55,12 +55,15 @@
   var SEA_FILL = '#3b8fd9', SEA_LINE = '#1a5fa8';
   // TDs on the profile: the reach shaded, the pour point a dot, and the land around the river
   // (each segment's relative elevation over the bed there) a line
-  var TD_RED = '#d6452f', TD_SHADE = '#d6452f', LAND_LINE = '#5c5247';
+  // The profile's palette: the ground light tan with a dark brown bed line; the TD reach as the
+  // map draws it, red (a line with a white halo along the bed, the ground under it tinted);
+  // water blue.
+  var TD_RED = '#d6452f', TD_TINT = '#e9b9a6', BED_LINE = '#6b4a2b', LAND_LINE = '#5c5247';
   var css = `
   #wgp { position:absolute; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:180px; box-sizing:border-box; z-index:3000;
     background:#fff; border-top:1px solid #ccc; box-shadow:0 -2px 10px rgba(0,0,0,.15);
     font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; color:#191919; display:none; flex-direction:column;
-    --river:#257de0; --land:#d8cfbf; --grid:#e6e4df; --t2:#666; }
+    --river:#dccbaa; --land:#d8cfbf; --grid:#e6e4df; --t2:#666; }
   #wgp.open { display:flex; }
   #wgp .wgp-nav { display:inline-flex; align-items:center; gap:2px; }
   #wgp .wgp-nav button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 7px; font-size:11px; cursor:pointer; color:#333; }
@@ -103,7 +106,7 @@
   #wgp .x { border:0; background:transparent; font-size:16px; cursor:pointer; color:#888; }
   #wgp .x:hover { color:#222; }
   #wgp .body { flex:1; display:flex; min-height:0; }
-  /* Details | Profile; the TD chosen on the map, in the header */
+  /* Profile | Details; the TD chosen on the map, in the header */
   /* desktop: in the tray's header bar (as a bottom panel's tabs are), full height, the bar on its edge */
   #wgp-tabs { display:flex; align-self:stretch; margin:-6px 0; gap:2px; }
   #wgp-tabs button { flex:0 0 auto; display:flex; align-items:center; gap:5px; border:0; border-bottom:3px solid transparent; border-top:3px solid transparent;
@@ -284,7 +287,7 @@
         <div class="mi"><span>Key</span><span class="seg" id="wgp-menu-key"><button data-v="0">hidden</button><button data-v="1">shown</button></span></div>
       </div>
     </header>
-    <div id="wgp-tabs" role="tablist"><button data-v="det" role="tab"><span class="ic" aria-hidden="true">📋</span>Details</button><button data-v="prof" class="on" role="tab"><span class="ic" aria-hidden="true">📈</span>Profile</button></div>
+    <div id="wgp-tabs" role="tablist"><button data-v="prof" class="on" role="tab"><span class="ic" aria-hidden="true">📈</span>Profile</button><button data-v="det" role="tab"><span class="ic" aria-hidden="true">📋</span>Details</button></div>
     <div id="wgp-pick"></div>
     <div id="wgp-det"></div>
     <div class="body">
@@ -607,11 +610,11 @@
   function drawAll() { drawProfile(); legend(); }
   function legend() {
     var td = D && D.td, rel = td && td.rel, reaches = td && td.reaches && td.reaches.length;
-    document.getElementById('wgp-legend').innerHTML = '<span><i style="background:' + V('--river') + '"></i>River bed</span>' +
+    document.getElementById('wgp-legend').innerHTML = '<span><i style="background:' + V('--river') + ';box-shadow:inset 0 2px 0 ' + BED_LINE + '"></i>River bed</span>' +
       (rel ? '<span data-tip="The average height of the land within 10 km of the river (5 km on smaller streams), per segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the land around is lower than the river.">' +
              '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Land around the river (average)</span>' : '') +
-      (reaches ? '<span><i style="background:' + TD_SHADE + ';opacity:.18"></i>TD reach</span>' +
-                 '<span><i style="background:' + TD_RED + ';border-radius:50%;width:9px;box-shadow:0 0 0 2px #fff inset"></i>Pour point</span>' : '') +
+      (reaches ? '<span><i style="background:' + TD_TINT + ';box-shadow:inset 0 3px 0 ' + TD_RED + '"></i>TD reach</span>' +
+                 '<span><i style="background:' + TD_RED + ';border-radius:50%;width:9px;box-shadow:0 0 0 1.5px #3a1208 inset"></i>Pour point</span>' : '') +
       '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend() +
       (riseOn() ? '<span data-tip="Lab: water the chosen height above the river all along it (its bed\'s lowest point within ±0.5 km)"><i style="background:' + RISE_FILL + ';opacity:.6"></i>Water above the river</span>' : '');
   }
@@ -623,7 +626,7 @@
   function sAt(px) { return view[0] + (px - M.l) / (W - M.l - M.r) * (view[1] - view[0]); }
   function hoverLayer(svg, base) {
     hov = { cross: el('line', { y1: M.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg),
-            dot: el('circle', { r: 4, fill: V('--river'), stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }, svg) };
+            dot: el('circle', { r: 4, fill: BED_LINE, stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }, svg) };
     interact(svg, M.t, base);
   }
   function tipAt(i) {
@@ -792,14 +795,19 @@
     var defs = el('defs', {}, svg), cp = el('clipPath', { id: 'wgp-clip' }, defs);
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
     var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
-    // the TD reaches, shaded the full height (at least 3 px wide, so a short one shows)
-    REACHES.forEach(function (r) {
-      var a = X(r.from), b = X(r.to); if (b - a < 3) { var c = (a + b) / 2; a = c - 1.5; b = c + 1.5; }
-      el('rect', { x: a, y: M.t, width: b - a, height: base - M.t, fill: TD_SHADE, 'fill-opacity': 0.12 }, plot);
-    });
     labBand(plot, base);
-    var bedD = ''; for (i = i0; i <= i1; i++) if (BED[i] != null) bedD += (bedD ? 'L' : 'M') + X(S[i]).toFixed(1) + ',' + Y(BED[i]).toFixed(1);
-    if (bedD) el('path', { d: bedD + 'L' + X(S[i1]).toFixed(1) + ',' + base + 'L' + X(S[i0]).toFixed(1) + ',' + base + 'Z', fill: V('--river') }, plot);
+    // the bed between stations a and b, as a line (and closed down to the axis, as ground)
+    var bedPath = function (a, b) { var d = ''; for (var j = a; j <= b; j++) if (BED[j] != null) d += (d ? 'L' : 'M') + X(S[j]).toFixed(1) + ',' + Y(BED[j]).toFixed(1); return d; };
+    var ground = function (d, a, b) { return d + 'L' + X(S[b]).toFixed(1) + ',' + base + 'L' + X(S[a]).toFixed(1) + ',' + base + 'Z'; };
+    var bedD = bedPath(i0, i1);
+    if (bedD) el('path', { d: ground(bedD, i0, i1), fill: V('--river') }, plot);
+    // each TD reach in view: its stations (at least two, so a short one shows)
+    var reachIdx = REACHES.filter(function (r) { return r.to >= view[0] && r.from <= view[1]; }).map(function (r) {
+      var a = nearestIdx(Math.max(r.from, view[0])), b = nearestIdx(Math.min(r.to, view[1]));
+      if (b <= a) { a = Math.max(i0, a - 1); b = Math.min(i1, a + 2); }
+      return [a, b];
+    });
+    reachIdx.forEach(function (ab) { var d = bedPath(ab[0], ab[1]); if (d) el('path', { class: 'wgp-reach-tint', d: ground(d, ab[0], ab[1]), fill: TD_TINT }, plot); });
 
     // the sea: from the river bed up to the chosen level, wherever the bed is below it
     var yl = Y(sea.level), wd = 'M' + X(S[i0]).toFixed(1) + ',' + yl.toFixed(1) + 'L' + X(S[i1]).toFixed(1) + ',' + yl.toFixed(1);
@@ -808,6 +816,14 @@
     el('line', { x1: M.l, x2: W - M.r, y1: yl, y2: yl, stroke: SEA_LINE, 'stroke-width': 1.5 }, plot);
     el('text', { x: W - M.r - 4, y: yl - 4, 'text-anchor': 'end', style: 'fill:' + SEA_LINE + ';font-weight:600' }, svg).textContent = 'sea level ' + fmt(sea.level) + ' asl';
     riseProfile(plot, S, i0, i1);
+    // the bed line, and over it each TD reach in red with a white halo (over the sea, so a raised
+    // sea doesn't hide them)
+    if (bedD) el('path', { d: bedD, fill: 'none', stroke: BED_LINE, 'stroke-width': 1.3, 'stroke-linejoin': 'round' }, plot);
+    reachIdx.forEach(function (ab) {
+      var d = bedPath(ab[0], ab[1]); if (!d) return;
+      el('path', { d: d, fill: 'none', stroke: '#fff', 'stroke-width': 6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
+      el('path', { class: 'wgp-reach', d: d, fill: 'none', stroke: TD_RED, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
+    });
     // the land around, over everything (also the sea), so where it is lower than the river
     // it shows in the blue; a gap where a segment has no value
     var landD = '', prev = false;
@@ -824,7 +840,9 @@
       if (r.pp == null || r.pp < view[0] || r.pp > view[1]) return;
       var b0 = BED[nearestIdx(r.pp)]; if (b0 == null) return;
       var on = ppSel && ppSel.kind === 'pp' && ppSel.r.id === r.id;
-      el('circle', { class: 'wgp-pp' + (on ? ' on' : ''), cx: X(r.pp), cy: Y(b0), r: on ? 7 : 5, fill: TD_RED, stroke: on ? '#191919' : '#fff', 'stroke-width': 2 }, plot);
+      // a red dot with a dark edge in a white ring: it shows on the red reach line too
+      el('circle', { cx: X(r.pp), cy: Y(b0), r: (on ? 7 : 5.5) + 2.5, fill: '#fff' }, plot);
+      el('circle', { class: 'wgp-pp' + (on ? ' on' : ''), cx: X(r.pp), cy: Y(b0), r: on ? 7 : 5.5, fill: TD_RED, stroke: on ? '#191919' : '#3a1208', 'stroke-width': on ? 2 : 1.6 }, plot);
     });
     setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
     hoverLayer(svg, base);
@@ -855,8 +873,7 @@
   // Tablets keep the desktop layout; every touch screen gets the touch gestures.
   var legendOn = false;
   // The tab you chose (Details / Profile) is kept, across rivers, TDs and visits.
-  // Until you choose one, a click on the map opens on Details, a river from the list or a link
-  // on Profile.
+  // Until you choose one, everything opens on Profile.
   var tabChosen = (function () { try { var v = localStorage.getItem('wgp-tab'); return ['det', 'prof'].indexOf(v) >= 0 ? v : null; } catch (e) { return null; } })();
   var curTab = tabChosen || 'prof';
   function syncMenu() {
@@ -1493,7 +1510,6 @@
   // Open a river from the list or ◀ ▶: the address bar follows (Back returns to the
   // previous river, and links can be shared).
   function go(id, td, keepMap) {
-    if (!keepMap && !tabChosen && curTab === 'det') { curTab = 'prof'; layout(); }   // from the list or ◀ ▶: the profile, unless you chose a tab
     open(id, td || keepMap ? { td: td || null, keepMap: !!keepMap } : null); syncList();
     var st = sea.set ? { sea: Math.round(sea.level * 10) / 10 } : {};
     if (td) st.td = td;
@@ -1907,7 +1923,7 @@
     var sl = lab.sel; if (!sl || !D) return;
     svg = el('g', { style: 'pointer-events:none' }, svg);   // the chart under it keeps the mouse
     var s = sl.it.S[sl.k]; if (s == null) return;
-    var base = H - M.b, col = sl.over ? '#d62728' : V('--river');
+    var base = H - M.b, col = sl.over ? '#d62728' : BED_LINE;
     if (sl.level != null) {
       var i = nearestIdx(s), a = i;
       while (a > 0 && D.bed[a - 1] != null && D.bed[a - 1] < sl.level) a--;
@@ -2121,8 +2137,8 @@
 
   // ------------------------------------------------------------ the map's features in the tray
   // A click on the map (index.html) hands over what is under it: [{props, layer: its name}].
-  // A TD (its reach or its pour point) opens its river on the Details tab (its attributes)
-  // with the TD chosen (marked on the profile);
+  // A TD (its reach or its pour point) opens its river on the Profile tab (Details: its
+  // attributes) with the TD chosen (marked on the profile);
   // several TDs give a list to choose from first. Another feature opens its river if it has
   // a profile, else the Details tab alone.
   var det = null;   // {td, river, reach, pp} or {river, other}: the attributes of what was tapped
@@ -2174,7 +2190,7 @@
     if (other) openOther(other);
   }
   function openTD(g) {
-    det = g; curTab = tabChosen || 'det'; root.classList.remove('picking', 'no-prof'); layout();
+    det = g; curTab = tabChosen || 'prof'; root.classList.remove('picking', 'no-prof'); layout();
     if (!g.river) { openInfo(); return; }
     if (D && currentId === g.river) { root.classList.add('open'); selectTD(g.td); return; }
     go(g.river, g.td, true);
@@ -2186,7 +2202,7 @@
     loadRivers().then(function (rows) {
       if (det && det.other !== pr) return;               // tapped something else since
       if (!has(rows)) { openInfo(); return; }
-      curTab = tabChosen || 'det'; layout();
+      curTab = tabChosen || 'prof'; layout();
       if (D && currentId === id) { root.classList.remove('picking', 'no-prof'); selectTD(null); } else go(id, null, true);
     }, function () { openInfo(); });
   }

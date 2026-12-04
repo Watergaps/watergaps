@@ -37,6 +37,8 @@ test('a river opens with its whole profile and summary', async ({ page }) => {
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   for (const gone of ['#wgp-xs', '#wgp-strip']) await expect(page.locator(gone)).toHaveCount(0);   // no cross-section
+  await expect(page.locator('#wgp-prof .wgp-reach').first()).toBeVisible();      // each TD reach: a red line along the bed,
+  await expect(page.locator('#wgp-prof .wgp-reach-tint').first()).toBeVisible(); // the ground under it tinted
   await expect(page.locator('#wgp .side')).toBeHidden();                     // its column: only for the lab's info
   // nothing of the lake and pour-point tools
   for (const gone of ['#wgp-view', '#wgp-level', '#wgp-outlets', '#wgp-review', '#wgp-plug'])

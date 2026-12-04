@@ -31,16 +31,18 @@ const reach = (td, river, extra) => ['TD reach', Object.assign({ TD_INDEX_NO: td
 const pp = (td, river) => ['Pour points (PP) into the TD', { TD_INDEX_NO: td, STREAM_INDEX_NO: river, RIVER_NAME: 'Down River', ELEVATION: 250, DATABASE_INDEX_NO: 'PP-' + td }];
 const ready = (page) => expect.poll(() => page.evaluate(() => typeof map !== 'undefined' && !!map.getView().getCenter() && typeof WGProfile !== 'undefined')).toBe(true);
 
-test('a click on a TD opens its river on the Details tab (its attributes), with the TD chosen on the profile', async ({ page }) => {
+test('a click on a TD opens its river on the Profile tab, with the TD chosen; Details has its attributes', async ({ page }) => {
   await page.goto(url(null)); await ready(page);
   await place(page, [reach(TD6, R1), pp(TD6, R1)]);
   await click(page);
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   await expect(page.locator('#wgp-td')).toHaveText('TD 1 - 1 - 6');
-  await expect(page.locator('#wgp-tabs button[data-v=det]')).toHaveClass(/on/);
-  await expect(page.locator('#wgp-tabs button').first()).toContainText('Details');   // the leftmost tab
+  await expect(page.locator('#wgp-tabs button[data-v=prof]')).toHaveClass(/on/);
+  await expect(page.locator('#wgp-tabs button').first()).toContainText('Profile');   // the leftmost tab
+  await expect(page.locator('#wgp-prof .wgp-pp.on')).toHaveCount(1);          // marked on the profile
   expect(new URL(page.url()).searchParams.get('td')).toBe(TD6);
   await expect(page.locator('#popup')).toHaveCount(0);                         // no info box any more
+  await page.locator('#wgp-tabs button[data-v=det]').click();
   await expect(page.locator('#wgp-det')).toContainText('TD reach');
   await expect(page.locator('#wgp-det')).toContainText('REM algorithm');
   await expect(page.locator('#wgp-det')).toContainText('Pour point');
@@ -49,7 +51,6 @@ test('a click on a TD opens its river on the Details tab (its attributes), with 
   expect(fb).toContain('github.com/Watergaps/watergaps/issues/new');
   expect(decodeURIComponent(fb)).toContain(TD6);
   await page.locator('#wgp-tabs button[data-v=prof]').click();
-  await expect(page.locator('#wgp-prof .wgp-pp.on')).toHaveCount(1);          // marked on the profile
   // the chip clears the choice
   await page.locator('#wgp-td').click();
   await expect(page.locator('#wgp-td')).toBeHidden();
@@ -61,6 +62,7 @@ test('Details: a summary in plain words, the fields folded away; on a desktop th
   await page.goto(url(null)); await ready(page);
   await place(page, [reach(TD6, R1), pp(TD6, R1)]);
   await click(page);
+  await page.locator('#wgp-tabs button[data-v=det]').click();
   await expect(page.locator('#wgp-det .sum')).toContainText('Found by REM algorithm');
   await expect(page.locator('#wgp-det .sum')).toContainText('Reach 6 km');           // from the profile (km 44.6–50.8)
   await expect(page.locator('#wgp-det .sum')).toContainText('Pour point 250 m asl');
@@ -82,8 +84,9 @@ test('the tab you chose is kept: another TD (or a visit later) opens on it, at t
   await page.goto(url(null)); await ready(page);
   await place(page, [reach(TD6, R1)]);
   await click(page);
-  await expect(page.locator('#wgp-tabs button[data-v=det]')).toHaveClass(/on/);     // until you choose: Details
-  await page.locator('#wgp-tabs button[data-v=prof]').click();
+  await expect(page.locator('#wgp-tabs button[data-v=prof]')).toHaveClass(/on/);    // until you choose: Profile
+  await page.locator('#wgp-tabs button[data-v=det]').click();
+  await page.locator('#wgp-tabs button[data-v=prof]').click();                      // chosen
   const h = async () => Math.round((await page.locator('#wgp').boundingBox()).height);
   const h0 = await h();
   await page.evaluate(() => overlayGroup.getLayers().getArray().filter((l) => l.get('name')).forEach((l) => overlayGroup.getLayers().remove(l)));
@@ -193,7 +196,7 @@ test('the search: a TD reach near the place found opens as if clicked; the place
 
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  test('a tap on a TD opens the tray on Details, the first tab; then Profile', async ({ page }) => {
+  test('a tap on a TD opens the tray on Profile, the first tab; then Details', async ({ page }) => {
     await page.goto(url(null)); await ready(page);
     await page.evaluate(() => map.updateSize());
     await page.evaluate(() => { window.__at = [200, 300]; });
@@ -206,9 +209,10 @@ test.describe('phone', () => {
     await expect(page.locator('#wgp-td')).toHaveText('TD 6');                   // a phone: the TD's own number (the river's id is in the river)
     expect((await page.locator('#wgp-title').boundingBox()).width).toBeGreaterThan(55);   // the name still shows
     for (const v of ['prof', 'det']) await expect(page.locator(`#wgp-tabs button[data-v=${v}]`)).toBeVisible();
-    await expect(page.locator('#wgp-det')).toContainText('REM algorithm');
-    await page.locator('#wgp-tabs button[data-v=prof]').click();
+    await expect(page.locator('#wgp-tabs button[data-v=prof]')).toHaveClass(/on/);
     await expect(page.locator('#wgp-prof .wgp-pp.on')).toHaveCount(1);
+    await page.locator('#wgp-tabs button[data-v=det]').click();
+    await expect(page.locator('#wgp-det')).toContainText('REM algorithm');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });
