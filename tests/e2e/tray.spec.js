@@ -37,6 +37,7 @@ test('a river opens with its whole profile, summary and cross-section', async ({
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   await expect(page.locator('#wgp-xs-title')).toContainText('from the source');
+  await expect(page.locator('#wgp-strip')).toBeHidden();                     // the phone's strip: not on a desktop
   // nothing of the lake and pour-point tools
   for (const gone of ['#wgp-view', '#wgp-level', '#wgp-outlets', '#wgp-review', '#wgp-plug'])
     await expect(page.locator(gone)).toHaveCount(0);

@@ -57,6 +57,68 @@ test('a click on a TD opens its river on the Details tab (its attributes), with 
   expect(new URL(page.url()).searchParams.get('td')).toBeNull();
 });
 
+test('Details: a summary in plain words, the fields folded away; on a desktop the tray fits it', async ({ page }) => {
+  await page.goto(url(null)); await ready(page);
+  await place(page, [reach(TD6, R1), pp(TD6, R1)]);
+  await click(page);
+  await expect(page.locator('#wgp-det .sum')).toContainText('Found by REM algorithm');
+  await expect(page.locator('#wgp-det .sum')).toContainText('Reach 6 km');           // from the profile (km 44.6–50.8)
+  await expect(page.locator('#wgp-det .sum')).toContainText('Pour point 250 m asl');
+  await expect(page.locator('#wgp-det details')).not.toHaveAttribute('open', '');
+  const h = async () => (await page.locator('#wgp').boundingBox()).height;
+  const closed = await h();
+  await page.locator('#wgp-det summary').click();                                    // All attributes
+  await expect(page.locator('#wgp-det .attrs').first()).toBeVisible();
+  await expect.poll(h).toBeGreaterThan(closed + 10);
+  await page.locator('#wgp-tabs button[data-v=prof]').click();
+  await expect.poll(h).toBeGreaterThan(300);                                          // the Profile tab: its own height
+  await page.locator('#wgp-tabs button[data-v=det]').click();
+  await expect(page.locator('#wgp-det details')).toHaveAttribute('open', '');         // remembered
+  await page.locator('#wgp-det summary').click();
+  await expect.poll(h).toBeLessThan(200);                                             // fits the summary
+});
+
+test('the tab you chose is kept: another TD (or a visit later) opens on it, at the same height', async ({ page }) => {
+  await page.goto(url(null)); await ready(page);
+  await place(page, [reach(TD6, R1)]);
+  await click(page);
+  await expect(page.locator('#wgp-tabs button[data-v=det]')).toHaveClass(/on/);     // until you choose: Details
+  await page.locator('#wgp-tabs button[data-v=prof]').click();
+  const h = async () => Math.round((await page.locator('#wgp').boundingBox()).height);
+  const h0 = await h();
+  await page.evaluate(() => overlayGroup.getLayers().getArray().filter((l) => l.get('name')).forEach((l) => overlayGroup.getLayers().remove(l)));
+  await place(page, [reach(TD3, R1)]);
+  await click(page);
+  await expect(page.locator('#wgp-td')).toHaveText('TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-tabs button[data-v=prof]')).toHaveClass(/on/);
+  expect(await h()).toBe(h0);
+  // Details with all the attributes: kept too, across a reload
+  await page.locator('#wgp-tabs button[data-v=det]').click();
+  await page.locator('#wgp-det summary').click();
+  const h1 = await h();
+  await page.reload(); await ready(page);
+  await place(page, [reach(TD6, R1), pp(TD6, R1)]);
+  await click(page);
+  await expect(page.locator('#wgp-tabs button[data-v=det]')).toHaveClass(/on/);
+  await expect(page.locator('#wgp-det details')).toHaveAttribute('open', '');
+  await expect.poll(h).toBeGreaterThan(h1 - 30);
+});
+
+test('the layers panel: in line with the search, above everything when open, closed by a click elsewhere or Esc', async ({ page }) => {
+  await page.goto(url(R1)); await ready(page);
+  const top = async (s) => (await page.locator(s).boundingBox()).y;
+  expect(await top('.layer-switcher button')).toBe(await top('#search-container'));
+  await page.locator('.layer-switcher button').click();
+  await expect(page.locator('.layer-switcher .panel')).toBeVisible();
+  await expect(page.locator('.layer-switcher button')).toBeVisible();          // still there, to close it
+  await page.mouse.click(300, 300);
+  await expect(page.locator('.layer-switcher .panel')).toBeHidden();
+  await page.locator('.layer-switcher button').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.layer-switcher .panel')).toBeHidden();
+  await expect(page.locator('#wgp')).toHaveClass(/open/);                       // Esc closed the panel, not the tray
+});
+
 test('another TD of the open river: only the choice changes', async ({ page }) => {
   await page.goto(url(R1)); await ready(page);
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
@@ -114,9 +176,9 @@ test('a link with a TD opens the river with it chosen; Copy link keeps it; Back 
   await expect.poll(() => page.evaluate(() => window.__copied.length)).toBe(1);
   expect(new URL(await page.evaluate(() => window.__copied[0])).searchParams.get('td')).toBe(TD6);
   await page.locator('#wgp-tabs button[data-v=det]').click();
-  await page.locator('#wgp-next').click();                                     // another river: on its profile
+  await page.locator('#wgp-next').click();                                     // another river: on the tab you chose
   await expect(page.locator('#wgp-td')).toBeHidden();
-  await expect(page.locator('#wgp-tabs button[data-v=prof]')).toHaveClass(/on/);
+  await expect(page.locator('#wgp-tabs button[data-v=det]')).toHaveClass(/on/);
   await page.goBack();
   await expect(page.locator('#wgp-td')).toHaveText('TD 1 - 1 - 6');
 });

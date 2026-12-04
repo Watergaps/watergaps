@@ -48,7 +48,7 @@
                 #abstract-box .disclaimer::before { content: 'Work in progress · '; font-size: 11px; }
                 #abstract-box .disclaimer a { font-size: 11px; }
                 .ol-zoom { top: 118px !important; }
-                .layer-switcher .panel { width: min(260px, calc(100vw - 40px)) !important; }
+                .layer-switcher .panel { width: min(280px, calc(100vw - 40px)) !important; max-height: calc(100vh - 140px) !important; }
             }
             @media (max-width: 600px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse) {
                 .ol-zoom { display: none; }
@@ -61,26 +61,38 @@
                 z-index: 1000;
                 display: flex;
                 background: white;
-                border: 1px solid #ccc;
-                border-radius: 2px;
+                border: 1px solid #bbb;
+                border-radius: 4px;
                 width: 286px;
                 overflow: hidden;
                 transition: width 0.15s;
-                box-shadow: 0 1px 5px rgba(0,0,0,0.1);
+                box-shadow: 0 1px 4px rgba(0,0,0,0.15);
             }
             #search-input { border: none; padding: 8px 12px; font-size: 12px; flex-grow: 1; outline: none; }
             #clear-search-btn { background: transparent; color: #888; border: none; padding: 0 8px; cursor: pointer; font-size: 12px; display: none; }
             #clear-search-btn:hover { color: #222; }
-            #search-btn { background: #444; color: white; border: none; padding: 0 15px; cursor: pointer; font-size: 14px; transition: background 0.2s; }
-            #search-btn:hover { background: #222; }
+            /* the search and the layers button: white, like the app's other controls (≡ Rivers, the tray) */
+            #search-btn { background: #fff; border: none; border-left: 1px solid #e3e3e3; width: 40px; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.15s; }
+            #search-btn:hover { background: #f2f2f2; }
+            #search-btn.busy svg { animation: wgp-busy 0.7s ease-in-out infinite alternate; }
+            @keyframes wgp-busy { from { opacity: 1; } to { opacity: 0.25; } }
             #search-container.collapsed { width: 40px; }
             #search-container.collapsed #search-input, #search-container.collapsed #clear-search-btn { display: none !important; }
-            #search-container.collapsed #search-btn { padding: 0; width: 40px; height: 38px; }
+            #search-container.collapsed #search-btn { padding: 0; width: 38px; height: 38px; border-left: 0; }
 
             .layer-switcher { top: 10px !important; right: 20px !important; z-index: 2000 !important; }
             .layer-switcher .panel { border-radius: 2px !important; width: 260px !important; font-size: 11px !important; max-height: calc(100vh - 250px); overflow-y: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 0 !important; }
-            .layer-switcher button { width: 38px !important; height: 38px !important; background-color: #444444 !important; background-image: none !important; border: 2px solid #fff !important; border-radius: 4px !important; box-shadow: 0 2px 5px rgba(0,0,0,0.3) !important; }
-            .layer-switcher button::after { content: '≡'; color: white; font-size: 28px; font-weight: bold; line-height: 32px; }
+            .layer-switcher button { width: 40px !important; height: 40px !important; background-color: #fff !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23333' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 3 2 8l10 5 10-5z'/%3E%3Cpath d='m2 12.5 10 5 10-5'/%3E%3Cpath d='m2 17 10 5 10-5'/%3E%3C/svg%3E") !important;
+                background-repeat: no-repeat !important; background-position: center !important; background-size: 20px 20px !important;
+                border: 1px solid #bbb !important; border-radius: 4px !important; box-shadow: 0 1px 4px rgba(0,0,0,0.15) !important; cursor: pointer; }
+            .layer-switcher button:hover { background-color: #f2f2f2 !important; }
+            /* in line with the search button (the control's own frame and padding off); open, the
+               button stays (it closes the panel), and the panel sits above everything, the tray too */
+            .layer-switcher.ol-control, .layer-switcher.shown.ol-control { padding: 0 !important; background: none !important; }
+            .layer-switcher button { margin: 0 !important; float: none !important; position: static !important; display: block; }
+            .layer-switcher.shown { z-index: 3600 !important; display: flex !important; flex-direction: column !important; align-items: flex-end !important; }
+            .layer-switcher.shown button { display: block !important; flex: 0 0 auto; background-color: #e8f1fc !important; border-color: #257de0 !important; }
+            .layer-switcher.shown .panel { margin-top: 6px !important; border: 1px solid #bbb !important; border-radius: 4px !important; box-shadow: 0 2px 10px rgba(0,0,0,0.2) !important; }
 
             /* Keep checkboxes aligned to the top line when a layer has sub-legend items */
             .layer-switcher li.layer { display: flex; align-items: flex-start; margin-bottom: 4px; }
@@ -124,7 +136,7 @@
         <div id="search-container" class="collapsed">
             <input type="text" id="search-input" placeholder="Search river or location...">
             <button id="clear-search-btn" title="Clear search marker">✖</button>
-            <button id="search-btn">🔍</button>
+            <button id="search-btn" aria-label="Search for a place"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="#333" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5"/></svg></button>
         </div>
 
         <div id="map"></div>
@@ -137,8 +149,12 @@
         var overlayGroup = new ol.layer.Group({ title: 'Overlays', layers: [openTopo] });
         var map = new ol.Map({ target: 'map', layers: [new ol.layer.Group({title:'Base Maps', layers:[esriTopo]}), overlayGroup], view: new ol.View({ center: [0, 0], zoom: 3 }) });
 
-        var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: true });
+        // in the page, not the map (the map's controls can't rise above the title, the list and the tray)
+        var ls = new ol.control.LayerSwitcher({ target: document.body, activationMode: 'click', collapsed: true, label: '', collapseLabel: '', tipLabel: 'Layers', collapseTipLabel: 'Close the layers' });
         map.addControl(ls);
+        // the layers panel closes on a click (a tap) anywhere else, or Esc
+        document.addEventListener('pointerdown', function (e) { if (ls.element.classList.contains('shown') && !ls.element.contains(e.target)) ls.hidePanel(); }, true);
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ls.element.classList.contains('shown')) { e.stopImmediatePropagation(); ls.hidePanel(); } }, true);   // (not the tray too)
 
         // Search Marker Overlay Layer (rendered directly on map at maximum zIndex)
         var highlightSource = new ol.source.Vector();
@@ -178,7 +194,7 @@
             if (q.length < 2) return;
 
             var searchBtn = document.getElementById('search-btn');
-            searchBtn.textContent = '⏳';
+            searchBtn.classList.add('busy');
 
             fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
                 headers: { 'Accept': 'application/json' }
@@ -188,7 +204,7 @@
                 return r.json();
             })
             .then(function(data) {
-                searchBtn.textContent = '🔍';
+                searchBtn.classList.remove('busy');
                 if (!data || data.length === 0) {
                     alert("Location not found.");
                     return;
@@ -226,7 +242,7 @@
                 });
             })
             .catch(function(err) {
-                searchBtn.textContent = '🔍';
+                searchBtn.classList.remove('busy');
                 console.error("Geocoding failed:", err);
                 alert("Error retrieving location data.");
             });
@@ -451,6 +467,6 @@
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
         <script src="wgp-core.js?v=2026-12-04.8"></script>
-        <script src="profile.js?v=2026-12-04.13"></script>
+        <script src="profile.js?v=2026-12-04.17"></script>
     </body>
 </html>

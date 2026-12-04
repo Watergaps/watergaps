@@ -123,16 +123,24 @@
   #wgp-td.on { display:inline-block; }
   html.wgp-phone #wgp-td { font-size:11px; padding:1px 6px; flex-shrink:0; }
   html.wgp-phone #wgp header h2 { min-width:60px; }
-  #wgp-det .cols { display:flex; flex-wrap:wrap; gap:4px 28px; }
-  #wgp-det .cols > div { flex:1 1 300px; max-width:560px; min-width:0; }
-  #wgp-det .fb { display:inline-block; margin:2px 0 8px; background:#2ea44f; color:#fff; padding:5px 10px; border-radius:4px; text-decoration:none; font-size:11px; font-weight:600; }
+  /* Details: a summary in plain words, the feedback link beside it, the database's fields folded
+     away below in as many columns as fit */
+  #wgp-det .top { display:flex; align-items:flex-start; gap:8px 20px; flex-wrap:wrap; }
+  #wgp-det .sum { flex:1 1 360px; min-width:0; line-height:1.55; }
+  #wgp-det .sum .l1 { font-size:13px; }
+  #wgp-det .sum .l1 .td { color:#a8321f; font-weight:600; }
+  #wgp-det .sum .l2 { color:#333; }
+  #wgp-det .sum .k { color:#777; }
+  #wgp-det .fb { flex:0 0 auto; display:inline-block; background:#2ea44f; color:#fff; padding:5px 10px; border-radius:4px; text-decoration:none; font-size:11px; font-weight:600; }
   #wgp-det .fb:hover { background:#2c974b; }
-  #wgp-det h4 { margin:8px 0 2px; font-size:12px; color:#333; }
-  #wgp-det .note { color:#777; font-style:italic; margin:4px 0; }
-  #wgp-det table { border-collapse:collapse; font-size:11px; width:100%; max-width:640px; table-layout:fixed; }
-  #wgp-det td { padding:3px 0; border-bottom:1px solid #f2f2f2; vertical-align:top; word-wrap:break-word; }
-  #wgp-det td:first-child { width:150px; font-weight:600; color:#666; padding-right:8px; }
-  #wgp-det tr:nth-child(even) { background:#fafafa; }
+  #wgp-det .note { color:#777; font-style:italic; margin:4px 0 0; }
+  #wgp-det details { margin-top:6px; }
+  #wgp-det summary { cursor:pointer; color:#257de0; font-size:12px; width:max-content; }
+  #wgp-det h4 { margin:6px 0 2px; font-size:11px; color:#333; text-transform:uppercase; letter-spacing:.03em; }
+  #wgp-det .attrs { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:0 24px; font-size:11px; }
+  #wgp-det .attrs > div { display:flex; gap:8px; padding:2px 0; border-bottom:1px solid #f2f2f2; min-width:0; }
+  #wgp-det .attrs b { flex:0 0 118px; color:#666; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+  #wgp-det .attrs span { min-width:0; overflow-wrap:anywhere; }
   #wgp-pick .hd { font-weight:600; margin:2px 0 6px; display:flex; align-items:center; gap:10px; }
   #wgp-pick .hd button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; font-weight:normal; }
   #wgp-pick .opt { display:block; width:100%; max-width:640px; text-align:left; border:1px solid #ddd; background:#fff; border-radius:4px; padding:6px 10px; margin:0 0 6px; cursor:pointer; font-size:12px; }
@@ -248,7 +256,7 @@
   /* the Cross-section tab: the whole river in a strip above it, to drag along (the profile and
      its controls are on the Profile tab) */
   html.wgp-phone #wgp.xs-tab.tab-xs .main { display:none; }
-  #wgp-strip { display:none; }
+  #wgp #wgp-strip { display:none; }   /* (#wgp svg would show it) */
   html.wgp-phone #wgp.xs-tab.tab-xs #wgp-strip { display:block; flex:0 0 46px; height:46px; touch-action:none; cursor:ew-resize; border-bottom:1px solid #eee; }
   /* a phone: a row of its own, equal tabs on a grey band */
   html.wgp-phone #wgp-tabs { margin:0; gap:0; background:#f1f3f6; border-bottom:1px solid #e2e5ea; }
@@ -971,7 +979,12 @@
     if (XS_MODES.indexOf(q) >= 0) return q;
     try { var s = localStorage.getItem('wgp-xs'); if (XS_MODES.indexOf(s) >= 0) return s; } catch (e) {}
     return 'tab';
-  })(), xsTab = 'prof', legendOn = false;
+  })(), legendOn = false;
+  // The tab you chose (Details / Profile / Cross-section) is kept, across rivers, TDs and visits.
+  // Until you choose one, a click on the map opens on Details, a river from the list or a link
+  // on Profile.
+  var tabChosen = (function () { try { var v = localStorage.getItem('wgp-tab'); return ['det', 'prof', 'xs'].indexOf(v) >= 0 ? v : null; } catch (e) { return null; } })();
+  var xsTab = tabChosen || 'prof';
   function syncMenu() {
     var on = function (id, v) { document.querySelectorAll('#' + id + ' button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); }); };
     on('wgp-menu-units', ft ? 'ft' : 'm'); on('wgp-menu-key', legendOn ? '1' : '0'); on('wgp-menu-xs', xsMode);
@@ -993,7 +1006,7 @@
     // a height dragged on one layout doesn't carry over to the other
     if (was !== isPhone() && trayH) { root.style.height = ''; trayH = null; }
     if (was !== isPhone() && rl.classList.contains('open')) showList(true);
-    syncMenu(); hints(); syncSel();
+    syncMenu(); hints(); syncSel(); fitDet();
     if (D) requestAnimationFrame(function () { drawAll(); seaApply(true); });
   }
   function setXsMode(m) {
@@ -1029,7 +1042,8 @@
     });
     document.getElementById('wgp-tabs').addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
-      xsTab = b.dataset.v; layout(); if (xsTab === 'det') renderDet();
+      xsTab = tabChosen = b.dataset.v; try { localStorage.setItem('wgp-tab', xsTab); } catch (x) {}
+      layout(); if (xsTab === 'det') renderDet();
     });
     document.getElementById('wgp-td').addEventListener('click', function () { if (D) selectTD(null); });
   })();
@@ -1615,7 +1629,7 @@
   // Open a river from the list or ◀ ▶: the address bar follows (Back returns to the
   // previous river, and links can be shared).
   function go(id, td, keepMap) {
-    if (!keepMap && xsTab === 'det') { xsTab = 'prof'; layout(); }   // from the list or ◀ ▶: the profile (a map click: its Details)
+    if (!keepMap && !tabChosen && xsTab === 'det') { xsTab = 'prof'; layout(); }   // from the list or ◀ ▶: the profile, unless you chose a tab
     open(id, td || keepMap ? { td: td || null, keepMap: !!keepMap } : null); syncList();
     var st = sea.set ? { sea: Math.round(sea.level * 10) / 10 } : {};
     if (td) st.td = td;
@@ -2295,7 +2309,7 @@
     if (other) openOther(other);
   }
   function openTD(g) {
-    det = g; xsTab = 'det'; root.classList.remove('picking', 'no-prof'); layout();
+    det = g; xsTab = tabChosen || 'det'; root.classList.remove('picking', 'no-prof'); layout();
     if (!g.river) { openInfo(); return; }
     if (D && currentId === g.river) { root.classList.add('open'); selectTD(g.td); return; }
     go(g.river, g.td, true);
@@ -2307,7 +2321,7 @@
     loadRivers().then(function (rows) {
       if (det && det.other !== pr) return;               // tapped something else since
       if (!has(rows)) { openInfo(); return; }
-      xsTab = 'det'; layout();
+      xsTab = tabChosen || 'det'; layout();
       if (D && currentId === id) { root.classList.remove('picking', 'no-prof'); selectTD(null); } else go(id, null, true);
     }, function () { openInfo(); });
   }
@@ -2352,7 +2366,7 @@
     return { td: td, reach: find(window.reachLayer), pp: find(window.ppLayer) };
   }
   function table(pr) {
-    return '<table>' + Object.keys(pr).map(function (k) { return '<tr><td>' + esc(k) + '</td><td>' + esc(String(pr[k])) + '</td></tr>'; }).join('') + '</table>';
+    return '<div class="attrs">' + Object.keys(pr).map(function (k) { return '<div><b title="' + esc(k) + '">' + esc(k) + '</b><span>' + esc(String(pr[k])) + '</span></div>'; }).join('') + '</div>';
   }
   function feedbackUrl(name, id) {
     var title = 'Comment / Correction for Reach: ' + name + ' (' + id + ')';
@@ -2364,29 +2378,82 @@
       '--- *Submitted interactively via watergaps.com map*';
     return 'https://github.com/Watergaps/watergaps/issues/new?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body) + '&labels=data-correction';
   }
+  // The Details tab: a summary of what was chosen in plain words, then "All attributes" (the
+  // dataset's fields as they are), folded unless asked for (remembered while the page is open).
+  var allOpen = (function () { try { return localStorage.getItem('wgp-allattrs') === '1'; } catch (e) { return false; } })();
   function renderDet() {
     var box = document.getElementById('wgp-det'); if (!box) return;
-    var td = selTD(), h = '', name, id;
+    var td = selTD(), name, id, l1 = [], l2 = [], raw = '', note = '';
+    var fact = function (k, v) { if (v != null && String(v).trim() !== '') l2.push('<span class="k">' + k + '</span> ' + esc(String(v))); };
+    var where = function (pr, rank) {
+      var basin = pr.MAIN_BAS_NAME ? pr.MAIN_BAS_NAME + ' basin' : '', cont = pr.CONTINENT ? (CONT[pr.CONTINENT] || pr.CONTINENT) : '';
+      rank = rank || pr.STREAM_RANK;
+      if (rank === 'Tributary' && pr.MAIN_RIV_NAME) l1.push('tributary of the ' + esc(pr.MAIN_RIV_NAME));
+      else if (rank) l1.push(esc(String(rank).toLowerCase()) + ' river');
+      if (basin || cont) l1.push(esc([basin, cont].filter(Boolean).join(', ')));
+    };
     if (td) {
-      var p = tdProps(td), pr = p.reach || p.pp || {};
-      name = pr.RIVER_NAME || (D && D.meta && D.meta.RIVER_NAME) || 'Unnamed reach'; id = td;
-      h += '<div class="cols">' + (p.reach ? '<div><h4>TD reach</h4>' + table(p.reach) + '</div>' : '') +
-        (p.pp ? '<div><h4>Pour point</h4>' + table(p.pp) + '</div>' : '') + '</div>';
-      if (!p.reach && !p.pp) h += '<p class="note">The attributes of TD ' + esc(C.tdName(td)) + ' come from the map: zoom in to it, or tap it there.</p>';
+      var p = tdProps(td), pr = Object.assign({}, p.pp || {}, p.reach || {});
+      var r = ppFor(td) && ppFor(td).r;
+      name = pr.RIVER_NAME || (D && D.meta && D.meta.RIVER_NAME) || 'Unnamed river'; id = td;
+      l1.push('<span class="td">TD ' + esc(C.tdName(td)) + '</span>'); where(pr);
+      if (r && r.from != null && r.to != null) fact('Reach', fmtKm(r.to - r.from) + ' (km ' + Math.round(r.from).toLocaleString() + '–' + Math.round(r.to).toLocaleString() + ')');
+      if (p.pp && p.pp.ELEVATION != null && isFinite(+p.pp.ELEVATION)) fact('Pour point', fmt(+p.pp.ELEVATION) + ' asl');
+      fact('Found by', pr.ID_METHOD || (r && r.method));
+      fact('Dam', pr.DAM_NAME);
+      fact('Rock', pr.COMB_HYDROL_LITHOL);
+      fact('Tectonics', pr.TECTONIC_SETTING);
+      if (+pr.ENDORHEIC === 1) l2.push('ends inland');
+      if (+pr.GLACIAL === 1) l2.push('glacial');
+      raw = (p.reach ? '<h4>TD reach</h4>' + table(p.reach) : '') + (p.pp ? '<h4>Pour point</h4>' + table(p.pp) : '');
+      if (!p.reach && !p.pp) note = 'The dataset\'s fields for this TD come from the map: zoom in to it, or click it there.';
     } else if (det && det.other && (!D || det.river === currentId)) {
       var o = det.other; name = o.RIVER_NAME || o.NAME || 'Unnamed'; id = o.DATABASE_INDEX_NO || o.TD_INDEX_NO || o.STREAM_INDEX_NO || '';
-      if (!D) h += '<p class="note">This river has no profile: only rivers with a TD have one.</p>';
-      h += '<h4>Feature</h4>' + table(o);
+      where(o);
+      if (!D) note = 'This river has no profile: only rivers with a TD have one.';
+      raw = '<h4>Feature</h4>' + table(o);
     } else if (D) {
-      var m = clean(Object.assign({ STREAM_INDEX_NO: D.id }, D.meta || {}));
+      var m = clean(Object.assign({ STREAM_INDEX_NO: D.id }, D.meta || {})), sm = D.summary || {};
       name = m.RIVER_NAME || m.NAME || 'Unnamed river'; id = D.id;
-      h += '<p class="note">No TD chosen: tap one on the map, or step to one with ← →.</p><h4>River</h4>' + table(m);
+      where(m);
+      fact('Length', fmtKm(sm.len_km)); fact('From', fmt(sm.src) + ' to ' + fmt(sm.mouth) + (sm.endo ? ', ending inland' : ' at the mouth'));
+      fact('TDs', ((D.td && D.td.reaches) || []).length);
+      note = 'No TD chosen: click one on the map, or step to one with ← →.';
+      raw = '<h4>River</h4>' + table(m);
     } else if (det && (det.reach || det.pp)) {
-      var q = det.reach || det.pp; name = q.RIVER_NAME || 'Unnamed reach'; id = det.td;
-      if (det.reach) h += '<h4>TD reach</h4>' + table(det.reach);
-      if (det.pp) h += '<h4>Pour point</h4>' + table(det.pp);
+      var q = Object.assign({}, det.pp || {}, det.reach || {}); name = q.RIVER_NAME || 'Unnamed river'; id = det.td;
+      l1.push('<span class="td">TD ' + esc(C.tdName(det.td)) + '</span>'); where(q);
+      raw = (det.reach ? '<h4>TD reach</h4>' + table(det.reach) : '') + (det.pp ? '<h4>Pour point</h4>' + table(det.pp) : '');
     }
-    box.innerHTML = name ? '<a class="fb" target="_blank" rel="noopener" href="' + esc(feedbackUrl(name, id)) + '">💬 Comment / Suggest correction / Report error</a>' + h : '';
+    if (!name) { box.innerHTML = ''; fitDet(); return; }
+    box.innerHTML = '<div class="top"><div class="sum"><div class="l1"><b>' + esc(name) + '</b>' + (l1.length ? ' · ' + l1.join(' · ') : '') + '</div>' +
+      (l2.length ? '<div class="l2">' + l2.join(' · ') + '</div>' : '') + (note ? '<p class="note">' + esc(note) + '</p>' : '') + '</div>' +
+      '<a class="fb" target="_blank" rel="noopener" href="' + esc(feedbackUrl(name, id)) + '">💬 Comment / Suggest correction / Report error</a></div>' +
+      (raw ? '<details' + (allOpen || (!D && !td) ? ' open' : '') + '><summary>All attributes</summary>' + raw + '</details>' : '');
+    var dt = box.querySelector('details');
+    if (dt) {
+      // the choice is kept on the click itself (the toggle event comes later, by when Details may
+      // have been drawn again)
+      dt.querySelector('summary').addEventListener('click', function () {
+        if (D || td) { allOpen = !dt.open; try { localStorage.setItem('wgp-allattrs', allOpen ? '1' : '0'); } catch (x) {} }
+      });
+      dt.addEventListener('toggle', fitDet);
+    }
+    fitDet();
+  }
+  // On a desktop the tray fits Details (no taller than its height on the Profile tab), so the
+  // map gets the rest; the Profile tab gets its height back.
+  function fitDet() {
+    if (isPhone()) return;
+    var on = root.classList.contains('open') && (root.classList.contains('tab-det') || root.classList.contains('no-prof')) && !root.classList.contains('picking');
+    var full = trayH ? trayH + 'px' : '';
+    if (!on) { if (root.dataset.fit) { root.style.height = full; root.style.minHeight = ''; delete root.dataset.fit; } return; }
+    root.style.height = full;
+    var max = root.getBoundingClientRect().height, box = document.getElementById('wgp-det');
+    var last = box.lastElementChild; if (!last) return;
+    // what the tray needs: from its top to the end of the content, and the box's bottom padding
+    var need = last.getBoundingClientRect().bottom + box.scrollTop - root.getBoundingClientRect().top + 12;
+    root.style.minHeight = '0'; root.style.height = Math.round(Math.min(max, need)) + 'px'; root.dataset.fit = '1';
   }
 
   // ------------------------------------------------------------ public API
