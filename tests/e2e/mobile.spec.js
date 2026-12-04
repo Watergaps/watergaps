@@ -1,4 +1,4 @@
-// Phones and tablets: the compact tray (⋯ menu, the cross-section off / on a tab / below),
+// Phones and tablets: the compact tray (⋯ menu, Details | Profile tabs),
 // the full-screen river list, and the touch gestures on the profile (a finger reads it,
 // two pinch it, a double-tap shows the whole river). Tablets keep the desktop layout.
 // Data: the synthetic fixture (make_fixture.py), as in tray.spec.js.
@@ -56,44 +56,11 @@ test.describe('phone', () => {
     await expect(page.locator('#abstract-box a')).toBeVisible();
   });
 
-  test('the cross-section: on a tab by default, off, or below the profile (the ⋯ menu, remembered)', async ({ page }) => {
-    await page.goto(url(R1));
-    await expect(page.locator('#wgp-tabs')).toBeVisible();
-    await expect(page.locator('#wgp-xs')).toBeHidden();
-    await page.locator('#wgp-tabs button[data-v=xs]').click();
-    await expect(page.locator('#wgp-xs path').first()).toBeVisible();
-    await expect(page.locator('#wgp-prof')).toBeHidden();
-    await page.locator('#wgp-more').click();
-    await page.locator('#wgp-menu-xs button[data-v=stack]').click();
-    await expect(page.locator('#wgp-tabs button[data-v=xs]')).toBeHidden();   // Profile | Details only
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
-    await expect(page.locator('#wgp-xs path').first()).toBeVisible();
-    await page.reload();
-    await expect(page.locator('#wgp-xs path').first()).toBeVisible();   // remembered
-    await page.goto(url(R1, '&xs=none'));                               // or chosen by the link, for a visit
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
-    await expect(page.locator('#wgp-xs')).toBeHidden();
-    await expect(page.locator('#wgp-tabs button[data-v=xs]')).toBeHidden();
-  });
-
-  test('the Cross-section tab: the whole river in a strip above it, a finger dragged along it moves the cross-section', async ({ page }) => {
+  test('Details and Profile only: no cross-section anywhere', async ({ page }) => {
     await page.goto(url(R1));
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
-    await page.locator('#wgp-tabs button[data-v=xs]').click();
-    await expect(page.locator('#wgp-strip path').first()).toBeVisible();
-    await expect(page.locator('#wgp-sea-row')).toBeHidden();                 // the profile's controls stay on its tab
-    await expect(page.locator('#wgp-strip circle[fill="#d6452f"]')).toHaveCount(2);   // the pour points
-    const km = async () => +(await page.locator('#wgp-xs-title').textContent()).match(/([\d.,]+) km from/)[1].replace(/,/g, '');
-    const drag = (fx) => page.locator('#wgp-strip').evaluate((s, fx) => {
-      const r = s.getBoundingClientRect(), o = (f) => ({ pointerId: 5, pointerType: 'touch', bubbles: true, cancelable: true, clientX: r.left + f * r.width, clientY: r.top + r.height / 2 });
-      s.dispatchEvent(new PointerEvent('pointerdown', o(fx[0]))); s.dispatchEvent(new PointerEvent('pointermove', o(fx[1]))); s.dispatchEvent(new PointerEvent('pointerup', o(fx[1])));
-    }, fx);
-    await drag([0.5, 0.1]);
-    const a = await km();
-    expect(a).toBeLessThan(12);                                                 // near the source (70 km river)
-    await drag([0.1, 0.9]);
-    expect(await km()).toBeGreaterThan(58);
-    await expect(page.locator('#wgp-strip .wgp-strip-at')).toBeVisible();      // the marker
+    await expect(page.locator('#wgp-tabs button')).toHaveCount(2);
+    for (const gone of ['#wgp-xs', '#wgp-strip', '#wgp-menu-xs']) await expect(page.locator(gone)).toHaveCount(0);
   });
 
   test('a finger reads the profile, two fingers zoom it, a double-tap shows the whole river', async ({ page }) => {
@@ -203,7 +170,7 @@ test.describe('tablet', () => {
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
     await expect(page.locator('#wgp-share')).toBeVisible();
     await expect(page.locator('#wgp-more')).toBeHidden();
-    await expect(page.locator('#wgp-xs path').first()).toBeVisible();   // the cross-section beside the profile
+    await expect(page.locator('#wgp .side')).toBeHidden();              // no side column outside the lab
     await touch(page, 'pointerdown', [[1, 0.4]]);
     await touch(page, 'pointerup', [[1, 0.4]]);
     await expect(page.locator('#wgp-tip')).toContainText('km');

@@ -6,10 +6,9 @@ Per river (``STREAM_INDEX_NO``; each appears twice in the layers, as identical l
   every ``station_m`` (200 m, coarser for long rivers so a river has at most
   ``MAX_STATIONS`` points), from Copernicus GLO-30: tiles on disk where we have them, the
   rest read remotely, window by window (no whole-tile downloads);
-- cross-sections (+-``XS_HALF_M``) at regular intervals (at most ``MAX_XSECS`` per river);
 - a summary for the river list: length, source and mouth elevations, drop, gradient,
-  endorheic or not, trunk or tributary, how many TDs are on it, and the highest ground
-  seen (the top of the page's sea-level slider).
+  endorheic or not, trunk or tributary, how many TDs are on it, and the highest point of
+  the bed (the top of the page's sea-level slider).
 
 Known limit: the stations follow the dataset's line, which is HydroSHEDS (~450 m staircase
 cutting across meanders, see refine.py), so in gorges and meanders the bed is read on valley
@@ -29,14 +28,11 @@ from pyproj import Geod
 from . import __version__
 from .dem import Mosaic
 
-FORMAT = 2                    # 2: no s_km (even spacing), 4-decimal coordinates, cross-sections relative to a reference
-CODE_REV = 2                  # bump when compute() changes its results: rivers are redone (part of the inputs hash)
+FORMAT = 2                    # 2: no s_km (even spacing), 4-decimal coordinates (cross-sections, dropped at CODE_REV 3)
+CODE_REV = 3                  # bump when compute() changes its results: rivers are redone (part of the inputs hash)
 STATION_M = 200
 MAX_STATIONS = 3000
 CHANNEL_M = 90                # river bed: the lowest ground within this of the line
-XS_HALF_M = 4000
-XS_STEP_M = 100
-MAX_XSECS = 200
 CHUNK_M = 25_000
 # Tiles not on disk are read remotely at about 120 m, from the files' 4x overviews: ~16x
 # fewer bytes (a read fetches whole ~30 km blocks), 4-8x faster; the river bed moves
@@ -147,46 +143,21 @@ def compute(river: dict, store) -> dict:
     spacing = max(STATION_M, math.ceil(length / MAX_STATIONS / 50) * 50)
     s, lon, lat, length = _densify(coords, spacing)
     n = len(s)
-    # direction along the river (smoothed over ~1 km) and the left normal
-    k = max(1, int(round(1000 / spacing)))
-    e_, n_ = _offsets(lat, 1.0, 1.0)
-    dx = np.gradient(lon) / e_
-    dy = np.gradient(lat) / n_
-    if k > 1:
-        ker = np.ones(2 * k + 1) / (2 * k + 1)
-        dx, dy = np.convolve(dx, ker, "same"), np.convolve(dy, ker, "same")
-    norm = np.hypot(dx, dy)
-    norm[norm == 0] = 1
-    lx, ly = -dy / norm, dx / norm                          # left, in metres east / north
-    # the bed: lowest of a ring of points around each station
+    # the bed: lowest of a ring of points around each station, read a chunk at a time
     ring_e, ring_n = _ring()
-    every = max(1, int(math.ceil(max(1000, length / MAX_XSECS) / spacing)))
-    xs_idx = list(range(0, n, every))
-    if xs_idx[-1] != n - 1:
-        xs_idx.append(n - 1)
-    offs = np.arange(XS_STEP_M, XS_HALF_M + 1, XS_STEP_M)
     bed = np.full(n, np.nan)
-    xl = {i: None for i in xs_idx}
-    xr = {i: None for i in xs_idx}
     per = max(1, int(CHUNK_M / spacing))
-    xs_set = set(xs_idx)
     for a in range(0, n, per):
         b = min(n, a + per)
         lo_, la_ = lon[a:b], lat[a:b]
-        de, dn = _offsets(la_, XS_HALF_M + 200, XS_HALF_M + 200)
+        de, dn = _offsets(la_, CHANNEL_M + 200, CHANNEL_M + 200)
         box = (float((lo_ - de).min()), float((la_ - dn).min()), float((lo_ + de).max()), float((la_ + dn).max()))
         m = Mosaic(store, *box, remote=True, remote_res_deg=REMOTE_RES_DEG)
         ce, cn = _offsets(la_[:, None], ring_e[None, :], ring_n[None, :])
         with np.errstate(all="ignore"), warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)          # all-NaN rings: no data there
             bed[a:b] = np.nanmin(m.sample(lo_[:, None] + ce, la_[:, None] + cn), axis=1)
-        for i in range(a, b):
-            if i not in xs_set:
-                continue
-            for side, store_ in ((1, xl), (-1, xr)):
-                oe, on = _offsets(lat[i], side * lx[i] * offs, side * ly[i] * offs)
-                store_[i] = m.sample(lon[i] + oe, lat[i] + on)
-    ints = lambda a, z=0: [None if not np.isfinite(v) else int(round(float(v) - z)) for v in a]
+    ints = lambda a: [None if not np.isfinite(v) else int(round(float(v))) for v in a]
     fin = bed[np.isfinite(bed)]
     # source and mouth: the first / last km that has data (a river can start or end where
     # the DEM has none: a mouth over open water, a source over a withheld tile)
@@ -194,21 +165,7 @@ def compute(river: dict, store) -> dict:
     src = float(np.median(fin[:k])) if fin.size else None
     mouth = float(np.median(fin[-k:])) if fin.size else None
     top = float(np.nanmax(fin)) if fin.size else 0.0
-    for i in xs_idx:
-        for arr in (xl[i], xr[i]):
-            if arr is not None and np.isfinite(arr).any():
-                top = max(top, float(np.nanmax(arr)))
     m_ = river["meta"]
-    tip = lambda i, side: [round(float(lon[i] + _offsets(lat[i], side * lx[i] * XS_HALF_M, 0)[0]), 4),
-                           round(float(lat[i] + _offsets(lat[i], 0, side * ly[i] * XS_HALF_M)[1]), 4)]
-
-    # each cross-section's heights relative to a reference (the bed there, else its lowest
-    # point): short numbers; wgp-core.expand restores them
-    def ref(i):
-        if np.isfinite(bed[i]):
-            return int(round(float(bed[i])))
-        both = np.concatenate([xl[i], xr[i]])
-        return int(round(float(np.nanmin(both)))) if np.isfinite(both).any() else 0
     drop = None if src is None or mouth is None else round(src - mouth)
     return {
         "format": FORMAT, "kind": "river", "id": river["id"], "meta": m_,
@@ -216,9 +173,6 @@ def compute(river: dict, store) -> dict:
         "station_m": spacing,                     # stations every station_m from the source; the last at len_km
         "lon": [round(float(v), 4) for v in lon], "lat": [round(float(v), 4) for v in lat],
         "bed": ints(bed),
-        "xsec": {"offsets_m": [int(o) for o in offs],
-                 "rows": [{"i": i, "z": ref(i), "l": ints(xl[i], ref(i)), "r": ints(xr[i], ref(i)),
-                           "tip_l": tip(i, 1), "tip_r": tip(i, -1)} for i in xs_idx]},
         "summary": {"len_km": round(length / 1000, 1), "src": None if src is None else round(src), "mouth": None if mouth is None else round(mouth),
                     "drop": drop, "grad": None if drop is None or length < 1 else round(drop / (length / 1000), 2),
                     "endo": bool(m_.get("ENDORHEIC")), "rank": m_.get("STREAM_RANK"), "tds": river.get("tds", 0), "top": round(top)},

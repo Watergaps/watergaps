@@ -4,7 +4,7 @@ Precomputes an elevation profile for every river of the TD watersheds that cross
 one TD: from the dataset's `TD watersheds exorheic streams` and `endorheic streams` layers
 (7,860 rivers), the 5,196 with a TD on them, source to mouth. Rivers without a TD are left out
 so the list steps from TD to TD. The site's `profile.js` lists them (☰ Rivers) and shows a river in a tray along the
-bottom of the map: its profile, a cross-section of the valley, and a sea level to raise.
+bottom of the map: its profile and a sea level to raise.
 
 Optionally (`--lakes`) also the lake pass: the flood test of the earlier per-TD pipeline around
 each TD's pour point, and the pour points it discovers, for the page's hidden lab view (see
@@ -50,11 +50,10 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   lowest ground within 90 m of the line.
 - **Orientation**: source to mouth (a line drawn the other way is turned round, decided from a
   few points at each end before the river is read).
-- **Cross-sections**, ±4 km in 100 m steps, at most 200 per river.
 - **Source and mouth**: the first / last km that has data (a river can start or end over open
   water or a tile Copernicus withholds: Armenia, Azerbaijan).
 - **Summary** for the list: length, source and mouth elevation, drop, gradient, endorheic or not,
-  trunk or tributary, TDs on it, and the highest ground seen (the sea-level slider's top).
+  trunk or tributary, TDs on it, and the highest point of its bed (the sea-level slider's top).
 
 ## Output (`out_rivers/`, published under `rivers/v1/`)
 - `manifest.json`: a few bytes, read on every visit: `{version, count}`. The version is a hash of
@@ -74,8 +73,8 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   lake sorts (`lakes.json` is by TD, and a TD's ID doesn't always start with its river's).
 - `rivers/<slug>.json`: one profile per river, named from its id (`"70598017 - 1"` →
   `r_70598017_1.json`; the page does the same). Format 2: stations evenly spaced (`station_m`,
-  no distances stored), coordinates to 4 decimals (~11 m), each cross-section's heights relative
-  to its `z`; `wgp-core.js expand()` restores them.
+  no distances stored), coordinates to 4 decimals (~11 m); `wgp-core.js expand()` restores the distances.
+  (Profiles before the cross-section was dropped also carry `xsec`; the page ignores it.)
 - `.index.json` (local, not published): what `out_rivers/` holds, so a run needn't read every
   profile. The index files always list every river with a profile, whatever a run selected:
   `--ids` or `--continent` runs, or a failed recompute, leave the others listed. Rebuilt from the
@@ -141,8 +140,7 @@ terrain grid, at the fullest level that stays behind the plug), with its area, d
 Esc clears it. A click anywhere else on the profile within a TD's window plugs the river there (the
 nearest flood-test point, every km), and the profile shows the plug and the lake behind it. Lakes:
 shown / hidden (or L) hides all of it, to compare with the plain profile. Water above the river (a slider
-under the sea level): water that high above the river all along it, on the profile, the
-cross-section and the map (the ground lower than it within 30 km, each spot against the nearest
+under the sea level): water that high above the river all along it, on the profile and the map (the ground lower than it within 30 km, each spot against the nearest
 point of the river, from the same AWS terrain tiles as the sea). At a TD the valleys on both
 sides of the ridge fill while the ridge stays dry; in a canyon the water stays one ribbon. The
 river's water line is its bed made to fall all the way from the source (Copernicus beds in

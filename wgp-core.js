@@ -21,19 +21,13 @@
   // ---------------------------------------------------------------- profiles
   // A profile as the page draws it, from the compact form the pipeline writes (format 2):
   // s_km (km from the source) from the even station spacing, the last station at the
-  // river's length; each cross-section's heights from its reference z. Format 1 profiles
-  // (s_km stored, heights absolute) pass through. Returns d, filled in.
+  // river's length. Format 1 profiles (s_km stored) pass through. Returns d, filled in.
   function expand(d) {
     if (!d.s_km) {
       var n = d.lon.length, step = d.station_m / 1000, len = d.summary && d.summary.len_km;
       d.s_km = d.lon.map(function (_, i) { return Math.round(i * step * 100) / 100; });
       if (n > 1 && len != null) d.s_km[n - 1] = len;
     }
-    (d.xsec && d.xsec.rows || []).forEach(function (r) {
-      if (r.z == null) return;
-      var add = function (v) { return v == null ? null : v + r.z; };
-      r.l = r.l.map(add); r.r = r.r.map(add); delete r.z;
-    });
     return d;
   }
 
@@ -49,6 +43,31 @@
       if (a < b) out.push({ k: k + 1, from: a, to: b, rel: rel, tr: !!td.tr[k] });
     });
     return out;
+  }
+  // The line of the land around the river: per segment with a relative elevation, the median
+  // of the river bed along it (so a spike in the bed doesn't bend the line) plus the dataset's
+  // relative elevation, at the segment's middle: {s, z, from, to} (z null: no value there).
+  // Deliberately on our bed, not the dataset's own segment elevation: that is HydroSHEDS
+  // (~450 m cells), far too coarse for a river bed. Only the relative elevation is the dataset's.
+  function landLine(d) {
+    var S = d.s_km, B = d.bed;
+    var near = function (s) { var lo = 0, hi = S.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; } return (s - S[lo] < S[hi] - s) ? lo : hi; };
+    return segments(d.td, d.summary && d.summary.len_km).map(function (g) {
+      var q = { s: (g.from + g.to) / 2, z: null, from: g.from, to: g.to }, v = [];
+      if (g.rel == null || !S || !S.length) return q;
+      for (var j = near(g.from), b = near(g.to); j <= b; j++) if (B[j] != null) v.push(B[j]);
+      if (!v.length) return q;
+      v.sort(function (p, r) { return p - r; });
+      q.z = v[v.length >> 1] + g.rel;
+      return q;
+    });
+  }
+  // The sea-level slider's top: the highest of the river bed (the pipeline's summary.top) and
+  // the land-around line.
+  function landTop(d) {
+    var top = d.summary && d.summary.top != null ? d.summary.top : 0;
+    landLine(d).forEach(function (q) { if (q.z != null && q.z > top) top = q.z; });
+    return top;
   }
   function segmentAt(td, km, lenKm) {
     return segments(td, lenKm).find(function (s) { return km >= s.from && km <= s.to; }) || null;
@@ -467,7 +486,7 @@
   return {
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
-    segments: segments, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
+    segments: segments, landLine: landLine, landTop: landTop, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
     viewBox: viewBox, inView: inView, nameRank: nameRank,

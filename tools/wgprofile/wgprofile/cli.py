@@ -395,8 +395,7 @@ def cmd_rivers(a):
         # only rivers with a TD: the list is for stepping from TD to TD (a profile of a river
         # without one, from an earlier run, is removed below like a river gone from the dataset)
         allrecs = [r for r in allrecs if r["tds"]]
-        params = json.dumps([RV.FORMAT, RV.CODE_REV, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.XS_HALF_M,
-                             RV.XS_STEP_M, RV.MAX_XSECS, RV.REMOTE_RES_DEG])
+        params = json.dumps([RV.FORMAT, RV.CODE_REV, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.REMOTE_RES_DEG])
         for r in allrecs:
             r["hash"] = hashlib.sha1((json.dumps([r["coords"], r["meta"], r["tds"]], sort_keys=True) + params).encode()).hexdigest()[:16]
         known = {r["id"]: r for r in allrecs}
@@ -418,7 +417,7 @@ def cmd_rivers(a):
             (recdir / f"{r['slug']}.json").write_text(json.dumps(r))
         if todo:
             from .dem import TileStore
-            pad = 0.1                                          # ~cross-sections' half-width, in degrees
+            pad = 0.01                                         # the bed's search, with a margin, in degrees
             tile_report(TileStore(a.data, log=log), [(min(c[0] for c in r["coords"]) - pad, min(c[1] for c in r["coords"]) - pad,
                                                       max(c[0] for c in r["coords"]) + pad, max(c[1] for c in r["coords"]) + pad)
                                                      for r in todo], f"{len(todo):,} rivers")

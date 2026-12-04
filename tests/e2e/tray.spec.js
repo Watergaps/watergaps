@@ -30,14 +30,14 @@ const copied = async (page) => {
   return new URL(await page.evaluate(() => window.__copied[window.__copied.length - 1])).searchParams;
 };
 
-test('a river opens with its whole profile, summary and cross-section', async ({ page }) => {
+test('a river opens with its whole profile and summary', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toHaveText('Down River');
   await expect(sub(page)).toContainText('70 km, from');
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
-  await expect(page.locator('#wgp-xs-title')).toContainText('from the source');
-  await expect(page.locator('#wgp-strip')).toBeHidden();                     // the phone's strip: not on a desktop
+  for (const gone of ['#wgp-xs', '#wgp-strip']) await expect(page.locator(gone)).toHaveCount(0);   // no cross-section
+  await expect(page.locator('#wgp .side')).toBeHidden();                     // its column: only for the lab's info
   // nothing of the lake and pour-point tools
   for (const gone of ['#wgp-view', '#wgp-level', '#wgp-outlets', '#wgp-review', '#wgp-plug'])
     await expect(page.locator(gone)).toHaveCount(0);
@@ -84,7 +84,6 @@ test('the sea level: - / + by 10 (Shift: 1), never below today, a slider above t
   await sea.evaluate((el) => { el.value = 300; el.dispatchEvent(new Event('input')); });
   await expect(page.locator('#wgp-sea-v')).toContainText('+300 m');
   await expect(page.locator('#wgp-prof text').filter({ hasText: /^sea level 300 m asl/ })).toHaveCount(1);
-  await expect(page.locator('#wgp-xs text').filter({ hasText: /^sea level 300 m/ })).toHaveCount(1);
   expect(await page.evaluate(() => { const L = map.getLayers().getArray().find((l) => l instanceof ol.layer.WebGLTile); return !!L && L.getVisible(); })).toBe(true);   // raised: on
   const q = await copied(page);
   expect([q.get('river'), q.get('sea')]).toEqual([R1, '300']);
@@ -501,7 +500,7 @@ test('lab view: click the profile to plug the river there; L hides and shows it 
   expect(await lakeShown()).toBe(true);
 });
 
-test('lab view: water above the river on the profile, the cross-section and the map; off without the lab', async ({ page }) => {
+test('lab view: water above the river on the profile and the map; off without the lab', async ({ page }) => {
   await page.goto(labUrl(R1));
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   await expect(page.locator('#wgp-rise-row')).toHaveCount(0);

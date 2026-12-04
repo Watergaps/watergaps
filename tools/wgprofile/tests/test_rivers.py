@@ -99,14 +99,11 @@ def test_a_river_from_source_to_mouth_with_its_summary(world):
     assert 68 < sm["len_km"] < 72                                 # 0.9 degree of longitude at 45.5 N
     assert abs(sm["src"] - 480) < 10 and abs(sm["mouth"] - 120) < 10 and abs(sm["drop"] - 360) < 15
     assert abs(sm["grad"] - sm["drop"] / sm["len_km"]) < 0.05
-    assert sm["top"] > sm["src"] + 30 and sm["endo"] is False and sm["tds"] == 2   # the valley walls by the source count
+    assert sm["top"] >= sm["src"] and sm["endo"] is False and sm["tds"] == 2       # the bed's highest point
     bed = [b for b in p["bed"] if b is not None]
     assert len(bed) == len(p["lon"]) == len(p["lat"]) and bed[0] > bed[-1] and "s_km" not in p   # format 2
-    assert p["station_m"] == 200 and len(p["xsec"]["rows"]) >= 60 and p["format"] == 2
-    row = p["xsec"]["rows"][10]
-    # heights relative to the row's reference, here the bed: the wall 4 km out is ~35 m above it
-    assert row["z"] == p["bed"][row["i"]] and len(row["l"]) == len(row["r"]) == len(p["xsec"]["offsets_m"]) and row["l"][-1] > 30
-    assert all(len(str(v).split(".")[-1]) <= 4 for v in p["lon"][:50] + row["tip_l"])    # 4 decimals (~11 m)
+    assert p["station_m"] == 200 and p["format"] == 2 and "xsec" not in p      # no cross-sections
+    assert all(len(str(v).split(".")[-1]) <= 4 for v in p["lon"][:50] + p["lat"][:50])    # 4 decimals (~11 m)
 
 
 def test_a_line_drawn_from_the_mouth_is_turned_round_and_read_once(world, monkeypatch):
@@ -173,14 +170,15 @@ def test_a_partial_run_keeps_the_other_rivers_listed_and_a_changed_profile_chang
     rows = json.loads((out / "rivers.json").read_text())["rivers"]
     assert sorted(r["id"] for r in rows) == ["1 - 1", "2 - 1", "3 - 1"]
     assert json.loads((out / "manifest.json").read_text())["version"] == v0    # same bytes, same version
-    # a change only in a profile's cross-sections (not in the list row) still changes the version
+    # a change only in a profile (not in the list row: here the inputs hash it records, after a
+    # code revision) still changes the version
     import wgprofile.rivers as RV
-    old = RV.XS_HALF_M
+    old = RV.CODE_REV
     try:
-        RV.XS_HALF_M = 3000
+        RV.CODE_REV = old + 100
         run("--ids", "2 - 1")
     finally:
-        RV.XS_HALF_M = old
+        RV.CODE_REV = old
     assert json.loads((out / "manifest.json").read_text())["version"] != v0
 
 

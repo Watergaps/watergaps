@@ -102,12 +102,18 @@ test('links: a huge or tiny sea level is kept in range; a zoom outside the river
 });
 
 test('expand: a compact profile (format 2) as the page draws it', () => {
-  const d = C.expand({ station_m: 200, lon: [0, 0, 0, 0], summary: { len_km: 0.55 }, bed: [90, 80, 70, 60],
-    xsec: { offsets_m: [100, 200], rows: [{ i: 1, z: 80, l: [5, 20], r: [null, -3] }] } });
+  const d = C.expand({ station_m: 200, lon: [0, 0, 0, 0], summary: { len_km: 0.55 }, bed: [90, 80, 70, 60] });
   assert.deepEqual(d.s_km, [0, 0.2, 0.4, 0.55]);                          // the last station at the length
-  assert.deepEqual([d.xsec.rows[0].l, d.xsec.rows[0].r, 'z' in d.xsec.rows[0]], [[85, 100], [null, 77], false]);
-  const old = { s_km: [0, 1], lon: [0, 0], xsec: { rows: [{ i: 0, l: [5], r: [6] }] } };
-  assert.deepEqual(C.expand(old).xsec.rows[0].l, [5]);                    // format 1 as it was
+  assert.deepEqual(C.expand({ s_km: [0, 1.5], lon: [0, 0] }).s_km, [0, 1.5]);   // format 1 as it was
+});
+
+test('the land around: the bed\'s median along each segment plus its relative elevation; the slider reaches it', () => {
+  const d = { s_km: [0, 2, 4, 6, 8, 10, 12], bed: [500, 480, 900, 460, 300, null, 280], summary: { len_km: 12, top: 500 },
+    td: { seg_km: 5, rel: [120, null, 40], tr: [0, 0, 0] } };
+  const L = C.landLine(d);
+  assert.deepEqual(L.map(q => [q.s, q.z]), [[2.5, 620], [7.5, null], [11, 320]]);   // median 500 (the spike of 900 ignored) + 120
+  assert.equal(C.landTop(d), 620);                                                   // above the bed's top (500)
+  assert.equal(C.landTop({ s_km: [0, 1], bed: [10, 5], summary: { len_km: 1, top: 10 } }), 10);   // no segments: the bed
 });
 
 test('TDs on a river: segments from the source, the reach at a km', () => {

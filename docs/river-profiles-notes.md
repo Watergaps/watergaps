@@ -1,8 +1,7 @@
 # River profiles: notes
 
 The public view of the map's rivers: a list of the rivers that cross a TD, and for
-the one you open, its elevation profile from source to mouth, a cross-section of its valley,
-and a sea level you can raise.
+the one you open, its elevation profile from source to mouth and a sea level you can raise.
 
 The lake and pour-point tools (the flood test, candidate gaps, the review workflow, link
 previews) were built first and are kept on the `elevation_profile_lakes` branch. Of those, the
@@ -25,12 +24,11 @@ both sides anywhere along it.
   view, so the full list stays quick.
 - **The tray** (a river from the list, or a click on the map; there is no info popup):
   - a click (a tap) on a TD reach or pour point opens its river on the Details tab with that TD
-    chosen: a chip in the header names it, its pour point is marked on the profile and the
-    cross-section sits there (the profile keeps the whole river; the map stays where it is).
+    chosen: a chip in the header names it, its pour point is marked on the profile (the profile keeps the whole river; the map stays where it is).
     Several TDs under the click: a list to choose from first (only TD reaches and pour points
     are listed). Another feature (a watershed stream, a point up/downstream) opens its river if
     it has a profile, else the Details tab alone. A click on empty map leaves the tray open;
-  - tabs: Details | Profile (on a phone also Cross-section, when it is on a tab); a click on the
+  - tabs: Details | Profile; a click on the
     map opens on Details, a river from the list or a link on Profile. Details has the
     "Comment / Suggest correction / Report error" link (a prefilled GitHub issue) and the
     attributes of the chosen TD's reach and pour point, else of the river or the feature clicked;
@@ -45,11 +43,10 @@ both sides anywhere along it.
     the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on
     5 km-spaced streams, above the river). On one height scale with the bed; drawn over the
     river and the sea, so where the land around is lower than the river it shows;
-  - the cross-section where the mouse is (±4 km), on one height scale for the whole river;
   - **Sea level**: a slider from today's level to a little above the highest ground along the
     river, and − / + or the ↑ / ↓ keys by 10 m (Shift: 1 m). Each river opens with the sea at today's level
-    (or its link's). The profile and the cross-section show the sea over
-    the bed and the ground; the map shades everything lower than the level.
+    (or its link's). The profile shows the sea over
+    the bed; the map shades everything lower than the level.
   - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
   - ← / →: the next pour point upstream / downstream (in the lab view, the discovered ones too,
     each flooding its lake): the profile pans to it at the same zoom, the map centres on it.
@@ -103,7 +100,7 @@ without a river.
   GLOBathy (Khazaei et al. 2022, Scientific Data; ~30 m depth rasters for the 1.4 million
   HydroLAKES lakes and reservoirs, modelled from an estimated maximum depth, free on figshare
   and Earth Engine): subtract its depth from the lake surface to get an approximate lake floor,
-  for the river bed, the cross-sections and the lake pass's terrain. Check it against measured
+  for the river bed and the lake pass's terrain. Check it against measured
   bathymetry first (US reservoir surveys; NOAA's Great Lakes). Related: 3D-LAKES / GRBD (Texas
   A&M) for reservoirs; SRTM (Feb 2000) shows the valley under reservoirs filled since.
 - **TODO: plug both sides (lab).** When the river is plugged, also fill downstream of the plug

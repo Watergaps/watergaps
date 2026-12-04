@@ -193,7 +193,7 @@ test('the search: a TD reach near the place found opens as if clicked; the place
 
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  test('a tap on a TD opens the tray on Details, the first tab; then Profile and Cross-section', async ({ page }) => {
+  test('a tap on a TD opens the tray on Details, the first tab; then Profile', async ({ page }) => {
     await page.goto(url(null)); await ready(page);
     await page.evaluate(() => map.updateSize());
     await page.evaluate(() => { window.__at = [200, 300]; });
@@ -205,7 +205,7 @@ test.describe('phone', () => {
     await page.touchscreen.tap(204, 303);                                       // a finger's few pixels off still hits
     await expect(page.locator('#wgp-td')).toHaveText('TD 6');                   // a phone: the TD's own number (the river's id is in the river)
     expect((await page.locator('#wgp-title').boundingBox()).width).toBeGreaterThan(55);   // the name still shows
-    for (const v of ['prof', 'xs', 'det']) await expect(page.locator(`#wgp-tabs button[data-v=${v}]`)).toBeVisible();
+    for (const v of ['prof', 'det']) await expect(page.locator(`#wgp-tabs button[data-v=${v}]`)).toBeVisible();
     await expect(page.locator('#wgp-det')).toContainText('REM algorithm');
     await page.locator('#wgp-tabs button[data-v=prof]').click();
     await expect(page.locator('#wgp-prof .wgp-pp.on')).toHaveCount(1);
