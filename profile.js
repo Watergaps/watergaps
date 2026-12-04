@@ -986,8 +986,9 @@
     var save = function () { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
     if (st.h && !isPhone()) { root.style.height = st.h + 'px'; trayH = st.h; }
     var drag = null, grip = document.getElementById('wgp-resize');
-    // a phone's sheet, for a tap on the handle: just the header (peek), the usual height
-    // (the layout's own, CSS), or nearly the whole screen
+    // a phone's sheet: just the header (peek), the usual height (the layout's own, CSS), or
+    // nearly the whole screen. Only a drag changes it: a tap on the handle does nothing (as
+    // on an iPhone), since one is easily made by mistake next to the map.
     var stops = function () {
       var hd = root.querySelector('header').offsetHeight + 2, vh = window.innerHeight, was = root.style.height;
       root.style.height = ''; var usual = Math.round(root.getBoundingClientRect().height); root.style.height = was;
@@ -1023,12 +1024,11 @@
     var end = function (e) {
       if (!drag) return;
       var h = root.getBoundingClientRect().height, moved = Math.abs(e.clientY - drag.y), d0 = drag; drag = null;
-      if (d0.title && moved < 6) return;   // a tap on the title: nothing (only the handle steps through the heights)
+      if (moved < 6) { root.style.height = d0.h + 'px'; if (!trayH) root.style.height = ''; return; }   // a tap: nothing
       if (isPhone()) {
-        // a tap: the next height; a drag: where you let go (down to near the header: just the header)
+        // where you let go (down to near the header: just the header)
         var s = stops(), best = h;
-        if (moved < 6 && Date.now() - d0.t < 400) best = h < s[1] - 4 ? s[1] : h < s[2] - 4 ? s[2] : s[0];
-        else if (h < s[0] + 50) best = s[0];
+        if (h < s[0] + 50) best = s[0];
         root.style.height = Math.round(best) + 'px'; trayH = Math.round(best);
         return;
       }

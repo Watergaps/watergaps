@@ -109,7 +109,7 @@ test.describe('phone', () => {
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   });
 
-  test('the tray\'s handle: a tap steps through its heights', async ({ page }) => {
+  test('the tray\'s handle: a drag resizes it, a tap does nothing', async ({ page }) => {
     await page.goto(url(R1));
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
     const h = async () => (await box(page, '#wgp')).height;
@@ -124,9 +124,8 @@ test.describe('phone', () => {
       ev('touchstart', 0); dys.forEach((dy) => ev('touchmove', dy)); ev('touchend', dys.length ? dys[dys.length - 1] : 0);
     }, dys);
     const tap = () => finger('#wgp-resize', []);
-    await tap(); await expect.poll(h).toBeGreaterThan(h0 + 100);    // half → nearly the whole screen
-    await tap(); await expect.poll(h).toBeLessThan(60);             // → just the header
-    await tap(); await expect.poll(h).toBeGreaterThan(h0 - 5);      // → the usual height again
+    await tap(); await page.waitForTimeout(100);
+    expect(await h()).toBe(h0);                                     // a tap does nothing (one is easily made by mistake)
     // a drag stays where you let it go
     await finger('#wgp-resize', [20, 40, 60]);
     await expect.poll(h).toBeLessThan(h0 - 50);
