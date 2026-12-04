@@ -1030,10 +1030,13 @@
       if (q && r.hay.indexOf(q) < 0) return false;
       if (area && !area.test(r)) return false;
       if (v && !C.inView(r, v)) return false;
-      if (LAB && (LAKE_SORT[st.sort] || st.lake)) { r._lk = bestLake(r, st.sort, st.lake); if (!r._lk) return false; }
+      // only once the lakes are in: while they load, or if they can't, the list stays whole
+      if (LAB && RL.lakesIn && (LAKE_SORT[st.sort] || st.lake)) { r._lk = bestLake(r, st.sort, st.lake); if (!r._lk) return false; }
       return true;
     });
-    return out.sort(SORTS[st.sort] || SORTS.name);
+    var by = SORTS[st.sort] || SORTS.name;
+    if (LAB && !RL.lakesIn && LAKE_SORT[st.sort]) by = SORTS[SORT0];   // no lake numbers yet: the usual order
+    return out.sort(by);
   }
   function lakeOpen(k) { return (k.f || '').indexOf('e') >= 0; }
   // The river's biggest lake by the sort's measure (area if not a lake sort), of those the
@@ -1061,8 +1064,9 @@
         (e.c || []).concat(e.p ? [Object.assign({ pp: 1 }, e.p)] : []).forEach(function (k) { (by[rid] = by[rid] || []).push(Object.assign({ td: td }, k)); });
       });
       RL.rows.forEach(function (r) { r.lakes = by[r.id] || null; });
+      RL.lakesIn = true; RL.lakesErr = null;
       renderList();
-    }).catch(function (e) { RL.lakes = null; console.warn('[lab] lakes for the list', e); });
+    }).catch(function (e) { RL.lakesErr = String(e.message || e); renderList(); console.warn('[lab] lakes for the list', e); });
     return RL.lakes;
   }
   // ---- Area: '' (all rivers), 'c:<continent>' or 'r:<saved region>' (a shape drawn on the
@@ -1217,7 +1221,10 @@
   function renderList() {
     if (!RL.rows) return;
     RL.shown = listed();
-    document.getElementById('wgp-rl-n').textContent = RL.shown.length === RL.rows.length ? RL.rows.length.toLocaleString() : RL.shown.length.toLocaleString() + ' of ' + RL.rows.length.toLocaleString();
+    var nEl = document.getElementById('wgp-rl-n'), lk = LAB && (LAKE_SORT[RL.st.sort] || RL.st.lake) && !RL.lakesIn;
+    nEl.textContent = (RL.shown.length === RL.rows.length ? RL.rows.length.toLocaleString() : RL.shown.length.toLocaleString() + ' of ' + RL.rows.length.toLocaleString()) +
+      (lk ? (RL.lakesErr ? ' · lakes unavailable' : ' · loading lakes…') : '');
+    if (lk && RL.lakesErr) nEl.setAttribute('data-tip', "Lab: the lake data for the list didn't load (" + RL.lakesErr + '), so the lake sort and filter are off.'); else nEl.removeAttribute('data-tip');
     var box = document.getElementById('wgp-rl-rows');
     // Rivers the area filter hides (that match the search): offer to show them.
     var hidden = RL.st.region || RL.st.inview ? listed(false).length - RL.shown.length : 0;

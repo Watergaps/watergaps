@@ -581,6 +581,17 @@ test('lab view: the list sorts by each river\'s biggest lake and filters bounded
   await expect(rows).toHaveCount(3);
 });
 
+test('lab view: without the lake data the lake sort and filter are off, and the list stays whole', async ({ page }) => {
+  await page.route('**/td_rivers.json', (r) => r.fulfill({ status: 404, body: 'nope' }));
+  await page.goto(labUrl(null, '&list=1&lab=1'));
+  await expect(page.locator('#wgp-rl-rows .row').first()).toBeVisible();
+  await page.selectOption('#wgp-rl-lake', 'b');
+  await page.selectOption('#wgp-rl-sort', 'la');
+  await expect(page.locator('#wgp-rl-rows .row')).toHaveCount(3);
+  await expect(page.locator('#wgp-rl-n')).toContainText('lakes unavailable');
+  await expect(page.locator('#wgp-rl-n')).toHaveAttribute('data-tip', /HTTP 404/);
+});
+
 test('lab view: the traced river of each flood test is drawn on the map, and hidden with the rest', async ({ page }) => {
   await page.goto(labUrl(R1, '&lab=1'));
   await expect(page.locator('#wgp-legend')).toContainText('Traced river');
