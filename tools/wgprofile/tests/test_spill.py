@@ -96,3 +96,18 @@ def test_small_lake_stays_inside_the_window():
     res = spill_series(Z, row, col, bed, STATION, big)
     k = int(np.argmin(np.abs(np.asarray(res["i"]) * STATION - 6000)))
     assert res["edge"]["500"][k] == 0
+
+
+def test_water_that_reaches_the_sea_runs_off():
+    # A low saddle (30 m above the floor) leads from the lake behind the gorge to the sea
+    # (no elevation, as build_grid marks it) to the north: the water spills there, long
+    # before it tops the ridge. Without the sea the gorge holds ~370 m.
+    Z, row, col, bed, s = terrain()
+    Z = Z.copy()
+    r0 = row[0]
+    Z[: r0 - 80, :] = -SP.z_offset                           # the sea, 4.8 km north (inside the 6 km search)
+    xs = slice(int(10000 / SP.res_m), int(10000 / SP.res_m) + 3)
+    Z[r0 - 80: r0 - 20, xs] = 200 - 0.002 * 10000 + 30      # the saddle's floor, north of the valley
+    res = spill_series(Z, row, col, bed, STATION, SP)
+    gorge, _ = depth_at(res, s, 15)
+    assert 25 <= gorge <= 45

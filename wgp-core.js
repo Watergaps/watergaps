@@ -320,10 +320,13 @@
       var rr2 = su[0] + dr, cc2 = su[1] + dc;
       if (rr2 >= 0 && rr2 < h && cc2 >= 0 && cc2 < w && !inPlug(rr2, cc2)) { var q0 = rr2 * w + cc2; if (!mask[q0]) { mask[q0] = 1; stack[top++] = q0; } }
     }
+    // no elevation (the sea, as the pipeline marks it: -z_offset): the water runs off there
+    var nod = G.g.z_offset != null ? -G.g.z_offset + 1 : -Infinity, sea = false;
     var cells = 0, vsum = 0, minZ = Infinity, edge = false, rmin = h, rmax = -1, cmin = w, cmax = -1;
     var push = function (n2) {
       if (mask[n2]) return;
       var nr = (n2 / w) | 0, nc = n2 - nr * w;
+      if (z[n2] <= nod) { sea = true; return; }
       if (z[n2] < level && !inPlug(nr, nc)) { mask[n2] = 1; stack[top++] = n2; }
     };
     while (top > 0) {
@@ -342,7 +345,7 @@
       if (rr3 >= 0 && rr3 < h && cc3 >= 0 && cc3 < w && mask[rr3 * w + cc3]) { reached = true; break; }
     }
     G._box = rmax >= 0 ? [rmin, rmax, cmin, cmax] : null;
-    return { mask: mask, cells: cells, vol: vsum * res * res / 1e9, minZ: minZ, reached: reached, edge: edge, box: [rmin, rmax, cmin, cmax] };
+    return { mask: mask, cells: cells, vol: vsum * res * res / 1e9, minZ: minZ, reached: reached, sea: sea, edge: edge, box: [rmin, rmax, cmin, cmax] };
   }
 
   // The level a lake is shown and measured at: the highest of 0.5, 1 and 2 m below the
@@ -352,17 +355,21 @@
   // holds, found by bisection. The pipeline (lakes.py, ogimage.py) uses the same rule.
   // Returns {above: metres above the bed, leaked: whether it took the bisection}.
   var HOLD_BELOW = [0.5, 1, 2];
+  // Water that reaches the sea (no elevation) runs off, as water that gets around the plug
+  // does: both are leaks. sea: the level had to come down because of the sea.
   function heldLevel(G, kStation, nStations, rM, bed, spill) {
+    var leak = function (r) { return r.reached || r.sea; }, sea = false;
     for (var b = 0; b < HOLD_BELOW.length; b++) {
-      var above = Math.max(0, spill - HOLD_BELOW[b]);
-      if (!floodLake(G, kStation, nStations, rM, bed + above).reached) return { above: above, leaked: false };
+      var above = Math.max(0, spill - HOLD_BELOW[b]), r0 = floodLake(G, kStation, nStations, rM, bed + above);
+      if (!leak(r0)) return { above: above, leaked: false, sea: sea };
+      sea = sea || r0.sea;
     }
     var lo = 0, hi = Math.max(0, spill - 2);
     for (var it = 0; it < 12; it++) {
       var mid = (lo + hi) / 2;
-      if (floodLake(G, kStation, nStations, rM, bed + mid).reached) hi = mid; else lo = mid;
+      if (leak(floodLake(G, kStation, nStations, rM, bed + mid))) hi = mid; else lo = mid;
     }
-    return { above: Math.floor(lo * 10) / 10, leaked: true };      // down: still holds
+    return { above: Math.floor(lo * 10) / 10, leaked: true, sea: sea };      // down: still holds
   }
 
   // Where a lake profile's stations are on the open river: the river station index for each
@@ -383,6 +390,79 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- water above the river (lab)
+  // The river's water line for "water above the river": the bed's lowest value within ±half km
+  // of each station (a bridge or a spike in the elevation data doesn't lift it), then made to
+  // fall all the way from the source (the closest such line, least squares: a wider spike, as
+  // where the river line catches a canyon's rims, is averaged into a level stretch instead of
+  // lifting the water there alone); null where no station within ±half km has a bed.
+  function riverBase(bed, sKm, halfKm) {
+    var lo = riverMin(bed, sKm, halfKm), v = [], w = [], at = [];   // pool adjacent violators
+    for (var i = 0; i < lo.length; i++) {
+      if (lo[i] == null) continue;
+      v.push(lo[i]); w.push(1); at.push([i]);
+      while (v.length > 1 && v[v.length - 2] < v[v.length - 1]) {
+        var n = v.length, ww = w[n - 2] + w[n - 1];
+        v[n - 2] = (v[n - 2] * w[n - 2] + v[n - 1] * w[n - 1]) / ww; w[n - 2] = ww;
+        at[n - 2] = at[n - 2].concat(at[n - 1]); v.pop(); w.pop(); at.pop();
+      }
+    }
+    var out = lo.slice();
+    at.forEach(function (idx, k) { idx.forEach(function (j) { out[j] = v[k]; }); });
+    return out;
+  }
+  function riverMin(bed, sKm, halfKm) {
+    var n = bed.length, out = new Array(n), a = 0, b = 0, dq = [];
+    halfKm = halfKm == null ? 0.5 : halfKm;
+    for (var i = 0; i < n; i++) {
+      while (b < n && sKm[b] <= sKm[i] + halfKm) {               // in: b
+        if (bed[b] != null) { while (dq.length && bed[dq[dq.length - 1]] >= bed[b]) dq.pop(); dq.push(b); }
+        b++;
+      }
+      while (sKm[a] < sKm[i] - halfKm) a++;                      // out: before a
+      while (dq.length && dq[0] < a) dq.shift();
+      out[i] = dq.length ? bed[dq[0]] : null;
+    }
+    return out;
+  }
+  // Points along the river to measure from, about every stepKm: each the middle station of its
+  // stretch, with the stretch's lowest water line. xy(lon, lat) -> [x, y] (the map's metres).
+  function riverAnchors(lon, lat, base, sKm, stepKm, xy) {
+    var X = [], Y = [], Z = [], n = base.length, a = 0;
+    while (a < n) {
+      var b = a, z = Infinity;
+      while (b < n && sKm[b] < sKm[a] + stepKm) { if (base[b] != null && base[b] < z) z = base[b]; b++; }
+      if (z < Infinity) { var m = (a + b - 1) >> 1, p = xy(lon[m], lat[m]); X.push(p[0]); Y.push(p[1]); Z.push(z); }
+      a = b;
+    }
+    return { x: X, y: Y, z: Z };
+  }
+  // Height above the river of each cell of a w×h grid (row 0 at the top; cell (r, c) centred at
+  // x0 + (c + .5) res, y0 - (r + .5) res): its elevation minus the water line of the nearest
+  // anchor, NaN farther than radius from every anchor (or with no elevation). Nearest by
+  // straight distance, not along the drainage: a cell across a ridge still belongs to this
+  // river. Blocks of 8×8 cells keep it fast: only anchors that can be nearest to some cell in
+  // a block are tried for its cells.
+  function aboveRiver(elev, w, h, x0, y0, res, A, radius) {
+    var out = new Float32Array(w * h).fill(NaN), n = A.x.length, B = 8, half = B * res * Math.SQRT2 / 2;
+    if (!n) return out;
+    var r2 = radius * radius, cand = new Int32Array(n);
+    for (var br = 0; br < h; br += B) for (var bc = 0; bc < w; bc += B) {
+      var cx = x0 + (bc + B / 2) * res, cy = y0 - (br + B / 2) * res, dmin = Infinity, k, d;
+      for (k = 0; k < n; k++) { d = Math.hypot(A.x[k] - cx, A.y[k] - cy); if (d < dmin) dmin = d; }
+      if (dmin - half > radius) continue;
+      var lim = dmin + 2 * half, m = 0;
+      for (k = 0; k < n; k++) if (Math.hypot(A.x[k] - cx, A.y[k] - cy) <= lim) cand[m++] = k;
+      for (var r = br; r < Math.min(h, br + B); r++) for (var c = bc; c < Math.min(w, bc + B); c++) {
+        var q = r * w + c, z = elev[q]; if (!(z === z)) continue;
+        var px = x0 + (c + 0.5) * res, py = y0 - (r + 0.5) * res, best = Infinity, zb = 0;
+        for (var j = 0; j < m; j++) { k = cand[j]; var dx = A.x[k] - px, dy = A.y[k] - py; d = dx * dx + dy * dy; if (d < best) { best = d; zb = A.z[k]; } }
+        if (best <= r2) out[q] = z - zb;
+      }
+    }
+    return out;
+  }
+
   return {
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
@@ -392,5 +472,6 @@
     viewBox: viewBox, inView: inView, nameRank: nameRank,
     nearestSpill: nearestSpill, bedAt: bedAt, fmtVol: fmtVol, autoPlug: autoPlug, isBasinOutlet: isBasinOutlet,
     spillSeries: spillSeries, rankedOutlets: rankedOutlets, floodLake: floodLake, heldLevel: heldLevel, alignLake: alignLake,
+    riverBase: riverBase, riverAnchors: riverAnchors, aboveRiver: aboveRiver,
   };
 }));

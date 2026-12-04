@@ -334,7 +334,9 @@ test('the TD IDs label their reaches above the profile', async ({ page }) => {
   await page.goto(url(R1));
   const L = page.locator('#wgp-prof text.wgp-tdl');
   await expect(L).toHaveText(['1 - 1 - 3', '1 - 1 - 6']);
-  await L.first().dblclick();                                                  // selectable, to copy
+  // selectable, to copy: a double-click selects the word under it (over the first "1": at the
+  // label's middle, with Linux's fonts, it lands on a space)
+  await L.first().dblclick({ position: { x: 2, y: 5 } });
   expect(await page.evaluate(() => window.getSelection().toString())).toMatch(/1|3/);
   expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at km \d+$/);
 });
@@ -442,16 +444,17 @@ test('lab view: off by default, nothing of it drawn or downloaded', async ({ pag
   expect(asked).toEqual([]);
 });
 
-test('lab view: ?lab=1 draws the flood test and the discovered pour points; a click floods the lake; ?lab=0 ends it', async ({ page }) => {
+test('lab view: ?lab=1 draws the flood test and the discovered pour points; a click floods the lake; off without it', async ({ page }) => {
   await page.goto(labUrl(R1, '&lab=1'));
   await expect(page.locator('#wgp-labtag')).toBeVisible();
   await expect(page.locator('.wgp-lab-band').first()).toBeAttached();
   const cands = page.locator('.wgp-lab-cand');
   await expect(cands.first()).toBeAttached();
   await expect(page.locator('#wgp-legend')).toContainText('Discovered pour point');
-  // the best one (#1) is at the gorge (lon 6.575, ~41 km from the source)
-  const best = cands.filter({ hasText: '#1' }).first();
-  expect(await best.getAttribute('data-tip')).toMatch(/Discovered pour point #1 of TD 1 - 1 - \d+ \(lab\), km 4[0-3]\./);
+  // TD 1 - 1 - 6's best (#1) is at the gorge (lon 6.575, ~41 km from the source; its window
+  // is its reach and 10 km either side, so the gorge is in its window only)
+  const best = page.locator('.wgp-lab-cand[data-tip*="#1 of TD 1 - 1 - 6"]').first();
+  expect(await best.getAttribute('data-tip')).toMatch(/Discovered pour point #1 of TD 1 - 1 - 6 \(lab\), km 4[0-3]\./);
   await best.dispatchEvent('click');
   await expect(page.locator('#wgp-lab-info')).toContainText('Lake');
   await expect(page.locator('#wgp-lab-info')).toContainText('Volume');
@@ -461,13 +464,16 @@ test('lab view: ?lab=1 draws the flood test and the discovered pour points; a cl
   await expect(page.locator('#wgp-lab-info')).toBeHidden();
   await expect(page.locator('#wgp')).toHaveClass(/open/);
   expect(await page.evaluate(() => map.getLayers().getArray().some((l) => l instanceof ol.layer.Image && l.getVisible()))).toBe(false);
-  // remembered without the parameter; ?lab=0 turns it off
-  await page.goto(labUrl(R1));
+  // stepping to the next river keeps it; Copy link leaves it out; without ?lab=1 it is off
+  await page.keyboard.press(']');
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
+  expect(new URL(page.url()).searchParams.get('lab')).toBe('1');
   await expect(page.locator('#wgp-labtag')).toBeVisible();
-  await page.goto(labUrl(R1, '&lab=0'));
+  expect((await copied(page)).get('lab')).toBeNull();
+  await page.goto(labUrl(R1));
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   await expect(page.locator('#wgp-labtag')).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem('wgp-lab'))).toBeNull();
+  await expect(page.locator('.wgp-lab-cand')).toHaveCount(0);
 });
 
 test('lab view: the hover tip gives the flood test there', async ({ page }) => {
@@ -499,4 +505,92 @@ test('← / → step from pour point to pour point; in the lab view the discover
   await expect(page.locator('.wgp-lab-cand').first()).toBeAttached();
   for (let n = 0; n < 12 && !(await page.locator('#wgp-lab-info').isVisible()); n++) await page.keyboard.press('ArrowRight');
   await expect(page.locator('#wgp-lab-info')).toContainText('(lab)');
+});
+
+test('lab view: click the profile to plug the river there; L hides and shows it all', async ({ page }) => {
+  await page.goto(labUrl(R1, '&lab=1&x=30,50'));
+  await expect(page.locator('.wgp-lab-band').first()).toBeAttached();
+  const box = await page.locator('#wgp-prof').boundingBox();
+  // a click (not a drag) in the gorge's stretch: a plug, its lake on the map and on the profile
+  await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);
+  await expect(page.locator('#wgp-lab-info')).toContainText(/Plug at km \d|#\d of TD/);
+  await expect(page.locator('#wgp-lab-info')).toContainText('Water');
+  await expect(page.locator('.wgp-lab-plug')).toHaveCount(1);
+  await expect(page.locator('.wgp-lab-water')).toHaveCount(1);
+  // a double-click still shows the whole river, and plugs nothing new
+  const info = await page.locator('#wgp-lab-info').innerText();
+  await page.mouse.dblclick(box.x + box.width * 0.3, box.y + box.height * 0.6);
+  await expect(page.locator('#wgp-zall')).toBeDisabled();
+  await page.waitForTimeout(400);
+  expect(await page.locator('#wgp-lab-info').innerText()).toBe(info);
+  // L: everything of the lab hidden (also the lake on the map), then back as it was
+  const lakeShown = () => page.evaluate(() => map.getLayers().getArray().some((l) => l instanceof ol.layer.Image && l.getVisible()));
+  expect(await lakeShown()).toBe(true);
+  await page.keyboard.press('l');
+  await expect(page.locator('#wgp-labshow')).toHaveText('Lakes: hidden');
+  await expect(page.locator('.wgp-lab-band, .wgp-lab-cand, .wgp-lab-plug')).toHaveCount(0);
+  await expect(page.locator('#wgp-lab-info')).toBeHidden();
+  expect(await lakeShown()).toBe(false);
+  await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.6);   // no plugging while hidden
+  await page.waitForTimeout(400);
+  await expect(page.locator('#wgp-lab-info')).toBeHidden();
+  await page.locator('#wgp-labshow').click();
+  await expect(page.locator('#wgp-labshow')).toHaveText('Lakes: shown');
+  await expect(page.locator('.wgp-lab-plug')).toHaveCount(1);
+  await expect(page.locator('#wgp-lab-info')).toBeVisible();
+  expect(await lakeShown()).toBe(true);
+});
+
+test('lab view: water above the river on the profile, the cross-section and the map; off without the lab', async ({ page }) => {
+  await page.goto(labUrl(R1));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await expect(page.locator('#wgp-rise-row')).toHaveCount(0);
+  await page.goto(labUrl(R1, '&lab=1'));
+  await expect(page.locator('#wgp-rise-v')).toHaveText('off');
+  await expect(page.locator('.wgp-rise')).toHaveCount(0);
+  await page.locator('#wgp-rise-up').click();
+  await page.locator('#wgp-rise-up').click();
+  await expect(page.locator('#wgp-rise-v')).toHaveText('+20 m');
+  await expect(page.locator('.wgp-rise')).toHaveCount(1);
+  await expect(page.locator('#wgp-legend')).toContainText('Water above the river');
+  const layerOn = () => page.evaluate(() => map.getLayers().getArray().some((l) => l.getZIndex() === 99961 && l.getVisible()));
+  expect(await layerOn()).toBe(true);
+  // L hides it with the rest of the lab view
+  await page.keyboard.press('l');
+  await expect(page.locator('#wgp-rise-row')).toBeHidden();
+  await expect(page.locator('.wgp-rise')).toHaveCount(0);
+  expect(await layerOn()).toBe(false);
+});
+
+test('lab view: the list sorts by each river\'s biggest lake and filters bounded / unbounded ones', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  await expect(page.locator('#wgp-rl-rows .row').first()).toBeVisible();
+  await expect(page.locator('#wgp-rl-lake')).toHaveCount(0);
+  await expect(page.locator('#wgp-rl-sort option[value=la]')).toHaveCount(0);
+  await page.goto(labUrl(null, '&list=1&lab=1'));
+  await expect(page.locator('#wgp-rl-rows .row').first()).toBeVisible();
+  await page.selectOption('#wgp-rl-sort', 'la');
+  const rows = page.locator('#wgp-rl-rows .row .km');
+  await expect(rows).toHaveText([/^lake \d+ km²$/, /^lake \d+ km²$/, /^lake \d+ km²$/]);
+  await expect(page.locator('#wgp-rl-rows .row .nm')).toHaveText(['Down River', 'Backwards', /Tributary/]);   // biggest lake first
+  await page.selectOption('#wgp-rl-sort', 'lv');
+  await expect(rows.first()).toHaveText(/^lake [\d.]+ km³$/);
+  await page.selectOption('#wgp-rl-lake', 'u');                                    // the test lakes all close
+  await expect(page.locator('#wgp-rl-rows')).toContainText('No rivers match.');
+  await page.selectOption('#wgp-rl-lake', 'b');
+  await expect(rows).toHaveCount(3);
+});
+
+test('lab view: the traced river of each flood test is drawn on the map, and hidden with the rest', async ({ page }) => {
+  await page.goto(labUrl(R1, '&lab=1'));
+  await expect(page.locator('#wgp-legend')).toContainText('Traced river');
+  const traces = () => page.evaluate(() => {
+    const l = map.getLayers().getArray().find((x) => x.getZIndex() === 99978);
+    return l && l.getVisible() ? l.getSource().getFeatures().length : 0;
+  });
+  await expect.poll(traces).toBe(2);                         // Down River's two TDs
+  await page.keyboard.press('l');
+  expect(await traces()).toBe(0);
+  await page.keyboard.press('l');
+  expect(await traces()).toBe(2);
 });

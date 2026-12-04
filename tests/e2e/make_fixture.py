@@ -18,7 +18,7 @@ from test_lakewin import SMALL  # noqa: E402
 
 
 def main():
-    if (FIX / "out" / "rivers.json").exists() and (FIX / "out_lakes" / "manifest.json").exists() and "--force" not in sys.argv:
+    if (FIX / "out" / "td_rivers.json").exists() and (FIX / "out_lakes" / "manifest.json").exists() and "--force" not in sys.argv:
         print(f"fixture: {FIX / 'out'} (reused; --force to rebuild)")
         return
     shutil.rmtree(FIX, ignore_errors=True)

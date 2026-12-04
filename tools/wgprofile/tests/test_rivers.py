@@ -155,6 +155,8 @@ def test_the_command_writes_the_list_and_a_rerun_redoes_nothing(tmp_path):
     assert sorted(rows) == ["1 - 1", "2 - 1", "3 - 1"] and man["count"] == 3 and len(man["version"]) == 12
     assert rows["1 - 1"]["name"] == "Down River" and rows["3 - 1"]["main"] == "Down River" and rows["1 - 1"]["tds"] == 2
     assert sorted(f.name for f in (out / "rivers").iterdir()) == ["r_1_1.json", "r_2_1.json", "r_3_1.json"]
+    td = json.loads((out / "td_rivers.json").read_text())["td"]       # the river each TD is on, for the lab
+    assert sum(1 for v in td.values() if v == "1 - 1") == 2 and set(td.values()) <= set(rows)
     mtimes = {p.name: p.stat().st_mtime_ns for p in (out / "rivers").iterdir()}
     run()                                                             # nothing to redo, same version
     assert {p.name: p.stat().st_mtime_ns for p in (out / "rivers").iterdir()} == mtimes

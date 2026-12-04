@@ -27,6 +27,11 @@ from pathlib import Path
 from .net import write_atomic
 
 HERE = Path(__file__).resolve().parent.parent
+# The data folder (DEM tiles, layers, run state): --data, else this environment variable,
+# else tools/wgprofile/data. The full tile store is large (hundreds of GB) and usually on an
+# external drive: set the variable in the shell profile so no run reads the world remotely
+# by mistake.
+DATA_ENV = "WGPROFILE_DATA"
 
 
 GB_PER_WORKER = 2        # a worker's peak is ~0.4 GB (a long river, read in 25 km pieces): room to spare
@@ -63,6 +68,41 @@ def default_workers(gb: float = GB_PER_WORKER) -> int:
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def default_data() -> Path:
+    v = os.environ.get(DATA_ENV)
+    return Path(v).expanduser() if v else HERE / "data"
+
+
+def check_data(a) -> None:
+    """Stop before anything runs if the data folder chosen isn't there (an external drive not
+    mounted), and say which folder this run uses and why."""
+    src = "--data" if a.data_given else (f"${DATA_ENV}" if os.environ.get(DATA_ENV) else "the default")
+    if (a.data_given or os.environ.get(DATA_ENV)) and not a.data.is_dir():
+        sys.exit(f"wgprofile: the data folder {a.data} (from {src}) doesn't exist: is its drive mounted?")
+    log(f"data: {a.data} (from {src})")
+
+
+def tile_report(store, boxes, what: str) -> dict:
+    """How many of the Copernicus tiles these areas (lon0, lat0, lon1, lat1) need are on disk,
+    and how many will be read over the network; logged, with a warning when most aren't on
+    disk (the wrong data folder?)."""
+    try:
+        exist = store.existing()
+    except Exception as e:                                    # offline and no tile list yet
+        log(f"terrain: tile list unavailable ({type(e).__name__}), no tile count")
+        return {}
+    need = {n for b in boxes for n in store.tiles_for_bounds(*b)} & exist
+    local = sum(1 for n in need if store.have(n))
+    r = {"need": len(need), "local": local, "remote": len(need) - local}
+    if need:
+        log(f"terrain for {what}: {local:,} of {len(need):,} Copernicus tiles on disk in {store.dir}, "
+            f"{len(need) - local:,} read from AWS")
+        if len(need) >= 20 and local < len(need) / 2:
+            log(f"WARNING: most tiles aren't on disk: is --data (or ${DATA_ENV}) the folder with the full tile store? "
+                f"Remote reads are slower and depend on the network.")
+    return r
 
 def keep_awake():
     """Stop the computer sleeping while we run (sleep kills downloads)."""
@@ -145,7 +185,7 @@ def _pool_results(fn, jobs, workers: int):
     while pending:
         done = set()
         try:
-            with ProcessPoolExecutor(max_workers=workers) as ex:
+            with ProcessPoolExecutor(max_workers=workers, mp_context=MP_CONTEXT, initializer=_worker_init) as ex:
                 futs = {ex.submit(fn, *args): i for i, (args, _) in enumerate(pending)}
                 try:
                     for f in as_completed(futs):
@@ -163,16 +203,37 @@ def _pool_results(fn, jobs, workers: int):
             log(f"  a worker process died; rerunning the {len(suspects)} rivers that were in flight one at a time")
             for args, ident in suspects:
                 try:
-                    with ProcessPoolExecutor(max_workers=1) as one:
+                    with ProcessPoolExecutor(max_workers=1, mp_context=MP_CONTEXT, initializer=_worker_init) as one:
                         yield one.submit(fn, *args).result()
                 except BrokenProcessPool:
                     yield {**ident, "status": "error", "reason": died}
 
+MP_CONTEXT = None        # the pool's start method: None = the platform's (fork on Linux, spawn on macOS)
+
+
+def _worker_init():
+    """In each worker: the default SIGTERM. A worker forked from a run (Linux) inherits the
+    run's _on_sigterm, which turns SIGTERM into SystemExit; the pool catches that as the job's
+    error and the worker carries on, so _stop_workers couldn't stop it (orphans)."""
+    import signal
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
 def _stop_workers(ex):
-    """Terminate a pool's worker processes now (shutdown() would wait for their jobs)."""
-    for proc in list((getattr(ex, "_processes", None) or {}).values()):
+    """Stop a pool's worker processes now (shutdown() would wait for their jobs): SIGTERM,
+    then SIGKILL for any still there a second later."""
+    procs = list((getattr(ex, "_processes", None) or {}).values())
+    for proc in procs:
         try:
             proc.terminate()
+        except Exception:
+            pass
+    for proc in procs:
+        try:
+            proc.join(1)
+            if proc.is_alive():
+                proc.kill()
+                proc.join(1)
         except Exception:
             pass
     ex.shutdown(wait=False, cancel_futures=True)
@@ -355,6 +416,12 @@ def cmd_rivers(a):
         todo = [r for r in recs if a.force or idx.get(r["id"], {}).get("h") != r["hash"]]
         for r in todo:
             (recdir / f"{r['slug']}.json").write_text(json.dumps(r))
+        if todo:
+            from .dem import TileStore
+            pad = 0.1                                          # ~cross-sections' half-width, in degrees
+            tile_report(TileStore(a.data, log=log), [(min(c[0] for c in r["coords"]) - pad, min(c[1] for c in r["coords"]) - pad,
+                                                      max(c[0] for c in r["coords"]) + pad, max(c[1] for c in r["coords"]) + pad)
+                                                     for r in todo], f"{len(todo):,} rivers")
         workers = a.workers or default_workers()
         log(f"rivers: {len(recs):,} selected, {len(todo):,} to compute ({len(recs) - len(todo):,} up to date), "
             f"{workers} workers" + (f"; {len(gone)} no longer published (gone from the dataset, or no TD), removed" if gone else ""))
@@ -428,6 +495,9 @@ def _lakes_stage(a, river_ids: list, idx: dict, tdblocks: dict) -> int:
     for w in todo:
         (windir / f"{w['slug']}.json").write_text(json.dumps(w))
     if todo:
+        from .dem import TileStore
+        tile_report(TileStore(a.data, log=log), [LW._box(w["lon"], w["lat"], LW.SP.wide_win_m + 2000) for w in todo],
+                    f"{len(todo):,} TDs' flood tests (with the wider pass's search)")
         try:                                                   # the 3DEP tile list, once (cached), before the workers need it
             from .dem import USGS3DEPStore
             USGS3DEPStore(a.data, log=log).existing()
@@ -479,9 +549,17 @@ def _annotate(out: Path, idx: dict, lay: dict) -> None:
             e["sha"] = _sha(text.encode())
             changed += 1
         blocks[i] = prof.get("td")
+    _write_td_rivers(out, blocks)
     log(f"rivers: TDs and relative elevation: {changed:,} profiles updated, "
         f"{sum(1 for i in idx if i in info and 'seg' in info[i]):,} with relative elevation")
     return blocks
+
+
+def _write_td_rivers(out: Path, blocks: dict) -> None:
+    """td_rivers.json: the river each TD is on ({TD id: river id}), for the page's lab view
+    (its lake sorts: lakes.json is by TD). The TD ID's first parts are not always the river's."""
+    td = {r["id"]: i for i in sorted(blocks) for r in ((blocks[i] or {}).get("reaches") or [])}
+    write_atomic(out / "td_rivers.json", json.dumps({"format": 1, "kind": "td_rivers", "td": td}, separators=(",", ":")))
 
 
 def _published_count(remote: str) -> int | None:
@@ -571,13 +649,14 @@ def cmd_push(a):
             sys.exit(rc)
 
 
-INDEX_FILES = ("manifest.json", "rivers.json", "lakes.json")
+INDEX_FILES = ("manifest.json", "rivers.json", "lakes.json", "td_rivers.json")
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="wgprofile", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data", type=Path, default=HERE / "data", help="cache dir (DEM tiles, layers, state)")
+    ap.add_argument("--data", type=Path, default=None,
+                    help=f"data folder (DEM tiles, layers, state); default ${DATA_ENV}, else tools/wgprofile/data")
     ap.add_argument("--out", type=Path, default=HERE / "out_rivers", help="output dir to publish")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("rivers", help="whole-river profiles (the default; see rivers.py)")
@@ -599,6 +678,11 @@ def main(argv=None):
     s.add_argument("--allow-shrink", action="store_true",
                    help="push even though out/ lists far fewer rivers than the published manifest")
     a = ap.parse_args(argv)
+    a.data_given = a.data is not None
+    if a.data is None:
+        a.data = default_data()
+    if a.cmd == "rivers":
+        check_data(a)
     import signal
     import threading
     if threading.current_thread() is threading.main_thread():

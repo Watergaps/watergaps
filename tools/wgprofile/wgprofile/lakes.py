@@ -105,12 +105,14 @@ def _held(Z, row, col, i, r_m, res, spill_level):
     plug = (rr - row[i]) ** 2 + (cc - col[i]) ** 2 <= (r_m / res) ** 2
     near = lambda q: (slice(max(0, q[0] - 1), q[0] + 2), slice(max(0, q[1] - 1), q[1] + 2))
 
+    sea = Z <= -sp.z_offset + 1                      # no elevation: the sea; reaching it is a leak
+
     def fill(lv):
-        m = (Z < lv) & ~plug
+        m = (Z < lv) & ~plug & ~sea
         m[near(su)] = True
         lab, _ = ndimage.label(m)
         lk = lab == lab[su]
-        return lk, bool(lk[near(sd)].any())
+        return lk, bool(lk[near(sd)].any() or ndimage.binary_dilation(lk)[sea].any())
 
     for below in HOLD_BELOW:
         lk, leaks = fill(spill_level - below)
@@ -233,7 +235,8 @@ def write_lakes(out: Path, workers: int = 2, log=print) -> Path:
     t0 = time.time()
     files = sorted((out / "profiles").glob("*.json"))
     lakes, errs = {}, 0
-    with ProcessPoolExecutor(workers) as ex:
+    from .cli import MP_CONTEXT, _worker_init
+    with ProcessPoolExecutor(workers, mp_context=MP_CONTEXT, initializer=_worker_init) as ex:
         for n, (pid, sm, err) in enumerate(ex.map(_one, [(str(f), str(out)) for f in files], chunksize=8), 1):
             if err:
                 errs += 1

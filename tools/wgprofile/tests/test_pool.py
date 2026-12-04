@@ -58,3 +58,30 @@ def test_a_stopped_run_leaves_no_workers_behind():
             break
         time.sleep(0.1)
     assert multiprocessing.active_children() == [] and time.time() - t0 < 5
+
+
+def test_a_stopped_run_stops_forked_workers_that_inherited_its_sigterm_handler(monkeypatch):
+    # Linux forks the workers: they inherit the run's SIGTERM handler (cli._on_sigterm, which
+    # raises SystemExit), so without the pool's initializer they'd survive being stopped.
+    import multiprocessing
+    import signal
+    import time
+    from wgprofile import cli
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return
+    monkeypatch.setattr(cli, "MP_CONTEXT", multiprocessing.get_context("fork"))
+    old = signal.signal(signal.SIGTERM, cli._on_sigterm)
+    try:
+        before = {p.pid for p in multiprocessing.active_children()}
+        gen = _pool_results(slow, [((s, None), {"slug": s}) for s in ("fast", "a", "b", "c")], workers=2)
+        assert next(gen)["slug"] == "fast"
+        t0 = time.time()
+        gen.close()
+        mine = lambda: [p for p in multiprocessing.active_children() if p.pid not in before]
+        for _ in range(50):
+            if not mine():
+                break
+            time.sleep(0.1)
+        assert mine() == [] and time.time() - t0 < 5
+    finally:
+        signal.signal(signal.SIGTERM, old)

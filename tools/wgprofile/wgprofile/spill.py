@@ -82,8 +82,9 @@ def seed_stations(row, col, k, r_m, sp: SpillParams):
 
 def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
     """(spill level, lake area in km2 just below it, whether that lake touches the
-    edge of the search window). Level NaN = not testable here, inf = no way around
-    within the window (area None, edge True). A lake that touches the edge may be
+    edge of the search window). The spill level: the lowest at which water behind the plug
+    gets around it to the river below, or reaches the sea. Level NaN = not testable here,
+    inf = no way around within the window (area None, edge True). A lake that touches the edge may be
     bigger than measured, and its spill level could be lower outside the window."""
     ku, kd = seed_stations(row, col, k, r_m, sp)
     if ku is None or kd is None:
@@ -110,9 +111,14 @@ def _spill_level(Z, row, col, k, r_m, station_m, sp: SpillParams):
         lab, _ = ndimage.label(m)
         return lab
 
+    # The sea (cells with no elevation: the ocean, as build_grid marks it) is a way out too:
+    # water that reaches it runs off instead of rising behind the plug. (So is ground the
+    # DEM withholds, which is rare and only near Armenia and Azerbaijan.)
+    sea = z <= -sp.z_offset + 1
+
     def connected(level):
         lab = labels(level)
-        return lab[su] == lab[sd]
+        return lab[su] == lab[sd] or bool(sea.any() and (lab[sea] == lab[su]).any())
 
     lo, hi = max(zu, zd), float(z.max())
     if connected(lo):

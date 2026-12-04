@@ -29,6 +29,12 @@ wgprofile --data /path/to/data rivers               # every river with a TD; --c
 wgprofile push r2:<bucket>/rivers/v1                # rclone remote; see below
 ```
 
+The data folder (DEM tiles, layers, run state): `--data`, else `$WGPROFILE_DATA`, else
+`tools/wgprofile/data`. The full tile store is hundreds of GB, usually on an external drive:
+set `WGPROFILE_DATA` in your shell profile. A run stops if the folder it was given doesn't
+exist (a drive not mounted), and before computing it logs how many of the Copernicus tiles it
+needs are on disk and how many it will read from AWS (with a warning when most aren't on disk).
+
 `rivers` is safe to interrupt and run again: each profile records a hash of its inputs, the
 settings and `rivers.CODE_REV` (bump it when a change to `compute()` changes its results), and is
 redone only when one of them changes. `--force` redoes everything; `--refresh-layers` downloads
@@ -64,6 +70,8 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
 - `rivers.json`: one summary row per river (~1.4 MB for 5,196), loaded only when the list is
   opened (or ◀ ▶ used). With each river's extent (`bb`, for "In map view"). Rows are rebuilt
   from the profiles on every run, so a new field needs no recompute.
+- `td_rivers.json`: the river each TD is on (`{TD id: river id}`, ~290 KB), for the lab view's
+  lake sorts (`lakes.json` is by TD, and a TD's ID doesn't always start with its river's).
 - `rivers/<slug>.json`: one profile per river, named from its id (`"70598017 - 1"` →
   `r_70598017_1.json`; the page does the same). Format 2: stations evenly spaced (`station_m`,
   no distances stored), coordinates to 4 decimals (~11 m), each cross-section's heights relative
@@ -77,9 +85,15 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
 `wgprofile rivers --lakes [--lakes-out DIR]` runs, after the rivers, the flood test of the earlier
 per-TD pipeline (`elevation_profile_lakes`) for every TD on the selected rivers, into `out_lakes/`
 (needs Pillow: `pip install -e ".[lakes]"`). Per TD:
-- **Window**: the TD's river (its whole-river profile's line) from 60 km upstream to 40 km
-  downstream of the pour point, every 200 m; `river_i` records the river station under each point,
-  so the lab view places it on the river exactly. Windows under 8 km are skipped.
+- **Window**: the TD's river (its whole-river profile's line) along its reach (and pour point)
+  and 10 km beyond each end, at most 60 km above and 40 km below the pour point (as the earlier
+  pipeline cut its reach lines), **traced along the valley floor** (`refine.py`, as the earlier
+  pipeline: the dataset's HydroSHEDS line is a ~450 m staircase that cuts across meanders; the
+  cheapest route on a 30 m grid within 1.5 km of it, retraced within 4 km where the trace climbs
+  a sill over 10 m), then every 200 m. `river_i`: the nearest whole-river station to each point,
+  where the lab view draws it; `trace`: the sill and whether it was retraced. The lab view draws
+  the traced line on the map (purple). Windows under 8 km are skipped. Tracing is on a 30 m grid
+  for 3DEP too (a 100 km window at 10 m would need several GB).
 - **Terrain**: USGS 3DEP 10 m where it covers the whole search area (gaps filled from Copernicus),
   else Copernicus GLO-30 at 30 m, read remotely like the rivers (nothing downloaded whole). The bed
   is the lowest ground within 60 m, made to fall only (water runs downhill); cross-sections every km.
@@ -118,12 +132,24 @@ Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8
 localhost, `profile.js` reads `tools/wgprofile/out_rivers/`; `?rivers=<url>` points it anywhere
 else.
 
-**Lab view** (hidden): add `?lab=1` (remembered in the browser; `?lab=0` turns it off). For each TD
+**Lab view** (hidden): add `?lab=1` (on while it is in the address: ◀ ▶ and the list keep it, Copy
+link leaves it out). For each TD
 on the open river, the flood test from its lake profile (a light band: the water level behind a
 plug at each km; orange where it ponds into a wide basin) and the pour points it discovers (numbered
 diamonds, #1 the best: spill depth x lake area). Click a diamond for its lake on the map (from the
 terrain grid, at the fullest level that stays behind the plug), with its area, depth and volume;
-Esc clears it. Lake data, first found: `?lakes=<url>`; on localhost `tools/wgprofile/out_lakes/`,
+Esc clears it. A click anywhere else on the profile within a TD's window plugs the river there (the
+nearest flood-test point, every km), and the profile shows the plug and the lake behind it. Lakes:
+shown / hidden (or L) hides all of it, to compare with the plain profile. Water above the river (a slider
+under the sea level): water that high above the river all along it, on the profile, the
+cross-section and the map (the ground lower than it within 30 km, each spot against the nearest
+point of the river, from the same AWS terrain tiles as the sea). At a TD the valleys on both
+sides of the ridge fill while the ridge stays dry; in a canyon the water stays one ribbon. The
+river's water line is its bed made to fall all the way from the source (Copernicus beds in
+narrow canyons catch the rims, so there it can sit tens of metres high). The river list gains
+lake sorts (area, depth, volume: each river's biggest lake, discovered or at the dataset's pour
+point) and a filter for bounded lakes (closed all round) or unbounded ones (reaching the edge of
+the area searched: their numbers are minimums, shown with ≥). Lake data, first found: `?lakes=<url>`; on localhost `tools/wgprofile/out_lakes/`,
 then `tools/wgprofile/out/` (the earlier pipeline's output); `<meta name="wgp-lakes">`; the test
 bucket's `lakes/v1/`, then its `profiles/v1/` (the earlier pipeline's). Profiles from the earlier
 pipeline are placed on the river by position (their line was traced on its own).

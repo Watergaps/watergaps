@@ -3,9 +3,12 @@ earlier per-TD pipeline (spill.py, biglake.py), on a window of the TD's river ar
 pour point, for the page's hidden lab view and lakes.json.
 
 Per TD (one "lake profile", out_lakes/profiles/<slug>.json, + terrain/<slug>.png):
-- the window: the river's own line (the whole-river profile's stations, so the lab view
-  places it on the river exactly: ``river_i``) from ``UP_KM`` upstream to ``DOWN_KM``
-  downstream of the pour point, resampled every ``STATION_M``;
+- the window: the river's own line (the whole-river profile's stations) along the TD's reach
+  (and its pour point) and ``PAD_KM`` beyond each end, but at most ``UP_KM`` upstream and
+  ``DOWN_KM`` downstream of the pour point, traced along the valley floor in the
+  DEM (refine.route_river: the dataset's HydroSHEDS line is a ~450 m staircase that cuts
+  across meanders and climbs valley walls), then resampled every ``STATION_M``; ``river_i``:
+  the nearest whole-river station to each, where the lab view draws it;
 - the river bed along it at full resolution (USGS 3DEP 10 m where it covers the whole
   search area, else Copernicus GLO-30; gaps in 3DEP filled from Copernicus), made to
   fall monotonically (water runs downhill), and cross-sections every km (for the plug size);
@@ -29,10 +32,17 @@ from dataclasses import asdict, replace
 import numpy as np
 
 from . import __version__
+from .refine import RouteParams, _resample, route_river
 from .spill import SpillParams, build_grid, needs_wide, spill_series, terrain_png
 
 FORMAT = 1
-LAKES_REV = 1                 # bump when the results change: every lake profile is redone
+LAKES_REV = 2                 # bump when the results change: every lake profile is redone (2: traced)
+# The window: the TD's reach and PAD_KM beyond each end, at most UP_KM above and DOWN_KM below
+# the pour point (the earlier pipeline cut its reach lines to 60 / 40 km: median ~65 km).
+# Candidate pour points are outlets of basins the TD cuts through, so they sit on the reach;
+# the search around each point (30-600 km) doesn't depend on the window, so big lakes are
+# found either way.
+PAD_KM = 10
 UP_KM, DOWN_KM = 60, 40
 MIN_KM = 8                    # a shorter window (a short river) is skipped
 STATION_M = 200
@@ -41,6 +51,10 @@ XS_HALF_M = 4000
 XS_STEP_M = 100
 XS_EVERY_M = 1000
 SP = SpillParams()            # the flood test's settings (tests use a smaller, coarser one)
+# Tracing the river along the valley floor: on a 30 m grid for 3DEP too (a 100 km window
+# at 10 m would need several GB; the earlier pipeline traced only the TD's reach).
+ROUTE = RouteParams()
+LINE = "the TD's river (the dataset's stream line) traced along the valley floor in the DEM, within 1.5 km"
 
 
 class NoDemData(ValueError):
@@ -64,20 +78,22 @@ def river_km(prof: dict) -> np.ndarray:
 
 
 def _params() -> dict:
-    return {"rev": LAKES_REV, "up": UP_KM, "down": DOWN_KM, "station_m": STATION_M, "channel_m": CHANNEL_M,
-            "xs": [XS_HALF_M, XS_STEP_M, XS_EVERY_M], "spill": asdict(SP)}
+    return {"rev": LAKES_REV, "pad": PAD_KM, "up": UP_KM, "down": DOWN_KM, "station_m": STATION_M, "channel_m": CHANNEL_M,
+            "xs": [XS_HALF_M, XS_STEP_M, XS_EVERY_M], "spill": asdict(SP), "route": asdict(ROUTE)}
 
 
 def windows(river: dict) -> list[dict]:
-    """The lake windows of a river profile (with its "td" block): one per TD with a pour
-    point (else the middle of its reach)."""
+    """The lake windows of a river profile (with its "td" block): one per TD, its reach and
+    pour point (else the reach's middle) and PAD_KM beyond, at most UP_KM / DOWN_KM from the
+    pour point, within the river."""
     td = river.get("td") or {}
     s = river_km(river)
     lon, lat = np.asarray(river["lon"], float), np.asarray(river["lat"], float)
     out = []
     for r in td.get("reaches") or []:
         pp = r["pp"] if r.get("pp") is not None else (r["from"] + r["to"]) / 2
-        a, b = max(float(s[0]), pp - UP_KM), min(float(s[-1]), pp + DOWN_KM)
+        a = max(float(s[0]), min(r["from"], pp) - PAD_KM, pp - UP_KM)
+        b = min(float(s[-1]), max(r["to"], pp) + PAD_KM, pp + DOWN_KM)
         if b - a < MIN_KM:
             continue
         k = np.arange(a, b, STATION_M / 1000.0)
@@ -94,6 +110,16 @@ def windows(river: dict) -> list[dict]:
         w["hash"] = hashlib.sha1(json.dumps([w["lon"], w["lat"], w["pp_km"], _params()]).encode()).hexdigest()[:16]
         out.append(w)
     return out
+
+
+def wide_half_m() -> float:
+    from .refine import wide_route
+    return wide_route(ROUTE).half_width_m
+
+
+def win_xy(win: dict, i: int, to_utm) -> np.ndarray:
+    """Window station i (the dataset's line), in the lake profile's UTM metres."""
+    return np.asarray(to_utm.transform(win["lon"][i], win["lat"][i]), float)
 
 
 def epsg_for(lon: float, lat: float) -> int:
@@ -196,20 +222,40 @@ def compute(win: dict, stores: dict, wide: bool = False) -> tuple[dict, bytes]:
     to_ll = Transformer.from_crs(epsg, 4326, always_xy=True)
     x, y = (np.asarray(v) for v in to_utm.transform(lon, lat))
     xy = np.stack([x, y], 1)
-    corridor = mosaic(*_box(lon, lat, XS_HALF_M + 500))
+    # the traced line may stray up to 4 km (the retrace), and its cross-sections 4 km beyond
+    corridor = mosaic(*_box(lon, lat, XS_HALF_M + wide_half_m() + 500))
 
     def sample(X, Y):
         lo_, la_ = to_ll.transform(np.asarray(X, float), np.asarray(Y, float))
         return corridor.sample(np.asarray(lo_), np.asarray(la_))
 
-    # the bed: the lowest ground within CHANNEL_M of each station, then falling only
+    # the bed: the lowest ground within CHANNEL_M of each station
     ang = np.linspace(0, 2 * np.pi, 16, endpoint=False)
     rr = np.linspace(0, CHANNEL_M, 5)[1:]
     dx = np.concatenate([[0], (rr[:, None] * np.cos(ang)).ravel()])
     dy = np.concatenate([[0], (rr[:, None] * np.sin(ang)).ravel()])
-    with np.errstate(all="ignore"), warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        bed_raw = np.nanmin(sample(x[:, None] + dx, y[:, None] + dy), axis=1)
+
+    def ground_at(X, Y):
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return np.nanmin(sample(X[:, None] + dx, Y[:, None] + dy), axis=1)
+
+    # the river traced along the valley floor (once per TD: the wide pass reuses it)
+    if "_traced" not in win:
+        route, trace = route_river(xy, sample, ROUTE, lambda line: ground_at(*_resample(np.asarray(line), STATION_M).T))
+        win["_traced"] = (_resample(route, STATION_M), trace)
+    sxy, trace = win["_traced"]
+    from scipy.spatial import cKDTree
+    near = cKDTree(xy).query(sxy)[1]                      # each traced station's window station
+    i_pp0 = int(np.argmin(np.abs(np.asarray(win["s_km"]) - win["pp_km"])))
+    river_i = [int(win["river_i"][j]) for j in near]
+    x, y = sxy[:, 0], sxy[:, 1]
+    xy, n = sxy, len(sxy)
+    lon, lat = (np.asarray(v) for v in to_ll.transform(x, y))
+    s_km = [round(float(v), 2) for v in np.arange(n) * STATION_M / 1000.0]
+    i_pp = int(np.argmin(np.hypot(x - win_xy(win, i_pp0, to_utm)[0], y - win_xy(win, i_pp0, to_utm)[1])))
+    pp_km = s_km[i_pp]
+    bed_raw = ground_at(x, y)
     if np.isnan(bed_raw).mean() > 0.2:
         raise NoDemData(f"{np.isnan(bed_raw).mean():.0%} of the river has no DEM data")
     bed = np.fmin.accumulate(np.where(np.isnan(bed_raw), np.inf, bed_raw))
@@ -222,7 +268,6 @@ def compute(win: dict, stores: dict, wide: bool = False) -> tuple[dict, bytes]:
     norm = np.hypot(gx, gy)
     norm[norm == 0] = 1
     lx, ly = -gy / norm, gx / norm
-    i_pp = int(np.argmin(np.abs(np.asarray(win["s_km"]) - win["pp_km"])))
     xs_idx = sorted(set(range(0, n, max(1, int(round(XS_EVERY_M / STATION_M))))) | {i_pp})
     offs = np.arange(XS_STEP_M, XS_HALF_M + 1, XS_STEP_M)
     ix = np.asarray(xs_idx)
@@ -240,17 +285,20 @@ def compute(win: dict, stores: dict, wide: bool = False) -> tuple[dict, bytes]:
     spill["grid"] = {**geo, "epsg": epsg, "z_offset": sp.z_offset, "file": f"terrain/{win['slug']}.png"}
     fill = store.key != "cop30"
     prof = {
-        "format": FORMAT, "kind": "lake", "id": win["id"], "river": win["river"], "river_i": win["river_i"],
+        "format": FORMAT, "kind": "lake", "id": win["id"], "river": win["river"], "river_i": river_i,
         "meta": {"ID_METHOD": win.get("method")},
         "dem": store.label + (" (gaps filled from Copernicus GLO-30)" if fill else ""),
         "dem_key": store.key, "dem_fill": "cop30" if fill else None,
         "dem_gaps": {"grid": round(float((Zs <= -sp.z_offset + 1).mean()), 4), "bed": int(np.isnan(bed_raw).sum())},
         "generator": f"wgprofile {__version__}", "params": _params(),
-        "station_m": STATION_M, "s_km": win["s_km"], "lon": win["lon"], "lat": win["lat"],
+        "station_m": STATION_M, "s_km": s_km,
+        "lon": [round(float(v), 5) for v in lon], "lat": [round(float(v), 5) for v in lat],
         "bed": _ints(bed), "bed_raw": _ints(bed_raw),
-        "pp": {"s_km": win["pp_km"], "i": i_pp, "lon": win["lon"][i_pp], "lat": win["lat"][i_pp]},
-        "clipped": win["clipped"],
-        "line": "the TD's river (the dataset's stream line), as in its whole-river profile",
+        "pp": {"s_km": pp_km, "i": i_pp, "lon": round(float(lon[i_pp]), 5), "lat": round(float(lat[i_pp]), 5),
+               "snap_m": round(float(np.hypot(*(xy[i_pp] - win_xy(win, i_pp0, to_utm)))))},
+        "clipped": {"up": pp_km, "down": round(s_km[-1] - pp_km, 2), "reach_km": s_km[-1]},
+        "line": LINE,
+        "trace": {**trace, "res_m": ROUTE.res_m, "half_width_m": ROUTE.half_width_m},
         "spill": spill,
         "xsec": {"offsets_m": [int(o) for o in offs],
                  "rows": [{"i": int(i), "l": _ints(zl[j]), "r": _ints(zr[j]), "tip_l": tip(i, 1), "tip_r": tip(i, -1)}

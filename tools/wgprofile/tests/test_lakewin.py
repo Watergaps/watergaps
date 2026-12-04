@@ -37,9 +37,10 @@ def test_a_window_per_td_from_its_river_line():
                  td={"reaches": [{"id": "9 - 1 - 2 - Poss TD", "from": 100.0, "to": 110.0, "pp": 100.0, "method": "x"},
                                  {"id": "9 - 1 - 3 - Poss TD", "from": 190.0, "to": 199.0, "pp": 195.0, "method": None}]})
     w1, w2 = lakewin.windows(river)
-    assert w1["slug"] == "9_1_2_poss_td" and w1["clipped"] == {"up": 60.0, "down": 40.0, "reach_km": 100.0}
-    assert w1["s_km"][0] == 0 and abs(w1["s_km"][1] - 0.2) < 1e-9 and w1["pp_km"] == 60.0
-    assert w1["river_i"][0] == 40 and w1["river_i"][-1] == 140      # stations 1 km apart on the river
+    # the reach (km 100-110, pour point at its top) and 10 km beyond each end
+    assert w1["slug"] == "9_1_2_poss_td" and w1["clipped"] == {"up": 10.0, "down": 20.0, "reach_km": 30.0}
+    assert w1["s_km"][0] == 0 and abs(w1["s_km"][1] - 0.2) < 1e-9 and w1["pp_km"] == 10.0
+    assert w1["river_i"][0] == 90 and w1["river_i"][-1] == 120      # stations 1 km apart on the river
     assert w2["clipped"]["down"] == 4.0                                # cut at the mouth
     assert w1["hash"] != w2["hash"] and lakewin.windows(river)[0]["hash"] == w1["hash"]
 
@@ -61,6 +62,11 @@ def test_the_gorge_holds_a_lake_and_is_found_near_the_pour_point(run):
     p = json.loads((lout / "profiles" / "1_1_6_poss_td.json").read_text())
     assert p["kind"] == "lake" and p["river"] == "1 - 1" and len(p["river_i"]) == len(p["lon"]) == len(p["bed"])
     assert p["dem_key"] == "cop30" and p["s_km"][0] == 0 and p["pp"]["s_km"] == p["clipped"]["up"]
+    # traced along the valley floor: on the river (the world's valley follows its line), no sill
+    assert p["line"] == lakewin.LINE and p["trace"]["res_m"] == 30 and p["trace"]["sill_m"] < 10
+    assert p["pp"]["snap_m"] < 300 and p["river_i"] == sorted(p["river_i"])
+    rs = lakewin.river_km(river)
+    assert abs(rs[p["river_i"][p["pp"]["i"]]] - rs[p["river_i"][0]] - p["pp"]["s_km"]) < 1.5
     sp = p["spill"]
     r = str(sp["auto_plug_m"])
     # the best basin outlet (spill x area), where the river leaves the gorge's lake

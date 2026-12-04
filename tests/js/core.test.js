@@ -235,7 +235,7 @@ test('floodLake: flooding one grid again and again gives what a fresh grid gives
 
 test('heldLevel: the fullest lake that stays behind the plug, just below the spill level', () => {
   // floor 10 m: a spill level of 40 m above the bed holds at 0.5 m below
-  assert.deepEqual(C.heldLevel(grid(), 45, 60, 500, 10, 40), { above: 39.5, leaked: false });
+  assert.deepEqual(C.heldLevel(grid(), 45, 60, 500, 10, 40), { above: 39.5, leaked: false, sea: false });
   // a way round at 30 m: 0.5, 1 and 2 m below the spill (at +40) all get around: bisect below 30 m
   const h = C.heldLevel(grid(30), 45, 60, 500, 10, 40);
   assert.equal(h.leaked, true);
@@ -261,4 +261,41 @@ test('alignLake: a lake profile cut from this river by its river_i, an older one
   const river = { id: 'r1', lon: [0, 0.01, 0.02, 0.03, 0.04], lat: [0, 0, 0, 0, 0] };
   assert.deepEqual(C.alignLake({ river: 'r1', river_i: [2, 3, 4, 9], lon: [0, 0, 0, 0], lat: [0, 0, 0, 0] }, river), [2, 3, 4, 4]);
   assert.deepEqual(C.alignLake({ lon: [0.031, 0.009, 0.0201], lat: [0.001, 0, 0] }, river), [3, 1, 2]);
+});
+
+test('riverBase: the lowest bed within ±half a km (a spike does not lift it); null without a bed', () => {
+  const s = [0, 0.2, 0.4, 0.6, 0.8, 1.0, 3.0];
+  assert.deepEqual(C.riverBase([10, 9, 40, 8, 7, 6, null], s, 0.5), [9, 8, 7, 6, 6, 6, null]);
+});
+
+test('riverBase: never rises downstream; a wide spike is averaged into a level stretch', () => {
+  const s = [0, 1, 2, 3, 4, 5];
+  assert.deepEqual(C.riverBase([10, 8, 12, 12, 6, 5], s, 0.1), [10.5, 10.5, 10.5, 10.5, 6, 5]);
+});
+
+test('riverAnchors: one per stretch, at its middle station, with its lowest water line', () => {
+  const s = [0, 0.5, 1, 1.5, 2, 2.5], lon = [0, 1, 2, 3, 4, 5], lat = [0, 0, 0, 0, 0, 0];
+  const A = C.riverAnchors(lon, lat, [5, 4, null, null, 2, 3], s, 1, (lo, la) => [lo * 10, la]);
+  assert.deepEqual(A, { x: [0, 40], y: [0, 0], z: [4, 2] });   // the middle stretch has no bed
+});
+
+test('aboveRiver: elevation minus the nearest anchor\'s water line, NaN beyond the radius', () => {
+  // a 20×1 strip of 100 m cells from x 0; anchors at x 50 (water line 10) and x 1050 (20)
+  const elev = new Float32Array(20).fill(30); elev[3] = NaN;
+  const out = C.aboveRiver(elev, 20, 1, 0, 0, 100, { x: [50, 1050], y: [-50, -50], z: [10, 20] }, 500);
+  assert.equal(out[0], 20); assert.equal(out[5], 20);               // nearest: the first
+  assert.ok(Number.isNaN(out[3]));                                 // no elevation
+  assert.equal(out[6], 10); assert.equal(out[15], 10);             // nearest: the second
+  assert.ok(Number.isNaN(out[16]));                                // 550 m from both
+});
+
+test('floodLake / heldLevel: water that reaches the sea (no elevation) runs off there', () => {
+  const G = grid(); G.g.z_offset = 1000;
+  for (let r = 0; r <= 9; r++) G.z[r * G.w + 20] = r < 3 ? -1000 : 30;   // a channel at 30 to the sea up north
+  for (let c = 0; c < G.w; c++) G.z[c] = -1000;
+  assert.equal(C.floodLake(G, 45, 60, 500, 25).sea, false);
+  const r = C.floodLake(G, 45, 60, 500, 50);
+  assert.equal(r.sea, true); assert.ok(r.minZ > -1000);          // the sea is never part of the lake
+  const h = C.heldLevel(G, 45, 60, 500, 10, 40);                 // the flood test said +40 (no sea)
+  assert.ok(h.sea && h.leaked && h.above < 20 && h.above > 18);   // holds below the channel at 30
 });
