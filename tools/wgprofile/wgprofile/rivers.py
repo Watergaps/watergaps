@@ -11,6 +11,11 @@ Per river (``STREAM_INDEX_NO``; each appears twice in the layers, as identical l
   endorheic or not, trunk or tributary, how many TDs are on it, and the highest ground
   seen (the top of the page's sea-level slider).
 
+Known limit: the stations follow the dataset's line, which is HydroSHEDS (~450 m staircase
+cutting across meanders, see refine.py), so in gorges and meanders the bed is read on valley
+walls and the profile seems to climb. Planned: trace the line along the valley floor first
+(prototype: tools/wgprofile/proto_trace.py), with USGS 3DEP 10 m in the US.
+
 Long rivers are read in pieces of ``CHUNK_M`` along the line, so no window is large.
 """
 from __future__ import annotations

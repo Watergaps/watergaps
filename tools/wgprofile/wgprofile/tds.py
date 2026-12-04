@@ -12,6 +12,8 @@ Sources (the site's published data, fetched by fetch.py):
   average ground height in a circle around the segment's point (20 km across at 10 km
   spacing, 10 km at 5 km) minus the river's height there: how high the land around stands
   above the river. Not every river has segments.
+  The segments' own elevation is not kept: it is HydroSHEDS (~450 m cells), too coarse for a
+  river bed; the page adds the relative elevation to the profile's bed instead.
 
 None of this needs the terrain: ``annotate`` adds it to a profile already computed, so a
 change here never recomputes a river (cli.cmd_rivers runs it over every profile).

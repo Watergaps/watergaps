@@ -751,6 +751,8 @@
     var SEGS = C.segments(D.td, D.summary.len_km).filter(function (g) { return g.to >= view[0] && g.from <= view[1]; });
     // the land around: each segment's relative elevation over the river bed there (the
     // median of the bed along the segment, so a spike in the bed doesn't bend the line)
+    // Deliberately on our bed, not the dataset's own segment elevation: that is HydroSHEDS
+    // (~450 m cells), far too coarse for a river bed. Only the relative elevation is the dataset's.
     var LAND = SEGS.map(function (g) {
       if (g.rel == null) return null;
       var a = nearestIdx(g.from), b = nearestIdx(g.to), v = [];
