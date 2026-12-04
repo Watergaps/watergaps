@@ -32,7 +32,7 @@ const copied = async (page) => {
 
 test('a river opens with its whole profile, summary and cross-section', async ({ page }) => {
   await page.goto(url(R1));
-  await expect(page.locator('#wgp-title')).toHaveText('Down River — river profile');
+  await expect(page.locator('#wgp-title')).toHaveText('Down River');
   await expect(sub(page)).toContainText('70 km, from');
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
@@ -100,14 +100,14 @@ test('a link opens the river at its sea level and zoom', async ({ page }) => {
 test('▶ and P step through the list (sorted by name); Esc closes the tray', async ({ page }) => {
   await page.goto(url(R1, '&list=1&sort=name'));
   const title = page.locator('#wgp-title');
-  await expect(title).toHaveText('Down River — river profile');                    // 2nd of 3 by name
+  await expect(title).toHaveText('Down River');                    // 2nd of 3 by name
   await page.locator('#wgp-next').click();
-  await expect(title).toHaveText('Tributary of the Down River — river profile');   // the last
+  await expect(title).toHaveText('Tributary of the Down River');   // the last
   await page.waitForTimeout(100);
   await page.keyboard.press('p');
-  await expect(title).toHaveText('Down River — river profile');
+  await expect(title).toHaveText('Down River');
   await page.keyboard.press('p');
-  await expect(title).toHaveText('Backwards — river profile');
+  await expect(title).toHaveText('Backwards');
   await page.keyboard.press('Escape');
   await expect(page.locator('#wgp')).toBeHidden();
 });
@@ -190,21 +190,6 @@ test('a click on the open river\'s halo goes through it to the map features unde
   });
   expect(r.under).toBeGreaterThan(0);
   expect(r.hit).toBe(0);                                                    // (the dataset's own layers are off in the tests)
-});
-
-test('the map popup offers the river profile', async ({ page }) => {
-  await page.goto(url(null));
-  await page.evaluate((id) => { const d = document.createElement('div'); d.id = 'pp'; document.body.appendChild(d); WGProfile.decoratePopup({ STREAM_INDEX_NO: id }, d); }, R2);
-  await page.locator('#pp .popup-profile-btn').click();
-  await expect(page.locator('#wgp-title')).toHaveText('Backwards — river profile');
-  expect(new URL(page.url()).searchParams.get('river')).toBe(R2);
-});
-
-test('the map popup offers no profile for a river without a TD', async ({ page }) => {
-  await page.goto(url(null));
-  await page.evaluate(() => { const d = document.createElement('div'); d.id = 'pp'; document.body.appendChild(d); WGProfile.decoratePopup({ STREAM_INDEX_NO: '4 - 1' }, d); });
-  await expect(page.locator('#pp .popup-actions')).toHaveCount(0);           // removed once the list is in
-  await expect(page.locator('#pp .popup-profile-btn')).toHaveCount(0);
 });
 
 test('closing takes the river out of the address, and Back brings it back', async ({ page }) => {
@@ -318,14 +303,14 @@ test('each river starts with the sea at its floor (today\'s level), not the last
   await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
   await expect(v).toContainText('+20 m');
   await page.locator('#wgp-next').click();
-  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River');
   await expect(v).not.toContainText('20 m');
   await atFloor();
   expect(new URL(page.url()).searchParams.get('sea')).toBeNull();
   await page.goto(url(R1, '&sea=40'));
   await expect(v).toContainText('+40 m');
   await page.locator('#wgp-next').click();
-  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River');
   await expect(v).not.toContainText('40 m');
   await atFloor();
 });
@@ -367,32 +352,6 @@ test('"In map view" lists only the rivers crossing the map, follows your panning
   await more.click();
   await expect(rows).toHaveCount(3);
   await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
-});
-
-test('a map popup opened just above the tray is moved clear of it', async ({ page }) => {
-  await page.goto(url(R1));
-  await expect(page.locator('#wgp-title')).toContainText('Down River');
-  await page.waitForTimeout(600);                                           // the map's own move to the river
-  await page.evaluate(() => {
-    const tray = document.getElementById('wgp').getBoundingClientRect(), m = map.getTargetElement().getBoundingClientRect();
-    document.getElementById('popup-content').innerHTML = '<div style="height:300px">a tall info box</div>';
-    overlay.setPosition(map.getCoordinateFromPixel([400, tray.top - m.top - 30]));
-  });
-  await expect.poll(async () => page.evaluate(() =>
-    document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
-});
-
-test('… also when the page first pans the map to fit the popup in the window', async ({ page }) => {
-  await page.goto(url(R1));
-  await expect(page.locator('#wgp-title')).toContainText('Down River');
-  await page.waitForTimeout(600);
-  await page.evaluate(() => {   // so low that the popup runs off the window: the page's own pan (autoPan) runs first
-    const m = map.getTargetElement().getBoundingClientRect();
-    document.getElementById('popup-content').innerHTML = '<div style="height:380px">a tall info box</div>';
-    overlay.setPosition(map.getCoordinateFromPixel([400, window.innerHeight - m.top - 40]));
-  });
-  await expect.poll(async () => page.evaluate(() =>
-    document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
 });
 
 test('zoomed far out only the pour points are drawn; the other layers download afterwards in the background', async ({ page }) => {
@@ -466,7 +425,7 @@ test('lab view: ?lab=1 draws the flood test and the discovered pour points; a cl
   expect(await page.evaluate(() => map.getLayers().getArray().some((l) => l instanceof ol.layer.Image && l.getVisible()))).toBe(false);
   // stepping to the next river keeps it; Copy link leaves it out; without ?lab=1 it is off
   await page.keyboard.press(']');
-  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River');
   expect(new URL(page.url()).searchParams.get('lab')).toBe('1');
   await expect(page.locator('#wgp-labtag')).toBeVisible();
   expect((await copied(page)).get('lab')).toBeNull();

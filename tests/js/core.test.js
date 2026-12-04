@@ -50,22 +50,22 @@ test('search ignores how id parts are separated', () => {
 
 // ---------------------------------------------------------------- links
 test('a river link carries the view and survives parsing', () => {
-  const url = C.riverLink('http://x/map/?rivers=out/', '70598017 - 1', { sea: 120, x: '10.0,40.5', list: 1, sort: 'drop', u: 'ft' });
+  const url = C.riverLink('http://x/map/?rivers=out/', '70598017 - 1', { sea: 120, x: '10.0,40.5', list: 1, sort: 'drop', u: 'ft', td: '70598017 - 1 - 3 - Poss TD' });
   const q = new URL(url).searchParams;
   assert.equal(q.get('river'), '70598017 - 1');
   assert.equal(q.get('rivers'), 'out/');                 // other parameters stay
   assert.ok(!url.includes('+'), url);                    // spaces as %20
-  assert.deepEqual(C.parseLink(new URL(url).search), { x: [10, 40.5], sea: 120 });
+  assert.deepEqual(C.parseLink(new URL(url).search), { x: [10, 40.5], sea: 120, td: '70598017 - 1 - 3 - Poss TD' });
 });
 
 test('state the link no longer carries is removed; bad values ignored', () => {
-  const url = C.riverLink('http://x/?river=a&sea=50&x=1,2&list=1', 'b', { sea: 10 });
+  const url = C.riverLink('http://x/?river=a&sea=50&x=1,2&list=1&td=a%20-%201', 'b', { sea: 10 });
   const q = new URL(url).searchParams;
-  assert.deepEqual([q.get('river'), q.get('sea'), q.get('x'), q.get('list')], ['b', '10', null, null]);
-  assert.deepEqual(C.parseLink('?x=5,2&sea=abc'), { x: null, sea: null });
-  assert.deepEqual(C.parseLink('?sea=-30'), { x: null, sea: -30 });           // below today's sea level
-  assert.deepEqual(C.parseLink('?sea=0'), { x: null, sea: 0 });
-  assert.deepEqual(C.parseLink('?x=a,b'), { x: null, sea: null });
+  assert.deepEqual([q.get('river'), q.get('sea'), q.get('x'), q.get('list'), q.get('td')], ['b', '10', null, null, null]);
+  assert.deepEqual(C.parseLink('?x=5,2&sea=abc'), { x: null, sea: null, td: null });
+  assert.deepEqual(C.parseLink('?sea=-30'), { x: null, sea: -30, td: null });           // below today's sea level
+  assert.deepEqual(C.parseLink('?sea=0'), { x: null, sea: 0, td: null });
+  assert.deepEqual(C.parseLink('?x=a,b'), { x: null, sea: null, td: null });
 });
 
 // ---------------------------------------------------------------- the sea level

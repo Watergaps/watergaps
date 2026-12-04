@@ -80,7 +80,7 @@
   // ?river=<STREAM_INDEX_NO> opens that river. The rest of the state a link can carry:
   //   &sea=<m>  the sea level   &x=<from>,<to>  the profile zoomed to that stretch (km)
   //   &list=1  the river list open (&area=, &rg=, &sort=)   &h=<tray height px>   &u=ft
-  var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u'];
+  var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u', 'td'];
   // A link to river `id` (none: the map alone) from the page at `href`, with state `st`
   // (keys not in st are removed; other parameters, e.g. ?rivers=, are kept).
   function riverLink(href, id, st) {
@@ -94,7 +94,7 @@
   // A river's profile file: rivers/<slug>.json, named as the pipeline names it
   // (rivers.slug: "70598017 - 1" -> "r_70598017_1").
   function slug(id) { return 'r_' + String(id).replace(/\s+/g, '').split('-').filter(Boolean).join('_'); }
-  // What a link asks of the river it opens: {x: [from, to] or null, sea: m asl or null}
+  // What a link asks of the river it opens: {x: [from, to] or null, sea: m asl or null, td: a TD id or null}
   // (below 0 for a river that ends below today's sea level; kept within -500 m, the
   // lowest land, and SEA_MAX, above the highest).
   var SEA_MAX = 9000;
@@ -102,7 +102,8 @@
     var q = new URLSearchParams(search), x = (q.get('x') || '').split(',').map(Number);
     var sea = q.get('sea') == null || q.get('sea') === '' ? NaN : +q.get('sea');
     return { x: x.length === 2 && x.every(isFinite) && x[1] > x[0] ? x : null,
-             sea: isFinite(sea) ? Math.max(-500, Math.min(SEA_MAX, sea)) : null };
+             sea: isFinite(sea) ? Math.max(-500, Math.min(SEA_MAX, sea)) : null,
+             td: q.get('td') || null };
   }
   // The stretch of the profile to show: a link's zoom (x) within the river, else all of it
   // (a zoom outside the river, e.g. after the data changed, shows the whole river).

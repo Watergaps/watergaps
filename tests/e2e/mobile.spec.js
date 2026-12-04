@@ -65,7 +65,7 @@ test.describe('phone', () => {
     await expect(page.locator('#wgp-prof')).toBeHidden();
     await page.locator('#wgp-more').click();
     await page.locator('#wgp-menu-xs button[data-v=stack]').click();
-    await expect(page.locator('#wgp-tabs')).toBeHidden();
+    await expect(page.locator('#wgp-tabs button[data-v=xs]')).toBeHidden();   // Profile | Details only
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
     await expect(page.locator('#wgp-xs path').first()).toBeVisible();
     await page.reload();
@@ -73,7 +73,7 @@ test.describe('phone', () => {
     await page.goto(url(R1, '&xs=none'));                               // or chosen by the link, for a visit
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
     await expect(page.locator('#wgp-xs')).toBeHidden();
-    await expect(page.locator('#wgp-tabs')).toBeHidden();
+    await expect(page.locator('#wgp-tabs button[data-v=xs]')).toBeHidden();
   });
 
   test('a finger reads the profile, two fingers zoom it, a double-tap shows the whole river', async ({ page }) => {
@@ -106,7 +106,7 @@ test.describe('phone', () => {
     await page.locator('#wgp-rl-rows .row[data-i]').first().click();
     await expect(page.locator('#wgp-rl')).toBeHidden();
     await expect(page.locator('#wgp')).toHaveClass(/open/);
-    await expect(page.locator('#wgp-title')).toContainText('river profile');
+    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   });
 
   test('the tray\'s handle: a tap steps through its heights', async ({ page }) => {

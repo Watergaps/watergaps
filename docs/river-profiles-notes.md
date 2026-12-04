@@ -23,8 +23,20 @@ both sides anywhere along it.
   a number), region, drop, gradient, north to south or west to east. Your choices are kept in the
   browser. Rows are drawn only as they scroll into
   view, so the full list stays quick.
-- **The tray** (a river from the list, or "📈 River profile" in a map popup on a stream that
-  has a TD):
+- **The tray** (a river from the list, or a click on the map; there is no info popup):
+  - a click (a tap) on a TD reach or pour point opens its river on the Details tab with that TD
+    chosen: a chip in the header names it, its pour point is marked on the profile and the
+    cross-section sits there (the profile keeps the whole river; the map stays where it is).
+    Several TDs under the click: a list to choose from first (only TD reaches and pour points
+    are listed). Another feature (a watershed stream, a point up/downstream) opens its river if
+    it has a profile, else the Details tab alone. A click on empty map leaves the tray open;
+  - tabs: Details | Profile (on a phone also Cross-section, when it is on a tab); a click on the
+    map opens on Details, a river from the list or a link on Profile. Details has the
+    "Comment / Suggest correction / Report error" link (a prefilled GitHub issue) and the
+    attributes of the chosen TD's reach and pour point, else of the river or the feature clicked;
+  - a search that lands within 1.5 km of a TD reach opens it the same way; the place found is
+    named in a short notice;
+  - links carry the chosen TD (`&td=`);
   - the profile, source (left) to mouth; drag across it to zoom in (a zoom cursor and a hint
     beside the zoom buttons say so), double-click or ⤢ for the whole river, 🔍+ / 🔍− twice / half
     as close around the middle;

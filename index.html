@@ -48,7 +48,6 @@
                 #abstract-box .disclaimer::before { content: 'Work in progress · '; font-size: 11px; }
                 #abstract-box .disclaimer a { font-size: 11px; }
                 .ol-zoom { top: 118px !important; }
-                .ol-popup { width: min(280px, calc(100vw - 40px)); max-height: 45vh; box-sizing: border-box; }
                 .layer-switcher .panel { width: min(260px, calc(100vw - 40px)) !important; }
             }
             @media (max-width: 600px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse) {
@@ -100,35 +99,6 @@
             .sub-legend-group { display: block; margin-top: 3px; padding-left: 12px; }
             .sub-legend-item { display: flex; align-items: center; font-size: 10px; color: #444; margin-top: 2px; }
 
-            /* Attribute Popup */
-            .ol-popup { position: absolute; background: white; padding: 12px; border-radius: 4px; border: 1px solid #bbb; width: 280px; max-height: 400px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
-            .ol-popup-closer { text-decoration: none; position: absolute; top: 4px; right: 8px; color: #888; font-size: 14px; z-index: 10; }
-            .ol-popup-closer:after { content: "✖"; }
-            #popup-content table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; margin-top: 8px; }
-            #popup-content td { padding: 4px 0; border-bottom: 1px solid #f2f2f2; vertical-align: top; word-wrap: break-word; }
-            #popup-content td:first-child { width: 110px; font-weight: bold; color: #666; padding-right: 8px; }
-            #popup-content td:last-child { color: #000; text-align: left; }
-            #popup-content tr:nth-child(even) { background-color: #fafafa; }
-            
-            /* Popup Correction Button */
-            .popup-feedback-btn {
-                display: block;
-                margin-top: 2px;
-                margin-bottom: 8px;
-                background-color: #2ea44f;
-                color: white;
-                text-align: center;
-                padding: 5px 6px;
-                border-radius: 4px;
-                text-decoration: none;
-                font-size: 9.5px;
-                font-weight: 600;
-                white-space: nowrap;
-                transition: background-color 0.2s;
-            }
-            .popup-feedback-btn:hover {
-                background-color: #2c974b;
-            }
         </style>
         <title>Global Transverse Drainages</title>
     </head>
@@ -158,17 +128,14 @@
         </div>
 
         <div id="map"></div>
-        <div id="popup" class="ol-popup"><a href="#" id="popup-closer" class="ol-popup-closer"></a><div id="popup-content"></div></div>
 
         <script>
         proj4.defs('EPSG:3857','+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs');
-        var container = document.getElementById('popup'), content = document.getElementById('popup-content'), closer = document.getElementById('popup-closer');
-        var overlay = new ol.Overlay({ element: container, autoPan: true });
 
         var esriTopo = new ol.layer.Tile({ title: 'ESRI World Topo', type: 'base', visible: true, source: new ol.source.XYZ({ url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', crossOrigin: 'anonymous' }) });
         var openTopo = new ol.layer.Tile({ title: 'OpenTopoMap', visible: true, opacity: 0.7, source: new ol.source.XYZ({ url: 'https://{a-c}.tile.opentopomap.org/{z}/{x}/{y}.png', crossOrigin: 'anonymous' }) });
         var overlayGroup = new ol.layer.Group({ title: 'Overlays', layers: [openTopo] });
-        var map = new ol.Map({ target: 'map', overlays: [overlay], layers: [new ol.layer.Group({title:'Base Maps', layers:[esriTopo]}), overlayGroup], view: new ol.View({ center: [0, 0], zoom: 3 }) });
+        var map = new ol.Map({ target: 'map', layers: [new ol.layer.Group({title:'Base Maps', layers:[esriTopo]}), overlayGroup], view: new ol.View({ center: [0, 0], zoom: 3 }) });
 
         var ls = new ol.control.LayerSwitcher({ activationMode: 'click', collapsed: true });
         map.addControl(ls);
@@ -194,17 +161,10 @@
         });
         map.addLayer(highlightLayer);
 
-        // Closing the popup ONLY closes the info box; the search dot remains on the map
-        closer.onclick = function() {
-            overlay.setPosition(undefined);
-            return false;
-        };
-
         // Optional clear button inside search bar to remove the dot when desired
         var clearBtn = document.getElementById('clear-search-btn');
         clearBtn.onclick = function() {
             highlightSource.clear();
-            overlay.setPosition(undefined);
             document.getElementById('search-input').value = '';
             clearBtn.style.display = 'none';
         };
@@ -212,38 +172,6 @@
         // Reference store for the TD Reach layer
         var tdReachLayer = null;
 
-        function renderFeaturePopup(feature, coord) {
-            var props = feature.getProperties();
-            var reachName = props.RIVER_NAME || props.river_name || props.NAME || props.name || "Unnamed Reach";
-            var dbIndex = props.DATABASE_INDEX_NO || props.TD_INDEX_NO || props.ID || props.id || "Unknown ID";
-            
-            var issueTitle = encodeURIComponent(`Comment / Correction for Reach: ${reachName} (${dbIndex})`);
-            var issueBody = encodeURIComponent(
-                `### Reach Comment / Correction / Report Error\n\n` +
-                `- **River / Reach Name:** ${reachName}\n` +
-                `- **Database Index No / ID:** ${dbIndex}\n` +
-                `- **Feedback Type:** [ ] Comment / General Discussion  [ ] Incorrect Name  [ ] Transverse Classification Error  [ ] Other\n\n` +
-                `**Comments / proposed correction:**\n[Please describe your comment or what needs to be changed]\n\n` +
-                `--- *Submitted interactively via watergaps.com map popup*`
-            );
-            var githubUrl = `https://github.com/Watergaps/watergaps/issues/new?title=${issueTitle}&body=${issueBody}&labels=data-correction`;
-
-            var table = '<table>';
-            for (var key in props) { 
-                if (key !== 'geometry' && key !== 'id') {
-                    var val = props[key];
-                    // Omit attributes with null, undefined, or empty/whitespace-only string values
-                    if (val !== null && val !== undefined && String(val).trim() !== '') {
-                        table += '<tr><td>' + key + '</td><td>' + val + '</td></tr>'; 
-                    }
-                } 
-            }
-            table += '</table>';
-
-            content.innerHTML = `<a href="${githubUrl}" target="_blank" class="popup-feedback-btn">💬 Comment / Suggest Correction / Report Error</a>` + table;
-            overlay.setPosition(coord);
-            if (window.WGProfile) WGProfile.decoratePopup(props, content);
-        }
 
         function runSearch() {
             var q = document.getElementById('search-input').value.trim();
@@ -283,10 +211,10 @@
                 // 2. Center on the searched location
                 map.getView().animate({ center: searchedCoord, zoom: 11, duration: 1000 });
 
-                // 3. Only auto-open a TD Reach popup if the search is directly on a reach (within 1.5 km).
-                // Searched from far out, the reach layer loads only after the zoom in: wait for it.
-                content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + data[0].display_name + '</span>';
-                overlay.setPosition(searchedCoord);
+                // 3. The place found, in a short notice; a TD reach within 1.5 km of it opens in the
+                // tray as if tapped. Searched from far out, the reach layer loads only after the
+                // zoom in: wait for it.
+                if (window.WGProfile) WGProfile.notice(data[0].display_name);
                 var searchExtent = ol.extent.buffer(ol.extent.createOrUpdateFromCoordinate(searchedCoord), 1500);
                 (tdReachLayer ? tdReachLayer.ensureArea(searchExtent) : Promise.resolve()).then(function () {
                     if (!tdReachLayer || !highlightSource.getFeatures().includes(locationDot)) return;   // searched again since
@@ -294,7 +222,7 @@
                     tdReachLayer.getSource().forEachFeatureIntersectingExtent(searchExtent, function(f) {
                         if (!matchedFeature) matchedFeature = f;
                     });
-                    if (matchedFeature) renderFeaturePopup(matchedFeature, searchedCoord);
+                    if (matchedFeature && window.WGProfile) WGProfile.pick([{ props: matchedFeature.getProperties(), layer: tdReachLayer.get('name') }]);
                 });
             })
             .catch(function(err) {
@@ -429,6 +357,7 @@
             } });
             const layer = new ol.layer.Vector({
                 title: titleHtml,
+                name: layerTitle,   // the plain name (the title is the layer switcher's legend)
                 source: source,
                 zIndex: zIndex,
                 maxResolution: maxRes != null ? maxRes + 1e-6 : undefined,   // shown at FAR_RES and finer (NEAR_RES on a touch screen)
@@ -504,26 +433,24 @@
             });
         })();
         
+        // A click (a tap) on the map: what is under it goes to the tray (profile.js), which opens
+        // the TD's river, or a list to choose from when several TDs are there. A finger gets a
+        // wider reach than a mouse. The search's dot shows the place it found again.
         map.on('singleclick', function(evt) {
-            var feature = map.forEachFeatureAtPixel(evt.pixel, function(f) {
-                if (f.get('isSearchMarker')) {
-                    // Clicking the yellow dot re-opens its location label if the popup was closed
-                    content.innerHTML = '<strong>Matched Location:</strong><br><span style="font-size:11px;">' + f.get('label') + '</span>';
-                    overlay.setPosition(evt.coordinate);
-                    return 'handled';
-                }
-                return f;
-            });
-            if (feature && feature !== 'handled') {
-                renderFeaturePopup(feature, evt.coordinate);
-            } else if (!feature) { 
-                overlay.setPosition(undefined); 
-            }
+            if (!window.WGProfile) return;
+            var hits = [], marker = null;
+            map.forEachFeatureAtPixel(evt.pixel, function(f, layer) {
+                if (f.get('isSearchMarker')) { marker = f; return; }
+                if (!layer || !layer.get('name') || f.wgpKind) return;   // not one of the dataset's layers (the tray's own drawings)
+                hits.push({ props: f.getProperties(), layer: layer.get('name') });
+            }, { hitTolerance: VIEW_LOAD ? 8 : 3 });
+            if (hits.length) WGProfile.pick(hits);
+            else if (marker) WGProfile.notice(marker.get('label'));
         });
 
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
-        <script src="wgp-core.js?v=2026-12-03.16"></script>
-        <script src="profile.js?v=2026-12-04.7"></script>
+        <script src="wgp-core.js?v=2026-12-04.8"></script>
+        <script src="profile.js?v=2026-12-04.11"></script>
     </body>
 </html>
