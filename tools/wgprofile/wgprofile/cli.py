@@ -22,6 +22,7 @@ import sys
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import asdict
 from pathlib import Path
 
 from .net import write_atomic
@@ -250,15 +251,16 @@ def _river_one(rec_path: str, data: str, out: str) -> dict:
     # is retried (without timeouts a network failure hung the worker for good). A small
     # block cache per worker: six workers with 512 MB each used ~3 GB.
     _gdal_env()
-    from .dem import stores
+    from .dem import USGS3DEPStore, stores
     from .rivers import compute, list_row
     rec = json.loads(Path(rec_path).read_text())
     t0 = time.time()
     try:
         store = stores(Path(data), log=lambda *a: None)["cop30"]
+        s3 = USGS3DEPStore(Path(data), log=lambda *a: None)       # used where it covers a river (rivers.choose_store)
         for attempt, wait in enumerate(NET_WAITS_S + (None,)):
             try:
-                prof = compute(rec, store)
+                prof = compute(rec, store, s3)
                 break
             except Exception as e:                        # a dropped connection: wait, then again
                 if wait is None or not _network_error(e):
@@ -385,7 +387,7 @@ def cmd_rivers(a):
     The index lists every river with a profile, whatever this run selected: a run of a
     few rivers, or a failed recompute, leaves the others listed as they were."""
     import hashlib
-    from . import rivers as RV
+    from . import refine as RF, rivers as RV
     from .fetch import fetch_layers
     out = a.out
     keep_awake()
@@ -395,7 +397,9 @@ def cmd_rivers(a):
         # only rivers with a TD: the list is for stepping from TD to TD (a profile of a river
         # without one, from an earlier run, is removed below like a river gone from the dataset)
         allrecs = [r for r in allrecs if r["tds"]]
-        params = json.dumps([RV.FORMAT, RV.CODE_REV, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.REMOTE_RES_DEG])
+        params = json.dumps([RV.FORMAT, RV.CODE_REV, RV.STATION_M, RV.MAX_STATIONS, RV.CHANNEL_M, RV.REMOTE_RES_DEG,
+                             RV.TRACE, asdict(RV.ROUTE), RV.PIECE_M, RV.OVERLAP_M, RV.TRACE_PAD_M, RV.MAX_LINE_SRC,
+                             RV.BREACH, RF.MAX_PLUG_M, RF.PLUG_ABOVE_M, RF.MAX_BREACHES, RF.BREACH_HALF_WIDTH_M, RF.SILL_M])
         for r in allrecs:
             r["hash"] = hashlib.sha1((json.dumps([r["coords"], r["meta"], r["tds"]], sort_keys=True) + params).encode()).hexdigest()[:16]
         known = {r["id"]: r for r in allrecs}

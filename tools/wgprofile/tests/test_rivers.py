@@ -112,6 +112,7 @@ def test_a_line_drawn_from_the_mouth_is_turned_round_and_read_once(world, monkey
     reads = []
     real = RV.Mosaic
     monkeypatch.setattr(RV, "Mosaic", lambda *a, **k: reads.append(a[1:5]) or real(*a, **k))
+    monkeypatch.setattr(RV, "TRACE", False)                             # the trace reads its own (tested below)
     p = compute(R["2 - 1"], TileStore(data, log=lambda *a: None))
     assert p["lon"][0] < p["lon"][-1] and p["summary"]["src"] > p["summary"]["mouth"]
     # two small probes (one per end), then the river once: 39 km in two 25 km pieces
@@ -234,7 +235,7 @@ def test_a_network_error_is_tried_again_and_other_errors_are_not(tmp_path, monke
     rec.write_text(json.dumps({"id": "1 - 1", "slug": "r_1_1", "hash": "h", "coords": [[6, 45], [6.1, 45]], "meta": {}}))
     calls = []
 
-    def flaky(r, store):
+    def flaky(r, store, s3=None):
         calls.append(1)
         if len(calls) < 3:
             raise rasterio.errors.RasterioIOError("CURL error: Could not resolve host: copernicus-dem-30m.s3.amazonaws.com")
@@ -244,7 +245,7 @@ def test_a_network_error_is_tried_again_and_other_errors_are_not(tmp_path, monke
     res = cli._river_one(str(rec), str(tmp_path), str(tmp_path / "out"))
     assert res["status"] == "ok" and len(calls) == 3                  # two failures, then it worked
     calls.clear()
-    monkeypatch.setattr(RV, "compute", lambda r, s: calls.append(1) or (_ for _ in ()).throw(ValueError("a bug")))
+    monkeypatch.setattr(RV, "compute", lambda r, s, s3=None: calls.append(1) or (_ for _ in ()).throw(ValueError("a bug")))
     res = cli._river_one(str(rec), str(tmp_path), str(tmp_path / "out"))
     assert res["status"] == "error" and len(calls) == 1               # not a network error: no retry
 
@@ -280,19 +281,21 @@ def test_each_profile_shows_its_tds_pour_points_and_relative_elevation(tmp_path)
     cli.keep_awake = lambda: None
     cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
     p = json.loads((out / "rivers" / "r_1_1.json").read_text())
-    km_per_deg = p["summary"]["len_km"] / 0.9                       # the river runs 6.05 -> 6.95
+    # the river runs 6.05 -> 6.95, traced along the valley floor: a TD at a longitude is where
+    # the traced line passes it
+    km_at = lambda x: float(np.interp(x, p["lon"], np.arange(len(p["lon"])) * p["station_m"] / 1000))
     r1, r2 = p["td"]["reaches"]
     assert r1["id"] == "1 - 1 - 3 - Poss TD" and r1["method"].startswith("REM")
     # the reach's ends and its pour point, placed on the river (stations every 200 m)
-    assert abs(r1["from"] - 0.25 * km_per_deg) < 0.3 and abs(r1["to"] - 0.35 * km_per_deg) < 0.3
-    assert r1["pp"] == r1["from"] and abs(r2["from"] - 0.57 * km_per_deg) < 0.3
+    assert abs(r1["from"] - km_at(6.30)) < 1.2 and abs(r1["to"] - km_at(6.40)) < 1.2
+    assert r1["pp"] == r1["from"] and abs(r2["from"] - km_at(6.62)) < 1.2
     # the segments, in order from the source: relative elevation and which are transverse
     assert p["td"]["seg_km"] == 10 and p["td"]["rel"] == [31, 32, 33, 34, 35, 36, 37] and p["td"]["tr"] == [0, 1, 1, 0, 1, 1, 0]
     # Backwards: turned round, so its reach is measured from its real source; no segments
     q = json.loads((out / "rivers" / "r_2_1.json").read_text())
     assert "rel" not in q["td"] and len(q["td"]["reaches"]) == 1
-    src = q["lon"][0]
-    assert abs(q["td"]["reaches"][0]["from"] - (6.5 - src) * km_per_deg) < 0.5
+    km_q = lambda x: float(np.interp(x, q["lon"], np.arange(len(q["lon"])) * q["station_m"] / 1000))
+    assert abs(q["td"]["reaches"][0]["from"] - km_q(6.5)) < 1.2
     # a TD without a method: null (the layer gives NaN, which is not JSON: browsers reject the file)
     t = (out / "rivers" / "r_3_1.json").read_text()
     assert "NaN" not in t and json.loads(t)["td"]["reaches"][0]["method"] is None
@@ -315,3 +318,38 @@ def test_a_change_to_the_tds_rewrites_profiles_without_recomputing_them(tmp_path
     assert "0 computed" in log and "1 profiles updated" in log
     assert json.loads((out / "rivers" / "r_1_1.json").read_text())["td"]["rel"][0] == 99
     assert json.loads((out / "manifest.json").read_text())["version"] != v0     # the page fetches it again
+
+
+def test_the_line_is_traced_along_the_valley_floor_and_the_dataset_line_mapped_onto_it(world, monkeypatch):
+    # the dataset's line ~550 m up the valley's north wall (as a HydroSHEDS staircase can sit):
+    # the trace brings it down to the floor (lat 45.5), so the bed reads lower
+    import wgprofile.rivers as RV
+    data, R = world
+    store = TileStore(data, log=lambda *a: None)
+    river = dict(R["1 - 1"], coords=[(6.05, 45.505), (6.5, 45.505), (6.95, 45.505)])
+    p = compute(river, store)
+    assert p["line"] == "traced" and p["trace"]["pieces"] >= 2 and p["dem_key"] == "cop30"
+    assert np.median(np.abs(np.asarray(p["lat"]) - 45.5)) < 0.003                # on the floor, not 0.005 up the wall
+    monkeypatch.setattr(RV, "TRACE", False)
+    q = compute(river, store)
+    assert q["line"] == "dataset" and "line_src" not in q
+    bed = lambda pr: np.nanmedian(np.array([np.nan if b is None else b for b in pr["bed"]], float))
+    assert bed(p) < bed(q) - 2                                                    # lower ground
+    src = p["line_src"]
+    assert src["step_km"] == 1 and len(src["lon"]) == len(src["s"]) >= 60
+    assert all(b >= a for a, b in zip(src["s"], src["s"][1:])) and src["s"][-1] <= p["summary"]["len_km"]
+
+
+def test_tds_and_segments_are_placed_by_location_on_a_traced_river():
+    # a traced river 20% longer than the dataset's line: a TD and the segments given along the
+    # dataset's line land where that point is on the traced one, not at the same km
+    from wgprofile import tds
+    lon = list(np.linspace(6.0, 6.1, 61))                     # the profile: 0 to 12 km, every 0.2 km
+    prof = {"lon": lon, "lat": [45.0] * 61, "station_m": 200, "summary": {"len_km": 12.0},
+            "line_src": {"step_km": 1, "lon": list(np.linspace(6.0, 6.1, 11)), "lat": [45.0] * 11,
+                         "s": [round(1.2 * k, 2) for k in range(11)]}}       # dataset km k -> traced km 1.2 k
+    info = {"reaches": [{"id": "T", "coords": [(6.05, 45.0), (6.07, 45.0)], "method": None}], "pp": {"T": (6.05, 45.0)},
+            "seg": {"km": 5, "rel": [10, 20], "tr": [0, 1]}}
+    b = tds.block(prof, info)
+    assert (b["reaches"][0]["from"], b["reaches"][0]["to"], b["reaches"][0]["pp"]) == (6.0, 8.4, 6.0)
+    assert b["seg_edges"] == [0.0, 6.0, 12.0]                                     # 0, 5, 10 dataset km

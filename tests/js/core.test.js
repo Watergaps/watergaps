@@ -116,6 +116,35 @@ test('the land around: the bed\'s median along each segment plus its relative el
   assert.equal(C.landTop({ s_km: [0, 1], bed: [10, 5], summary: { len_km: 1, top: 10 } }), 10);   // no segments: the bed
 });
 
+// a river falling 2 m a station, with DEM noise, a 2-station spike (+60, +40 m) and a 150 m pit
+const NOISY = () => { const b = Array.from({ length: 40 }, (_, i) => 1000 - 2 * i + (i % 3 - 1) * 1.5); b[12] += 60; b[13] += 40; b[25] -= 150; return b; };
+
+test('the bed smoothed: never rises, ignores a spike, a lone pit does not drag it down, gaps kept', () => {
+  const bed = NOISY(), f = C.fallingFit(bed);
+  for (let i = 1; i < f.length; i++) assert.ok(f[i] <= f[i - 1] + 1e-9);
+  assert.ok(f[12] <= 981 && f[13] <= 981);                 // the spike: ignored
+  assert.ok(f[25] > 940 && f[30] > 935);                   // the pit: the line stays near the river (a running minimum: 800)
+  const s = C.smoothBed(bed.concat([null, null]), 200);
+  for (let i = 1; i < 40; i++) assert.ok(s[i] <= s[i - 1] + 1e-9);
+  assert.equal(s[40], null); assert.equal(s[41], null);    // no data there: none drawn
+});
+
+test('a river profile is smoothed once on load, the raw bed kept; a lake profile is left alone', () => {
+  const raw = NOISY();
+  const d = C.expand({ kind: 'river', lon: raw.map(() => 0), station_m: 200, bed: raw.slice(), summary: { len_km: 7.8, top: 1035 } });
+  assert.deepEqual(d.bed_raw, raw);
+  assert.ok(Math.max(...d.bed) <= 1000 && C.landTop(d) <= 1000);   // the top: the smoothed bed's, not the spike's
+  assert.equal(C.expand(d).bed_raw, d.bed_raw);                    // not again
+  const l = C.expand({ kind: 'lake', lon: [0, 1], station_m: 200, bed: [5, 9], bed_raw: [5, 9], summary: {} });
+  assert.deepEqual(l.bed, [5, 9]);
+});
+
+test('segments on a traced river: their ends from seg_edges, not k x seg_km', () => {
+  const td = { seg_km: 10, rel: [5, 6, 7], tr: [0, 1, 0], seg_edges: [0, 12, 23.5, 36] };
+  assert.deepEqual(C.segments(td, 35).map(s => [s.from, s.to]), [[0, 12], [12, 23.5], [23.5, 35]]);
+  assert.equal(C.segmentAt(td, 20, 35).rel, 6);
+});
+
 test('TDs on a river: segments from the source, the reach at a km', () => {
   const td = { seg_km: 10, rel: [31, -2, 60], tr: [0, 0, 1],
     reaches: [{ id: '7 - 1 - 3 - Poss TD', from: 20, to: 30, pp: 25, method: 'x' }] };

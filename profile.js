@@ -53,7 +53,7 @@
 
   // ------------------------------------------------------------ styles + DOM
   var SEA_FILL = '#3b8fd9', SEA_LINE = '#1a5fa8';
-  // TDs on the profile: the reach shaded, the pour point a dot, and the land around the river
+  // TDs on the profile: the reach shaded, the pour point a hollow ring (approximate), and the swath average
   // (each segment's relative elevation over the bed there) a line
   // The profile's palette: the ground light tan with a dark brown bed line; the TD reach as the
   // map draws it, red (a line with a white halo along the bed, the ground under it tinted);
@@ -114,8 +114,13 @@
   #wgp-tabs button:hover { color:#191919; background:#f4f6f9; }
   #wgp-tabs button.on { color:#1a64b8; font-weight:600; border-bottom-color:#257de0; }
   #wgp-tabs .ic { font-size:14px; line-height:1; }
-  #wgp.no-prof #wgp-tabs button[data-v=prof] { display:none !important; }
-  #wgp.tab-det .body, #wgp.no-prof .body, #wgp.picking .body, #wgp.picking #wgp-tabs { display:none; }
+  #wgp.no-prof #wgp-tabs button[data-v=prof], #wgp.no-prof #wgp-tabs button[data-v=notes] { display:none !important; }
+  #wgp.tab-det .body, #wgp.tab-notes .body, #wgp.no-prof .body, #wgp.picking .body, #wgp.picking #wgp-tabs { display:none; }
+  #wgp-notes { display:none; flex:1 1 auto; min-height:0; overflow:auto; padding:10px 16px 14px; font-size:12.5px; line-height:1.55; color:#333; }
+  #wgp-notes h4 { margin:0 0 6px; font-size:13px; }
+  #wgp-notes p { margin:0 0 8px; max-width:900px; }
+  #wgp.tab-notes #wgp-notes { display:block; }
+  #wgp.picking #wgp-notes, #wgp.no-prof #wgp-notes { display:none; }
   #wgp-det, #wgp-pick { display:none; flex:1; min-height:0; overflow-y:auto; padding:6px 12px 10px; font-size:12px; }
   #wgp.tab-det #wgp-det, #wgp.no-prof #wgp-det { display:block; }
   #wgp.picking #wgp-det { display:none; }
@@ -287,9 +292,19 @@
         <div class="mi"><span>Key</span><span class="seg" id="wgp-menu-key"><button data-v="0">hidden</button><button data-v="1">shown</button></span></div>
       </div>
     </header>
-    <div id="wgp-tabs" role="tablist"><button data-v="prof" class="on" role="tab"><span class="ic" aria-hidden="true">📈</span>Profile</button><button data-v="det" role="tab"><span class="ic" aria-hidden="true">📋</span>Details</button></div>
+    <div id="wgp-tabs" role="tablist"><button data-v="prof" class="on" role="tab"><span class="ic" aria-hidden="true">📈</span>Profile</button><button data-v="det" role="tab"><span class="ic" aria-hidden="true">📋</span>Details</button><button data-v="notes" role="tab"><span class="ic" aria-hidden="true">📝</span>Notes</button></div>
     <div id="wgp-pick"></div>
     <div id="wgp-det"></div>
+    <div id="wgp-notes">
+      <h4>Notes on the data</h4>
+      <p><b>River lines.</b> The dataset's rivers come from HydroSHEDS, a global river network at about 450 m resolution. Its lines step across meanders and can climb over valley sides and ridges. For the profile, each river is traced again along the valley floor in the elevation data, so its length can differ from the dataset's by a few percent, and neither line may match the river on a basemap exactly.</p>
+      <p><b>Elevation data.</b> Outside the United States: Copernicus GLO-30, a 30 m surface model. It measures the top of whatever is there, so forest and buildings add metres. A few areas are read at about 120 m. In the United States: USGS 3DEP, about 10 m, bare earth. The data used is named under each profile.</p>
+      <p><b>Narrow gorges.</b> A gorge narrower than the data's cells (a slot a few metres wide in rock) can read as a solid wall across the valley. Where the river has to pass through such a wall, its trace cuts through, and the bed is drawn as a straight line across.</p>
+      <p><b>The river bed.</b> The elevation data reads high in places (trees, bridges, buildings, narrow gorges), and a river never runs uphill. The bed drawn is the closest line to the data that never rises, following its lower values, lightly smoothed. Rapids and small steps are smoothed out; waterfalls and lakes remain.</p>
+      <p><b>Swath average elevation.</b> The average elevation of a swath 20 km wide centred on the river (10 km on smaller streams), per segment of the river, from the dataset's relative elevation, drawn above our river bed. Only rivers the dataset divides into segments have it (about 200 km long or more). Where the dataset's relative elevation is negative the line falls below the river bed. That usually comes from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than our river bed.</p>
+      <p><b>Pour points.</b> Approximate: placed by the dataset, sometimes 10 km or more from where the river actually enters the transverse drainage.</p>
+      <p><b>Segments along the river.</b> The dataset measures its segments along its own line. On the traced river they are placed by location, so their kilometres can shift a little against the dataset's.</p>
+    </div>
     <div class="body">
       <div class="main">
         <div class="legend" id="wgp-legend"></div>
@@ -611,10 +626,10 @@
   function legend() {
     var td = D && D.td, rel = td && td.rel, reaches = td && td.reaches && td.reaches.length;
     document.getElementById('wgp-legend').innerHTML = '<span><i style="background:' + V('--river') + ';box-shadow:inset 0 2px 0 ' + BED_LINE + '"></i>River bed</span>' +
-      (rel ? '<span data-tip="The average height of the land within 10 km of the river (5 km on smaller streams), per segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the land around is lower than the river.">' +
-             '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Land around the river (average)</span>' : '') +
+      (rel ? '<span data-tip="The average elevation of a swath 20 km wide centred on the river (10 km on smaller streams), per segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the swath is lower than the river (see Notes).">' +
+             '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Swath average elevation</span>' : '') +
       (reaches ? '<span><i style="background:' + TD_TINT + ';box-shadow:inset 0 3px 0 ' + TD_RED + '"></i>TD reach</span>' +
-                 '<span><i style="background:' + TD_RED + ';border-radius:50%;width:9px;box-shadow:0 0 0 1.5px #3a1208 inset"></i>Pour point</span>' : '') +
+                 '<span data-tip="Where the dataset places the pour point into the transverse drainage. Approximate: it can be 10 km or more from where the river actually enters it."><i style="background:#fff;border-radius:50%;width:7px;height:7px;box-shadow:0 0 0 2.5px ' + TD_RED + ' inset;vertical-align:-1px"></i>Pour point (approx.)</span>' : '') +
       '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend() +
       (riseOn() ? '<span data-tip="Lab: water the chosen height above the river all along it (its bed\'s lowest point within ±0.5 km)"><i style="background:' + RISE_FILL + ';opacity:.6"></i>Water above the river</span>' : '');
   }
@@ -635,10 +650,10 @@
     var span = view[1] - view[0], pp = D.td && (D.td.reaches || []).find(function (r) { return r.pp != null && Math.abs(r.pp - s) <= span / 150; });
     return '<b>km ' + s.toFixed(1) + '</b> from the source<br><span class="k">River bed</span> ' + fmt(b) + ' asl' +
       (dd == null ? '' : '<br>' + (dd > 0 ? '<span class="k">Under the sea by</span> ' + fmt(dd) : '<span class="k">Above the sea by</span> ' + fmt(-dd))) +
-      (seg && seg.rel != null ? '<br><span class="k">Land around</span> ' + (seg.rel >= 0 ? '+' : '−') + fmt(Math.abs(seg.rel)) +
-        ' above the river' + (seg.tr ? '<br><b style="color:' + TD_RED + '">Transverse segment</b>' : '') : '') +
+      (seg && seg.rel != null ? '<br><span class="k">Swath average</span> ' + (seg.rel >= 0 ? '+' : '−') + fmt(Math.abs(seg.rel)) +
+        (seg.rel >= 0 ? ' above the river' : ' below the river') + (seg.tr ? '<br><b style="color:' + TD_RED + '">Transverse segment</b>' : '') : '') +
       (reach ? '<br><span class="k">TD</span> ' + esc(C.tdName(reach.id)) : '') +
-      (pp ? '<br><b style="color:' + TD_RED + '">Pour point</b> of TD ' + esc(C.tdName(pp.id)) : '') + labTip(i) +
+      (pp ? '<br><b style="color:' + TD_RED + '">Pour point (approx.)</b> of TD ' + esc(C.tdName(pp.id)) : '') + labTip(i) +
       (riseOn() && rise.base[i] != null ? '<br><span class="k">Water above the river</span> ' + fmt(rise.base[i] + rise.h) + ' asl' : '');
   }
   function hoverAt(px) {
@@ -759,7 +774,7 @@
     var lo = Infinity, hi = -Infinity;
     for (var i = i0; i <= i1; i++) if (BED[i] != null) { lo = Math.min(lo, BED[i]); hi = Math.max(hi, BED[i]); }
     if (!isFinite(lo)) { lo = 0; hi = 10; }
-    // the land around (wgp-core landLine), the segments in view
+    // the swath average elevation (wgp-core landLine), the segments in view
     var LAND = C.landLine(D).filter(function (q) { return q.to >= view[0] && q.from <= view[1]; });
     LAND.forEach(function (q) { if (q.z != null) { hi = Math.max(hi, q.z); lo = Math.min(lo, q.z); } });
     hi = Math.max(hi, sea.level, labTop(), riseTop());
@@ -779,7 +794,7 @@
       var r = l.item.r;
       el('text', { class: 'wgp-tdl', x: l.x, y: M.t - 4 - l.row * LROW,
         'data-tip': 'TD ' + C.tdName(r.id) + ': km ' + Math.round(r.from).toLocaleString() + '–' + Math.round(r.to).toLocaleString() +
-          ' from the source' + (r.pp != null ? ', pour point at km ' + Math.round(r.pp).toLocaleString() : '') }, svg).textContent = l.text;
+          ' from the source' + (r.pp != null ? ', pour point at about km ' + Math.round(r.pp).toLocaleString() : '') }, svg).textContent = l.text;
     });
     Y = function (v) { return M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b); };
     var base = H - M.b;
@@ -824,7 +839,7 @@
       el('path', { d: d, fill: 'none', stroke: '#fff', 'stroke-width': 6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
       el('path', { class: 'wgp-reach', d: d, fill: 'none', stroke: TD_RED, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
     });
-    // the land around, over everything (also the sea), so where it is lower than the river
+    // the swath average, over everything (also the sea), so where it is lower than the river
     // it shows in the blue; a gap where a segment has no value
     var landD = '', prev = false;
     LAND.forEach(function (q) {
@@ -840,9 +855,12 @@
       if (r.pp == null || r.pp < view[0] || r.pp > view[1]) return;
       var b0 = BED[nearestIdx(r.pp)]; if (b0 == null) return;
       var on = ppSel && ppSel.kind === 'pp' && ppSel.r.id === r.id;
-      // a red dot with a dark edge in a white ring: it shows on the red reach line too
-      el('circle', { cx: X(r.pp), cy: Y(b0), r: (on ? 7 : 5.5) + 2.5, fill: '#fff' }, plot);
-      el('circle', { class: 'wgp-pp' + (on ? ' on' : ''), cx: X(r.pp), cy: Y(b0), r: on ? 7 : 5.5, fill: TD_RED, stroke: on ? '#191919' : '#3a1208', 'stroke-width': on ? 2 : 1.6 }, plot);
+      // a hollow red ring (approximate: "about here", not a point) in a white halo, so it shows
+      // on the red reach line too; the chosen one heavier, with a dark edge
+      var rr = on ? 7 : 5.5;
+      el('circle', { cx: X(r.pp), cy: Y(b0), r: rr, fill: 'none', stroke: '#fff', 'stroke-width': on ? 8 : 6.5 }, plot);
+      if (on) el('circle', { cx: X(r.pp), cy: Y(b0), r: rr + 2.4, fill: 'none', stroke: '#191919', 'stroke-width': 1.2 }, plot);
+      el('circle', { class: 'wgp-pp' + (on ? ' on' : ''), cx: X(r.pp), cy: Y(b0), r: rr, fill: '#fff', 'fill-opacity': 0.9, stroke: TD_RED, 'stroke-width': on ? 3.2 : 2.6 }, plot);
     });
     setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
     hoverLayer(svg, base);
@@ -874,7 +892,7 @@
   var legendOn = false;
   // The tab you chose (Details / Profile) is kept, across rivers, TDs and visits.
   // Until you choose one, everything opens on Profile.
-  var tabChosen = (function () { try { var v = localStorage.getItem('wgp-tab'); return ['det', 'prof'].indexOf(v) >= 0 ? v : null; } catch (e) { return null; } })();
+  var tabChosen = (function () { try { var v = localStorage.getItem('wgp-tab'); return ['det', 'prof', 'notes'].indexOf(v) >= 0 ? v : null; } catch (e) { return null; } })();
   var curTab = tabChosen || 'prof';
   function syncMenu() {
     var on = function (id, v) { document.querySelectorAll('#' + id + ' button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); }); };
@@ -890,7 +908,7 @@
     var tabs = document.getElementById('wgp-tabs');
     if (isPhone()) { if (tabs.parentNode !== root) root.insertBefore(tabs, document.getElementById('wgp-pick')); }
     else if (tabs.parentNode === root) document.getElementById('wgp-td').insertAdjacentElement('afterend', tabs);
-    root.classList.toggle('tab-prof', curTab === 'prof'); root.classList.toggle('tab-det', curTab === 'det');
+    root.classList.toggle('tab-prof', curTab === 'prof'); root.classList.toggle('tab-det', curTab === 'det'); root.classList.toggle('tab-notes', curTab === 'notes');
     root.classList.toggle('legend-on', legendOn);
     // a height dragged on one layout doesn't carry over to the other
     if (was !== isPhone() && trayH) { root.style.height = ''; trayH = null; }
@@ -902,7 +920,8 @@
   function hints() {
     var touch = isTouch() && !matchMedia('(hover: hover)').matches;
     var f = document.getElementById('wgp-foot');
-    if (f && D) f.innerHTML = 'Elevation: ' + esc(D.dem) + '. River line: the TD dataset\'s stream (' + esc(D.id) + '). ' +
+    if (f && D) f.innerHTML = 'Elevation: ' + esc(D.dem) + '. River line: ' + (D.line === 'traced' ? 'the TD dataset\'s stream (' + esc(D.id) + '), traced along the valley floor' : 'the TD dataset\'s stream (' + esc(D.id) + ')') + '. ' +
+      (D.bed_raw ? 'River bed: smoothed so it never runs uphill. ' : '') +
       (touch ? 'Touch the profile to read it, pinch it to zoom, double-tap for the whole river.'
              : 'Drag across the profile to zoom in, double-click for the whole river; ? for the keys.');
     var lf = rl && rl.querySelector('.foot');

@@ -39,6 +39,7 @@ test('a river opens with its whole profile and summary', async ({ page }) => {
   for (const gone of ['#wgp-xs', '#wgp-strip']) await expect(page.locator(gone)).toHaveCount(0);   // no cross-section
   await expect(page.locator('#wgp-prof .wgp-reach').first()).toBeVisible();      // each TD reach: a red line along the bed,
   await expect(page.locator('#wgp-prof .wgp-reach-tint').first()).toBeVisible(); // the ground under it tinted
+  await expect(page.locator('#wgp-legend')).not.toContainText('raw');     // the bed drawn smoothed; the raw data not shown
   await expect(page.locator('#wgp .side')).toBeHidden();                     // its column: only for the lab's info
   // nothing of the lake and pour-point tools
   for (const gone of ['#wgp-view', '#wgp-level', '#wgp-outlets', '#wgp-review', '#wgp-plug'])
@@ -243,13 +244,26 @@ test('the profile shows the TD reach, the pour point and the relative elevation'
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   await expect(page.locator('#wgp-prof .wgp-pp')).toHaveCount(2);                 // two TDs
-  await expect(page.locator('#wgp-legend')).toContainText('Pour point');
-  await expect(page.locator('#wgp-legend')).toContainText('Land around the river (average)');
+  await expect(page.locator('#wgp-legend')).toContainText('Pour point (approx.)');
+  await expect(page.locator('#wgp-legend')).toContainText('Swath average elevation');
   await expect(page.locator('#wgp-prof path.wgp-land')).toHaveCount(1);
   const pp = await page.locator('#wgp-prof .wgp-pp').first().boundingBox();
   await page.mouse.move(pp.x + pp.width / 2, pp.y - 30);
-  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 3');
   await expect(page.locator('#wgp-tip')).toContainText('Transverse segment');
+});
+
+test('the Notes tab: the data\'s quirks, in place of the profile; remembered like the others', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await expect(page.locator('#wgp-notes')).toBeHidden();
+  await page.locator('#wgp-tabs button[data-v=notes]').click();
+  await expect(page.locator('#wgp-notes')).toBeVisible();
+  await expect(page.locator('#wgp .body')).toBeHidden();
+  for (const t of ['HydroSHEDS', 'Narrow gorges', 'Swath average elevation', 'Pour points']) await expect(page.locator('#wgp-notes')).toContainText(t);
+  await page.reload();
+  await expect(page.locator('#wgp-notes')).toBeVisible();                       // the tab chosen is kept
+  await page.evaluate(() => localStorage.removeItem('wgp-tab'));
 });
 
 test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, ⤢ the whole river', async ({ page }) => {
@@ -342,7 +356,7 @@ test('the TD IDs label their reaches above the profile', async ({ page }) => {
   // label's middle, with Linux's fonts, it lands on a space)
   await L.first().dblclick({ position: { x: 2, y: 5 } });
   expect(await page.evaluate(() => window.getSelection().toString())).toMatch(/1|3/);
-  expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at km \d+$/);
+  expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at about km \d+$/);
 });
 
 test('the list starts longest first; "most watergaps" sorts by their number', async ({ page }) => {
@@ -468,9 +482,9 @@ test('← / → step from pour point to pour point; in the lab view the discover
   await expect(page.locator('circle.wgp-pp')).toHaveCount(2);
   await page.keyboard.press('ArrowRight');                  // from the middle (~35 km): TD 6's, ~44 km
   await expect(page.locator('circle.wgp-pp.on')).toHaveCount(1);
-  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 6');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 6');
   await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 3');
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('#wgp-toast')).toContainText('No pour point farther upstream');
   // the sea level keeps ↑ / ↓; ← / → don't move it

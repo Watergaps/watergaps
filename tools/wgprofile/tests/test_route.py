@@ -131,3 +131,29 @@ def test_a_trace_without_a_sill_is_not_retraced():
         return z(xy[:, 0], xy[:, 1])
     out, info = route_river(staircase(centre), z, RouteParams(), ground)
     assert "retraced" not in info and info["sill_m"] < 1
+
+
+@pytest.mark.parametrize("thick, cut", [(300, True), (3000, False)])
+def test_a_wall_across_the_valley_is_cut_when_it_is_thin(thick, cut):
+    # A gorge narrower than the DEM's cells reads as a wall across the valley: 60 m high
+    # here, with the valley lower beyond it and no way round. A thin wall is cut (the
+    # gorge) and the trace runs straight through; a wall kilometres thick is not.
+    from wgprofile.refine import RouteParams, breach_river, sill
+    centre = LineString([(0, 0), (15000, 0)])
+    zv = valley(centre)
+
+    def z(X, Y):
+        X = np.asarray(X, float)
+        return zv(X, Y) + 60 * (np.abs(X - 8000) < thick / 2)
+
+    def ground_of(smp):
+        def ground(l):
+            _, xy = _resample(np.asarray(l), 200)
+            return smp(xy[:, 0], xy[:, 1])
+        return ground
+    line, info, _, cuts = breach_river(staircase(centre), z, RouteParams(), ground_of, 200)
+    assert bool(cuts) == cut
+    if cut:
+        assert sill(ground_of(_)(line))[0] < 10 and 200 <= cuts[0]["plug_m"] <= 600 and cuts[0]["cut_m"] > 50
+    else:
+        assert info["breach"][-1]["skip"].startswith("plug")

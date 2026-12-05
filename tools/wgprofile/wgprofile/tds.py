@@ -80,15 +80,29 @@ def block(prof: dict, info: dict | None) -> dict | None:
     """The profile's "td" block (None: no TD known on this river):
     {"reaches": [{"id", "from", "to", "pp", "method"}] (km from the source, sorted),
      "seg_km": spacing, "rel": [m per segment], "tr": [0/1 per segment]} (the last three
-    only for rivers with segments)."""
+    only for rivers with segments), and on a traced river "seg_edges": the km of each
+    segment's ends on it.
+
+    The TDs and segments are given along the dataset's line. On a river whose profile follows
+    a line traced along the valley floor (rivers.trace_line), they are placed through its
+    line_src (the dataset's line, and where each of its points falls on the traced one): a
+    traced river is longer or shorter than the dataset's, so a segment's km on the dataset's
+    line is not its km on the traced one."""
     if not info:
         return None
     lon, lat = np.asarray(prof["lon"], float), np.asarray(prof["lat"], float)
     s = _stations_km(prof)
     coslat = np.cos(np.radians(np.nanmean(lat))) if lat.size else 1.0
 
-    def at(x, y):
-        return round(float(s[np.argmin(((lon - x) * coslat) ** 2 + (lat - y) ** 2)]), 1)
+    src = prof.get("line_src")
+    if src:
+        slon, slat, ss = (np.asarray(src[k], float) for k in ("lon", "lat", "s"))
+
+        def at(x, y):
+            return round(float(ss[np.argmin(((slon - x) * coslat) ** 2 + (slat - y) ** 2)]), 1)
+    else:
+        def at(x, y):
+            return round(float(s[np.argmin(((lon - x) * coslat) ** 2 + (lat - y) ** 2)]), 1)
 
     reaches = []
     for r in info.get("reaches", []):
@@ -104,6 +118,10 @@ def block(prof: dict, info: dict | None) -> dict | None:
     seg = info.get("seg")
     if seg:
         out.update({"seg_km": seg["km"], "rel": seg["rel"], "tr": seg["tr"]})
+        if src:                    # each segment's ends, from the dataset's km to the traced one
+            skm = np.arange(len(ss)) * float(src["step_km"])
+            edges = np.interp(np.arange(len(seg["rel"]) + 1) * float(seg["km"]), skm, ss)
+            out["seg_edges"] = [round(float(min(v, s[-1])), 2) for v in edges]
     return out if out["reaches"] or seg else None
 
 

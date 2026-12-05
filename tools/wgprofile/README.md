@@ -20,6 +20,9 @@ each TD's pour point, and the pour points it discovers, for the page's hidden la
   areas) are read at 30 m; the rest are read remotely, window by window, at about 120 m from the
   files' overviews (4-8x faster, the river bed within 2-4 m of 30 m for 95% of it). Nothing is
   downloaded whole.
+- **USGS 3DEP 1/3 arc-second** (~10 m, bare earth) where it covers a whole river (the US):
+  `<data>/dem3dep/`, with its tile listing `tiles.txt` (made by the lake pass; without it, every
+  river uses Copernicus). Gaps beyond the border are filled from Copernicus.
 
 ## Run (macOS / Linux)
 ```sh
@@ -46,8 +49,28 @@ core, at most one per 2 GB of memory and 6 in all (each peaks at about 0.4 GB; t
 network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so just run it again.
 
 ## Per river (`rivers.py`)
+- **Line, traced along the valley floor**: the dataset's line is HydroSHEDS, a ~450 m staircase
+  that cuts across meanders, so a profile drawn along it climbed valley walls and seemed to run
+  uphill. The line is traced as the lake pass traces its windows (`refine.route_river`: the
+  cheapest route along the valley floor on a 30 m grid within 1.5 km of the dataset's line,
+  retraced 4 km wide where it climbs a sill), in 30 km pieces, on 3DEP where it covers the river,
+  else Copernicus. The San Juan (Colorado, 578 km): the bed's total climb went from 6,260 m to
+  117 m. A traced river is a few % longer or shorter than the dataset's line.
+- **Gorges narrower than the DEM** (`refine.breach_river`): a slot a few metres wide reads as a
+  wall across the valley (radar sees the rim, not the floor), so a sill is left that no route
+  avoids. Where the water upstream can't reach the lower ground beyond within 4 km of the line,
+  the cheapest cut through is made (least ground removed: a short tall plug before a long
+  divide), if its wall (ground over 30 m above the water) is at most 1.5 km, and the river traced
+  again; the cut is kept only if the sill drops. The profile bridges the bed across each cut
+  (`plugs: [[from km, to km, metres cut]]`). The Shur tributary (20834656 - 3) now runs north
+  through its slot instead of over a 286 m divide. About 3x the time on a river with sills.
+- **Where the dataset's line falls on the traced one** (`line_src`, the dataset's line every km
+  with the traced km of each point): the TDs and segments, given along the dataset's line, are
+  placed by location (`tds.py`; segments get `seg_edges`).
 - **River bed** every 200 m (coarser for long rivers, so none has more than 3,000 points): the
-  lowest ground within 90 m of the line.
+  lowest ground within 90 m of the line. Stored raw; the page smooths it (wgp-core `smoothBed`:
+  the never-rising line along its lower quarter, then a 0.5 km blur) and draws only that. The summary's source and mouth (medians of the first and last km) hardly
+  change; its `top` is the raw bed's.
 - **Orientation**: source to mouth (a line drawn the other way is turned round, decided from a
   few points at each end before the river is read).
 - **Source and mouth**: the first / last km that has data (a river can start or end over open

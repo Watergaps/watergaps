@@ -56,10 +56,10 @@ test.describe('phone', () => {
     await expect(page.locator('#abstract-box a')).toBeVisible();
   });
 
-  test('Details and Profile only: no cross-section anywhere', async ({ page }) => {
+  test('Profile, Details and Notes only: no cross-section anywhere', async ({ page }) => {
     await page.goto(url(R1));
     await expect(page.locator('#wgp-prof path').first()).toBeVisible();
-    await expect(page.locator('#wgp-tabs button')).toHaveCount(2);
+    await expect(page.locator('#wgp-tabs button')).toHaveText(['📈Profile', '📋Details', '📝Notes']);
     for (const gone of ['#wgp-xs', '#wgp-strip', '#wgp-menu-xs']) await expect(page.locator(gone)).toHaveCount(0);
   });
 
