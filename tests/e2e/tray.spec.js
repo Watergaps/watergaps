@@ -247,6 +247,12 @@ test('the profile shows the TD reach, the pour point and the relative elevation'
   await expect(page.locator('#wgp-legend')).toContainText('Pour point (approx.)');
   await expect(page.locator('#wgp-legend')).toContainText('Swath average elevation');
   await expect(page.locator('#wgp-prof path.wgp-land')).toHaveCount(1);
+  for (const it of await page.locator('#wgp-legend > span').all()) {                  // each legend item: a JS tooltip, no browser one
+    expect((await it.getAttribute('data-tip')) || '').not.toBe('');
+    expect(await it.getAttribute('title')).toBeNull();
+  }
+  await page.locator('#wgp-legend > span', { hasText: 'River bed' }).hover();
+  await expect(page.locator('#wgp-tt')).toContainText('never runs uphill');
   const pp = await page.locator('#wgp-prof .wgp-pp').first().boundingBox();
   await page.mouse.move(pp.x + pp.width / 2, pp.y - 30);
   await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 3');

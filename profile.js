@@ -625,12 +625,15 @@
   function drawAll() { drawProfile(); legend(); }
   function legend() {
     var td = D && D.td, rel = td && td.rel, reaches = td && td.reaches && td.reaches.length;
-    document.getElementById('wgp-legend').innerHTML = '<span><i style="background:' + V('--river') + ';box-shadow:inset 0 2px 0 ' + BED_LINE + '"></i>River bed</span>' +
+    document.getElementById('wgp-legend').innerHTML = '<span data-tip="The river\'s bed from its source (left) to its mouth (right): the lowest ground within 90 m of the river, every 200 m or so, from the elevation data named under the chart. Smoothed so it never runs uphill (see Notes).">' +
+      '<i style="background:' + V('--river') + ';box-shadow:inset 0 2px 0 ' + BED_LINE + '"></i>River bed</span>' +
       (rel ? '<span data-tip="The average elevation of a swath 20 km wide centred on the river (10 km on smaller streams), per segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the swath is lower than the river (see Notes).">' +
              '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Swath average elevation</span>' : '') +
-      (reaches ? '<span><i style="background:' + TD_TINT + ';box-shadow:inset 0 3px 0 ' + TD_RED + '"></i>TD reach</span>' +
+      (reaches ? '<span data-tip="The stretch of the river the dataset identifies as a transverse drainage: where the river cuts across a ridge or mountain range instead of flowing around it. Red along the bed, the ground under it shaded; its ID is above the chart.">' +
+                 '<i style="background:' + TD_TINT + ';box-shadow:inset 0 3px 0 ' + TD_RED + '"></i>TD reach</span>' +
                  '<span data-tip="Where the dataset places the pour point into the transverse drainage. Approximate: it can be 10 km or more from where the river actually enters it."><i style="background:#fff;border-radius:50%;width:7px;height:7px;box-shadow:0 0 0 2.5px ' + TD_RED + ' inset;vertical-align:-1px"></i>Pour point (approx.)</span>' : '') +
-      '<span><i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend() +
+      '<span data-tip="The sea at the level set with the Sea level slider (0 m: today\'s sea level). Wherever the river bed is lower than that, the river would be under the sea.">' +
+      '<i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend() +
       (riseOn() ? '<span data-tip="Lab: water the chosen height above the river all along it (its bed\'s lowest point within ±0.5 km)"><i style="background:' + RISE_FILL + ';opacity:.6"></i>Water above the river</span>' : '');
   }
 
@@ -1011,7 +1014,8 @@
   // data-tip on first hover so the browser's own tooltip never shows.
   (function () {
     var tt = document.createElement('div'); tt.id = 'wgp-tt'; document.body.appendChild(tt);
-    var cur = null, timer = 0, lastXY = [0, 0];
+    var cur = null, timer = 0, lastXY = [0, 0], shownAt = 0;
+    var TIP_DELAY_MS = 120, TIP_WARM_MS = 500;   // the wait before a tip; none just after one was showing
     var scope = function (el) { return el && el.closest && el.closest('#wgp, #wgp-rl, #wgp-rl-open, .popup-actions'); };
     var place = function () {
       var x = lastXY[0] + 14, y = lastXY[1] + 18, w = tt.offsetWidth, h = tt.offsetHeight;
@@ -1019,7 +1023,7 @@
       if (y + h > window.innerHeight - 8) y = Math.max(8, lastXY[1] - h - 12);
       tt.style.left = x + 'px'; tt.style.top = y + 'px';
     };
-    var hide = function () { clearTimeout(timer); cur = null; tt.style.display = 'none'; };
+    var hide = function () { clearTimeout(timer); if (tt.style.display === 'block') shownAt = Date.now(); cur = null; tt.style.display = 'none'; };
     var touched = 0;   // a finger's tap also sends mouse events: no hover tips from those
     document.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'mouse') return;
@@ -1040,10 +1044,11 @@
       if (el.hasAttribute('title')) { el.setAttribute('data-tip', el.getAttribute('title')); el.removeAttribute('title'); }
       if (el === cur) return;
       hide(); cur = el; lastXY = [e.clientX, e.clientY];
-      timer = setTimeout(function () {
+      var show = function () {
         if (cur !== el || !el.getAttribute('data-tip')) return;
         tt.textContent = el.getAttribute('data-tip'); tt.style.display = 'block'; place();
-      }, 350);
+      };
+      if (Date.now() - shownAt < TIP_WARM_MS) show(); else timer = setTimeout(show, TIP_DELAY_MS);
     });
     document.addEventListener('mousemove', function (e) { if (cur) { lastXY = [e.clientX, e.clientY]; if (tt.style.display === 'block') place(); } });
     document.addEventListener('mouseout', function (e) { if (Date.now() - touched < 1500) return; if (cur && (!e.relatedTarget || !cur.contains(e.relatedTarget))) hide(); });
