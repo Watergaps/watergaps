@@ -80,24 +80,14 @@
   #wgp-rl .ctl { display:flex; flex-wrap:wrap; gap:6px; padding:6px 8px; border-bottom:1px solid #eee; }
   #wgp-rl .ctl input { flex:1 1 100%; box-sizing:border-box; padding:4px 6px; border:1px solid #ccc; border-radius:3px; font-size:12px; }
   #wgp-rl .ctl select { font-size:11px; padding:2px; border:1px solid #ccc; border-radius:3px; max-width:150px; }
-  /* prototype (temporary): A = checkbox + count + chip, B = the switch */
-  #wgp-rl-ab { font-size:10px !important; font-weight:700; color:#fff !important; background:#8a5cc2 !important; border-radius:3px; padding:1px 5px; }
-  #wgp-rl-ivseg { display:none; flex:0 0 auto; margin:6px 8px 0; border:1px solid #c9d3df; border-radius:6px; overflow:hidden; }
+  /* where the rivers come from: a switch, In map view | the area dropdown (Everywhere or an area) | ✎ */
+  #wgp-rl-ivseg { display:flex; flex:0 0 auto; margin:6px 8px 0; border:1px solid #c9d3df; border-radius:6px; overflow:hidden; }
   #wgp-rl-ivseg button { flex:1 1 0; border:0; background:#fff; padding:5px 6px; font-size:12px; color:#333; cursor:pointer; white-space:nowrap; font-variant-numeric:tabular-nums; }
-  #wgp-rl-ivseg button + button { border-left:1px solid #c9d3df; }
   #wgp-rl-ivseg select { flex:1 1 0; min-width:0; max-width:none; border:0; border-left:1px solid #c9d3df; border-radius:0; background:#fff; padding:5px 4px; font-size:12px; color:#333; cursor:pointer; }
   #wgp-rl-ivseg button.on, #wgp-rl-ivseg select.on { background:#257de0; color:#fff; font-weight:600; }
   #wgp-rl-ivseg select option, #wgp-rl-ivseg select optgroup { background:#fff; color:#333; font-weight:400; }
-  #wgp-rl.ivB #wgp-rl-ivseg { display:flex; }
   #wgp-rl-ivseg #wgp-rl-regedit { flex:0 0 auto; border:0; border-left:1px solid #c9d3df; border-radius:0; background:#fff; padding:5px 8px; font-size:12px; margin:0; }
   #wgp-rl-ivseg #wgp-rl-regedit.on { background:#e6effa; }
-  #wgp-rl-ivseg #wgp-rl-regedit .t { display:none; }   /* B: just ✎, to leave the name room */
-  #wgp-rl.ivB #wgp-rl-ivchip { display:none !important; }
-  #wgp-rl-ivchip { display:flex; flex:0 0 auto; align-items:center; gap:4px; margin:2px 8px 6px; padding:3px 4px 3px 10px; background:#e8f1fc; border:1px solid #b9d3f3; border-radius:16px; }
-  #wgp-rl-ivchip #wgp-rl-ivgo { flex:1 1 auto; text-align:left; border:0; background:none; color:#1a64b8; font-weight:600; font-size:12px; cursor:pointer; padding:2px 0; }
-  #wgp-rl-ivchip #wgp-rl-ivgo:hover { text-decoration:underline; }
-  #wgp-rl-ivchip .x { flex:0 0 auto; border:0; background:none; color:#57718f; font-size:15px; line-height:1; cursor:pointer; padding:0 6px; }
-  #wgp-rl #wgp-rl-region { max-width:170px; }
   #wgp-rl .mini { font-size:11px; padding:1px 6px; border:1px solid #ccc; background:#fff; border-radius:3px; cursor:pointer; }
   #wgp-rl .rows { flex:1 1 auto; min-height:60px; overflow-y:auto; }
   #wgp-rl .row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:5px 8px; border-bottom:1px solid #f2f2f2; cursor:pointer; }
@@ -1243,11 +1233,12 @@
   if (!SORTS[RL.st.sort]) RL.st.sort = SORT0;
   if (!LAB) RL.st.lake = '';
   var rl = document.createElement('div'); rl.id = 'wgp-rl';
-  rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-ab" data-tip="Prototype (temporary): switch the In map view design between A, In map view in the area dropdown plus a chip after you move the map, and B, a switch at the top of the list: In map view, or the area dropdown (Everywhere or an area)">A/B</button><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
-    '<div id="wgp-rl-ivseg" role="radiogroup"><button data-v="1" role="radio" data-tip="List only the rivers that cross the part of the map you are looking at. The list follows as you pan and zoom (but not when opening a river moves the map)."></button></div>' +
-    '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river or basin (e.g. Mangoky)…">' +
+  rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
+    '<div id="wgp-rl-ivseg" role="radiogroup"><button data-v="1" role="radio" data-tip="List only the rivers that cross the part of the map you are looking at. The list follows as you pan and zoom (but not when opening a river moves the map)."></button>' +
     '<select id="wgp-rl-region" title="Area: which rivers to list"></select>' +
-    '<button id="wgp-rl-regedit" class="mini" data-tip="Edit this region: rename, reshape, share or delete it" style="display:none">✎<span class="t"> Edit</span></button>' +
+    '<button id="wgp-rl-regedit" data-tip="Edit this region: rename, reshape, share or delete it" style="display:none">✎</button></div>' +
+    '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river or basin (e.g. Mangoky)…">' +
+
     '<select id="wgp-rl-sort" title="Sort"><option value="km">Sort: longest first</option><option value="tds">Sort: most watergaps</option>' +
     '<option value="name">Sort: name</option><option value="region">Sort: region</option>' +
     '<option value="drop">Sort: elevation drop</option><option value="grad">Sort: gradient</option>' +
@@ -1264,7 +1255,6 @@
     '<button id="wgp-rl-regdel" class="mini" data-tip="Delete this region (you can undo it for a few seconds)">🗑 Delete</button><span class="sp"></span>' +
     '<button id="wgp-rl-regcancel" class="mini">Done</button></span>' +
     '<span class="k" id="wgp-rl-shapehint" style="display:none;flex:1 1 100%">✥ Drag the corners on the map; drag the middle of an edge to add one; Alt+click a corner to remove it. The list follows.</span></div>' +
-    '<div id="wgp-rl-ivchip" style="display:none"><button id="wgp-rl-ivgo"></button><button id="wgp-rl-ivx" class="x" title="Don\'t offer this again in this session" aria-label="Dismiss">×</button></div>' +
     '<div class="rows" id="wgp-rl-rows"></div><div class="foot">Click a river to open it. ◀ ▶ in the profile (or the [ ] keys) step through this list.</div>';
   var rlBtn = document.createElement('button'); rlBtn.id = 'wgp-rl-open'; rlBtn.textContent = '☰ Rivers';
   rlBtn.title = 'List the rivers';
@@ -1368,10 +1358,30 @@
   }
   function getRegions() { try { return JSON.parse(localStorage.getItem('wgp-regions') || '[]'); } catch (e) { return []; } }
   function putRegions(a) { try { localStorage.setItem('wgp-regions', JSON.stringify(a)); } catch (e) {} }
+  // A continent's extent: the boxes of its rivers, taken the narrower way round the globe (so
+  // rivers on both sides of the 180° meridian don't make it the whole world). Cached.
+  var contBoxes = {};
+  function contBox(key, test) {
+    if (contBoxes[key] || !RL.rows) return contBoxes[key] || null;
+    var s = 90, n = -90, w = 180, e = -180, w2 = 360, e2 = 0, any = false;
+    RL.rows.forEach(function (r) {
+      if (!test(r)) return;
+      var b = r.bb || [r.lon, r.lat, r.lon, r.lat]; if (b[0] == null) return;
+      any = true; s = Math.min(s, b[1]); n = Math.max(n, b[3]);
+      w = Math.min(w, b[0]); e = Math.max(e, b[2]);
+      var a0 = b[0] < 0 ? b[0] + 360 : b[0], a1 = b[2] < 0 ? b[2] + 360 : b[2];   // the 0-360 frame
+      w2 = Math.min(w2, a0, a1); e2 = Math.max(e2, a0, a1);
+    });
+    if (!any) return null;
+    return (contBoxes[key] = e2 - w2 < e - w ? [w2, s, e2, n] : [w, s, e, n]);
+  }
   function areaOf(v) {
     if (!v) return null;
     var key = v.slice(2);
-    if (v.indexOf('c:') === 0) return { label: key, test: function (r) { return (CONT[r.cont] || r.cont) === key; } };
+    if (v.indexOf('c:') === 0) {
+      var test = function (r) { return (CONT[r.cont] || r.cont) === key; };
+      return { label: key, box: contBox(key, test), test: test };
+    }
     if (v.indexOf('r:') === 0) {
       var reg = getRegions().filter(function (x) { return x.name === key; })[0];
       return { label: key, region: reg, box: reg && reg.bbox, test: function (r) { return inRegion(r, reg); } };
@@ -1462,12 +1472,10 @@
     var opt = function (v, label, c) { return '<option value="' + esc(v) + '">' + esc(label) + (c != null ? ' (' + c.toLocaleString() + ')' : '') + '</option>'; };
     var conts = {};
     rows.forEach(function (r) { var c = CONT[r.cont] || r.cont; if (c) conts[c] = 1; });
-    // where the rivers come from: one choice. A (prototype): Everywhere, In map view, then the
-    // areas, all in this dropdown; B: In map view is the switch's first part and this dropdown,
-    // its second, holds Everywhere and the areas.
-    var B = rl.classList.contains('ivB');
-    var html = (B && RL.st.inview ? '<option value="+area" hidden>Area…</option>' : '') +   // B, map view on: nothing picked here
-      opt('', 'Everywhere', rows.length) + (B ? '' : opt('+view', 'In map view', viewCount())) +
+    // where the rivers come from, one choice: In map view (the switch's first part) or this
+    // dropdown, its second: Everywhere or an area
+    var html = (RL.st.inview ? '<option value="+area" hidden>Area…</option>' : '') +   // map view on: nothing picked here
+      opt('', 'Everywhere', rows.length) +
       '<optgroup label="Your regions">' + getRegions().map(function (g) { return opt('r:' + g.name, g.name, count(function (r) { return inRegion(r, g); })); }).join('') +
       opt('+draw', '✏ Draw a region…') + '</optgroup>' +
       '<optgroup label="Continents">' + Object.keys(conts).sort().map(function (c) { return opt('c:' + c, c, count(function (r) { return (CONT[r.cont] || r.cont) === c; })); }).join('') + '</optgroup>';
@@ -1475,13 +1483,13 @@
     sel.innerHTML = html;
     sel.value = RL.st.region;
     if (sel.value !== RL.st.region) { RL.st.region = ''; sel.value = ''; }
-    if (RL.st.inview) sel.value = B ? '+area' : '+view';
-    sel.classList.toggle('on', B && !RL.st.inview);
+    if (RL.st.inview) sel.value = '+area';
+    sel.classList.toggle('on', !RL.st.inview);
     document.getElementById('wgp-rl-regedit').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
   }
   function chooseArea(v) {
     var sel = document.getElementById('wgp-rl-region');
-    if (v === '+draw') { sel.value = RL.st.inview && sel.querySelector('option[value="+view"]') ? '+view' : RL.st.region; startDraw(); return; }
+    if (v === '+draw') { sel.value = RL.st.inview ? '+area' : RL.st.region; startDraw(); return; }
     stopDraw();
     if (renaming && v !== 'r:' + renaming) hideRename();
     if (v === '+view') { RL.st.inview = true; RL.st.region = ''; RL.view = mapView(); v = ''; }
@@ -1560,24 +1568,17 @@
     paintRows(true);
     inviewHint();
   }
-  // How many rivers cross the map view, on the "In map view" choice (A: in the dropdown, B: on
-  // the switch); and in A, after you move the map yourself with it off, a chip offering it.
-  var ivChipOff = (function () { try { return sessionStorage.getItem('wgp-ivchip-off') === '1'; } catch (e) { return false; } })(), ivMoved = false;
+  // How many rivers cross the map view, on the switch's In map view.
   function viewCount() {
     if (!RL.rows || !RL.view) return null;
     var n = 0; RL.rows.forEach(function (r) { if (C.inView(r, RL.view)) n++; }); return n;
   }
   function inviewHint() {
-    var chip = document.getElementById('wgp-rl-ivchip'), n = viewCount();
-    if (!chip || !RL.rows) return;
-    var all = RL.rows.length, lab = 'In map view' + (n == null ? '' : ' (' + n.toLocaleString() + ')');
-    var o = document.querySelector('#wgp-rl-region option[value="+view"]'); if (o) o.textContent = lab;
-    var vb = document.querySelector('#wgp-rl-ivseg button'), sel = document.getElementById('wgp-rl-region');
-    vb.textContent = lab; vb.classList.toggle('on', !!RL.st.inview); vb.setAttribute('aria-checked', String(!!RL.st.inview));
-    if (rl.classList.contains('ivB')) sel.classList.toggle('on', !RL.st.inview);
-    var offer = n != null && ivMoved && !ivChipOff && !RL.st.inview && n > 0 && n < all && !rl.classList.contains('ivB');
-    chip.style.display = offer ? 'flex' : 'none';
-    if (offer) document.getElementById('wgp-rl-ivgo').textContent = '📍 List only the ' + n.toLocaleString() + ' river' + (n === 1 ? '' : 's') + ' in this map view';
+    if (!RL.rows) return;
+    var n = viewCount(), vb = document.querySelector('#wgp-rl-ivseg button[data-v]');
+    vb.textContent = 'In map view' + (n == null ? '' : ' (' + n.toLocaleString() + ')');
+    vb.classList.toggle('on', !!RL.st.inview); vb.setAttribute('aria-checked', String(!!RL.st.inview));
+    document.getElementById('wgp-rl-region').classList.toggle('on', !RL.st.inview);
   }
   // The river list is a column docked on the left, below the title box; the map (and the
   // tray inside it) moves over to make room.
@@ -1704,30 +1705,9 @@
     var e = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
     return C.viewBox(e[0], e[1], e[2], e[3]);
   }
-  // prototype (temporary): A/B between the two In map view designs, remembered in this browser
-  var ivB = (function () { try { return localStorage.getItem('wgp-ivui') === 'B'; } catch (e) { return false; } })();
-  // B moves the area dropdown into the switch, as its third part; A puts it back after the search box
-  function placeArea() {
-    rl.classList.toggle('ivB', ivB);
-    var sel = document.getElementById('wgp-rl-region'), ed = document.getElementById('wgp-rl-regedit');
-    if (ivB) { var seg = document.getElementById('wgp-rl-ivseg'); seg.appendChild(sel); seg.appendChild(ed); }   // ✎ Edit: the switch's last part
-    else { document.getElementById('wgp-rl-q').insertAdjacentElement('afterend', sel); sel.insertAdjacentElement('afterend', ed); }
-    renderAreaOptions(); inviewHint();
-  }
-  placeArea();
-  document.getElementById('wgp-rl-ab').addEventListener('click', function () {
-    ivB = !ivB; try { localStorage.setItem('wgp-ivui', ivB ? 'B' : 'A'); } catch (e) {}
-    placeArea();
-    toast('In map view: design ' + (ivB ? 'B, the switch' : 'A, the dropdown and the chip'));
-  });
   document.getElementById('wgp-rl-ivseg').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-v]'); if (!b) return;   // not ✎ Edit, which shares the switch
     if (!RL.st.inview) chooseArea('+view');
-  });
-  document.getElementById('wgp-rl-ivgo').addEventListener('click', function () { chooseArea('+view'); });
-  document.getElementById('wgp-rl-ivx').addEventListener('click', function () {
-    ivChipOff = true; try { sessionStorage.setItem('wgp-ivchip-off', '1'); } catch (e) {}
-    inviewHint();
   });
   var ivTries = 0, ivT = setInterval(function () {
     if (typeof map === 'undefined' || !map.on || !map.getSize()) { if (++ivTries > 100) clearInterval(ivT); return; }
@@ -1741,7 +1721,7 @@
         return;
       }
       viewFromMap();
-      RL.view = mapView(); ivMoved = true;
+      RL.view = mapView();
       if (RL.st.inview && RL.rows) { renderList(); syncList(true); } else inviewHint();
     });
     if (RL.st.inview && RL.rows) { renderList(); syncList(true); } else inviewHint();

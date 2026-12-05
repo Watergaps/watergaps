@@ -396,7 +396,7 @@ test('"In map view" lists only the rivers crossing the map, follows your panning
   const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region');
   await expect(rows).toHaveCount(3);
   await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); }));
-  await area.selectOption('+view');
+  await page.locator('#wgp-rl-ivseg button[data-v]').click();
   await expect(rows).toHaveCount(3);
   await userMove(page, () => page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30]))));   // far away
   await expect(rows).toHaveCount(0);
@@ -413,7 +413,7 @@ test('In map view: stepping through the list keeps it; only your own map moves r
   const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region');
   await expect(rows).toHaveCount(3);
   await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); }));
-  await area.selectOption('+view');
+  await page.locator('#wgp-rl-ivseg button[data-v]').click();
   await expect(rows).toHaveCount(3);
   const names = await page.locator('#wgp-rl .row[data-i] .nm').allTextContents();
   await rows.first().click();                                                    // the page zooms the map to it
@@ -430,49 +430,19 @@ test('In map view: stepping through the list keeps it; only your own map moves r
   await expect(rows).toHaveCount(0);
 });
 
-test('A: "In map view" is in the area dropdown with its count, one choice with the areas; a chip offers it after you move the map', async ({ page }) => {
-  await page.goto(url(null, '&list=1'));
-  const rows = page.locator('#wgp-rl .row[data-i]'), chip = page.locator('#wgp-rl-ivchip'), area = page.locator('#wgp-rl-region');
-  const viewOpt = area.locator('option[value="+view"]');
-  await expect(rows).toHaveCount(3);
-  await expect(area.locator('option').first()).toHaveText('Everywhere (3)');
-  await expect(viewOpt).toHaveText(/^In map view \(\d+\)$/);                      // the count, from the start
-  await expect(chip).toBeHidden();                                               // not before you move the map
-  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));   // only the tributary
-  await expect(viewOpt).toHaveText('In map view (1)');
-  await expect(chip).toContainText('List only the 1 river in this map view');
-  await page.locator('#wgp-rl-ivgo').click();
-  await expect(area).toHaveValue('+view');
-  await expect(rows).toHaveCount(1);
-  await expect(chip).toBeHidden();
-  await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent: the map view is off
-  await expect(area).not.toHaveValue('+view');
-  await userMove(page, () => page.evaluate(() => map.getView().setZoom(11.5)));
-  await expect(chip).toBeVisible();                                              // offered again after the next move
-  await page.locator('#wgp-rl-ivx').click();
-  await expect(chip).toBeHidden();
-  await userMove(page, () => page.evaluate(() => map.getView().setZoom(12)));
-  await expect(viewOpt).toHaveText('In map view (1)');                           // the count still follows
-  await expect(chip).toBeHidden();                                               // but no more offers this session
-});
-
-test('prototype A/B: B is a switch, In map view | the area dropdown (Everywhere or an area)', async ({ page }) => {
+test('the where switch: In map view | the area dropdown (Everywhere or an area) | ✎ for a region', async ({ page }) => {
   await page.goto(url(null, '&list=1'));
   const rows = page.locator('#wgp-rl .row[data-i]'), seg = page.locator('#wgp-rl-ivseg'), area = page.locator('#wgp-rl-region');
   const vb = seg.locator('button[data-v="1"]');
   await expect(rows).toHaveCount(3);
-  await expect(seg).toBeHidden();                                                // A by default
-  await page.locator('#wgp-rl-ab').click();
   await expect(seg).toBeVisible();
   await expect(seg.locator('button[data-v]')).toHaveCount(1);                          // two parts: the button and the dropdown
   await expect(seg.locator('#wgp-rl-region')).toHaveCount(1);
-  await expect(area.locator('option[value="+view"]')).toHaveCount(0);
   await expect(area.locator('option:checked')).toHaveText('Everywhere (3)');
   await expect(area).toHaveClass(/on/);
   await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));
   await expect(vb).toHaveText('In map view (1)');
   expect((await seg.boundingBox()).height).toBeGreaterThan(20);                 // not squeezed by the list below it
-  await expect(page.locator('#wgp-rl-ivchip')).toBeHidden();                     // no chip in B
   await vb.click();
   await expect(rows).toHaveCount(1);
   await expect(vb).toHaveClass(/on/);
@@ -496,11 +466,6 @@ test('prototype A/B: B is a switch, In map view | the area dropdown (Everywhere 
   await expect(area).toHaveValue('r:Box');
   await expect(vb).not.toHaveClass(/on/);
   await page.evaluate(() => localStorage.removeItem('wgp-regions'));
-  await page.reload();
-  await expect(seg).toBeVisible();                                               // remembered
-  await page.locator('#wgp-rl-ab').click();
-  await expect(page.locator('#wgp-rl .ctl #wgp-rl-region')).toHaveCount(1);       // back in A: after the search box
-  await page.evaluate(() => localStorage.removeItem('wgp-ivui'));
 });
 
 test('drawing a region: used and saved as "Region N" straight away; ✎ Edit renames, reshapes or deletes it', async ({ page }) => {
@@ -517,7 +482,6 @@ test('drawing a region: used and saved as "Region N" straight away; ✎ Edit ren
   await expect(row).toBeVisible();
   await expect(row).toContainText('Saved as “Region 1”');
   await expect(page.locator('#wgp-rl-regname')).toBeFocused();
-  await expect(page.locator('#wgp-rl-ivchip')).toBeHidden();                     // the finishing double-click isn't a map move of yours
   await page.keyboard.type('Upper Down');                                        // the name is selected: typing replaces it
   await page.keyboard.press('Enter');
   await expect(area).toHaveValue('r:Upper Down');
@@ -549,6 +513,32 @@ test('drawing a region: used and saved as "Region N" straight away; ✎ Edit ren
   await page.locator('#wgp-toast .act').click();                                 // Undo
   await expect(area).toHaveValue('r:Region 1');
   expect(JSON.stringify(await poly())).not.toBe(JSON.stringify(before));         // with its new shape
+  await page.evaluate(() => localStorage.removeItem('wgp-regions'));
+});
+
+test('choosing a region or a continent zooms the map to it', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  await page.evaluate(() => localStorage.setItem('wgp-regions', JSON.stringify([{ name: 'Box', poly: [[20, 10], [22, 10], [22, 12], [20, 12], [20, 10]], bbox: [20, 10, 22, 12] }])));
+  await page.reload();
+  const area = page.locator('#wgp-rl-region');
+  await expect(page.locator('#wgp-rl .row[data-i]').first()).toBeVisible();
+  const view = () => page.evaluate(() => ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326'));
+  const settled = () => expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);
+  await area.selectOption('r:Box'); await settled();
+  let v = await view();
+  expect(v[0]).toBeLessThan(20); expect(v[2]).toBeGreaterThan(22);              // the box in view, and not much more
+  expect(v[1]).toBeLessThan(10); expect(v[3]).toBeGreaterThan(12);
+  expect(v[2] - v[0]).toBeLessThan(15);
+  const cont = await area.locator('option[value^="c:"]').first().getAttribute('value');
+  await area.selectOption(cont); await settled();                               // a continent: its rivers' extent
+  v = await view();
+  const bb = await page.evaluate(() => fetch(new URLSearchParams(location.search).get('rivers') + 'rivers.json').then((r) => r.json()));
+  const rs = (bb.rivers || bb).filter((r) => r.bb || r.lon != null);
+  for (const r of rs) {
+    const b = r.bb || [r.lon, r.lat, r.lon, r.lat];
+    expect(b[0]).toBeGreaterThanOrEqual(v[0] - 0.01); expect(b[2]).toBeLessThanOrEqual(v[2] + 0.01);
+  }
+  expect(v[2] - v[0]).toBeLessThan(20);                                          // zoomed in on them, not the world
   await page.evaluate(() => localStorage.removeItem('wgp-regions'));
 });
 
