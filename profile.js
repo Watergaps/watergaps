@@ -1423,9 +1423,10 @@
   // A row: name and length; region and the rest of the summary (drop, gradient, where
   // it ends, TDs). Whatever doesn't fit the row's width is left off, last first.
   function rowHtml(r, i) {
-    var ends = r.endo ? 'ends inland' : 'to the sea', tds = r.tds ? r.tds + ' TD' + (r.tds > 1 ? 's' : '') : '';
-    var right2 = [fmtGrad(r.grad), ends, tds].filter(Boolean).join(' · ');
-    var tip = title(r) + ' (' + r.id + ')\n' + fmtKm(r.len_km) + ' long; from ' + fmt(r.src) + ' at the source to ' + fmt(r.mouth) +
+    // the row: length and drop, and how many TDs; the rest (gradient, where it ends, rank,
+    // region) in its hover tip
+    var right2 = r.tds ? r.tds + ' TD' + (r.tds > 1 ? 's' : '') : '';
+    var tip = title(r) + ' (' + r.id + ')' + (r.region ? '\n' + r.region : '') + '\n' + fmtKm(r.len_km) + ' long; from ' + fmt(r.src) + ' at the source to ' + fmt(r.mouth) +
       (r.endo ? ', ending inland (endorheic)' : ', at the sea (exorheic)') + '\nDrop ' + fmt(r.drop) + ', on average ' + fmtGrad(r.grad) +
       (r.rank ? '\n' + r.rank : '') + (r.tds ? ' · ' + r.tds + ' transverse drainage' + (r.tds > 1 ? 's' : '') + ' on it' : '');
     var top = fmtKm(r.len_km) + ' · ↓' + fmt(r.drop), k = LAB && r._lk && (LAKE_SORT[RL.st.sort] || RL.st.lake) ? r._lk : null;

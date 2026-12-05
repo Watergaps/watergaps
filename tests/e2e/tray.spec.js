@@ -54,10 +54,15 @@ test('the river list: every river with its summary, search and sorts', async ({ 
   const down = rows.filter({ hasText: 'Down River' }).first();
   await expect(down).toContainText('70 km');
   await expect(down).toContainText('↓356 m');
-  await expect(down).toContainText('m/km');
-  await expect(down).toContainText('to the sea');
   await expect(down).toContainText('2 TDs');
-  await expect(rows.filter({ hasText: 'Tributary of the Down River' })).toContainText('ends inland');
+  await expect(down).not.toContainText('m/km');                      // the row: length, drop and TDs only;
+  await expect(down).not.toContainText('to the sea');                // the rest in its hover tip
+  await down.hover();
+  await expect(page.locator('#wgp-tt')).toContainText('m/km');
+  await expect(page.locator('#wgp-tt')).toContainText('at the sea (exorheic)');
+  await page.mouse.move(0, 0);
+  await rows.filter({ hasText: 'Tributary of the Down River' }).hover();
+  await expect(page.locator('#wgp-tt')).toContainText('ending inland (endorheic)');
   await page.locator('#wgp-rl-sort').selectOption('drop');
   await expect(rows.first()).toContainText('Down River');
   await page.locator('#wgp-rl-sort').selectOption('km');
@@ -130,7 +135,11 @@ test('feet: the summary, the readout and the list in feet and miles', async ({ p
   await expect(sub(page)).toContainText(' mi, from ');
   await expect(sub(page)).toContainText(' ft at the source');
   await expect(page.locator('#wgp-sea-v')).toContainText('ft above today');
-  await expect(page.locator('#wgp-rl .row[data-i]').filter({ hasText: 'Down River' }).first()).toContainText('ft/mi');
+  const downFt = page.locator('#wgp-rl .row[data-i]').filter({ hasText: 'Down River' }).first();
+  await expect(downFt).toContainText(/\d mi · ↓[\d,]+ ft/);                    // length and drop in miles and feet
+  await downFt.hover();
+  await expect(page.locator('#wgp-tt')).toContainText('ft/mi');                  // the gradient: in the hover
+  await page.mouse.move(0, 0);
 });
 
 test('a river ending below sea level: the sea starts at its lowest point, dry', async ({ page }) => {
