@@ -4,7 +4,8 @@ Precomputes an elevation profile for every river of the TD watersheds that cross
 one TD: from the dataset's `TD watersheds exorheic streams` and `endorheic streams` layers
 (7,860 rivers), the 5,196 with a TD on them, source to mouth. Rivers without a TD are left out
 so the list steps from TD to TD. The site's `profile.js` lists them (☰ Rivers) and shows a river in a tray along the
-bottom of the map: its profile and a sea level to raise.
+bottom of the map: its profile and a sea level to raise. What the page does with the data:
+`docs/river-profiles-notes.md`.
 
 Optionally (`--lakes`) also the lake pass: the flood test of the earlier per-TD pipeline around
 each TD's pour point, and the pour points it discovers, for the page's hidden lab view (see
@@ -21,8 +22,9 @@ each TD's pour point, and the pour points it discovers, for the page's hidden la
   files' overviews (4-8x faster, the river bed within 2-4 m of 30 m for 95% of it). Nothing is
   downloaded whole.
 - **USGS 3DEP 1/3 arc-second** (~10 m, bare earth) where it covers a whole river (the US):
-  `<data>/dem3dep/`, with its tile listing `tiles.txt` (made by the lake pass; without it, every
-  river uses Copernicus). Gaps beyond the border are filled from Copernicus.
+  `<data>/dem3dep/`, with its tile listing `tiles.txt`. Only the lake pass makes that listing:
+  on a fresh data folder, run `rivers --lakes` once (or copy `tiles.txt` over) before relying on
+  3DEP, or every river uses Copernicus. Gaps beyond the border are filled from Copernicus.
 
 ## Run (macOS / Linux)
 ```sh
@@ -64,6 +66,9 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   again; the cut is kept only if the sill drops. The profile bridges the bed across each cut
   (`plugs: [[from km, to km, metres cut]]`). The Shur tributary (20834656 - 3) now runs north
   through its slot instead of over a 286 m divide. About 3x the time on a river with sills.
+  Where the wall would be longer, or the DEM shows no floor through the gorge at all, the sill
+  stays: `trace.max_sill_m` is the worst left (over 50 m on 414 of the 5,196 rivers, over 150 m
+  on 93; see the notes' open items).
 - **Where the dataset's line falls on the traced one** (`line_src`, the dataset's line every km
   with the traced km of each point): the TDs and segments, given along the dataset's line, are
   placed by location (`tds.py`; segments get `seg_edges`).
@@ -93,9 +98,10 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   200 km) gets our own `swath` block (`swath.py`): `{step_km: 1, d_km: 20, z: [m, …]}`, the
   average ground in a circle 20 km across around a point every km along the river, from
   Copernicus averaged to ~900 m cells (`dem_lowres/120`; open sea left out). Absolute heights,
-  not relative to the bed. Checked against the dataset where it has numbers: 2.0 m median
-  difference over 19,202 segments (a 40 km or 10 km circle is 16–19 m off, so 20 km is the
-  diameter). Runs after the TDs on every `rivers` run, redone only where the line or the
+  not relative to the bed. Checked against the dataset on every segment it has numbers for
+  (138,713 on 2,912 rivers): median difference 2.0 m, 90th percentile 5.5 m, 99th 13 m,
+  correlation 0.99996; the few over 100 m (0.08%) are in the steepest high mountains (Karakoram,
+  Kunlun, Himalaya). A 40 km or 10 km circle is 16–19 m off, so 20 km is the diameter. Runs after the TDs on every `rivers` run, redone only where the line or the
   method changed; `wgprofile swath` runs it alone on the profiles already in `out_rivers/`.
 - `rivers.json`: one summary row per river (~1.4 MB for 5,196), loaded only when the list is
   opened (or ◀ ▶ used). With each river's extent (`bb`, for "In map view"). Rows are rebuilt
@@ -105,7 +111,6 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
 - `rivers/<slug>.json`: one profile per river, named from its id (`"70598017 - 1"` →
   `r_70598017_1.json`; the page does the same). Format 2: stations evenly spaced (`station_m`,
   no distances stored), coordinates to 4 decimals (~11 m); `wgp-core.js expand()` restores the distances.
-  (Profiles before the cross-section was dropped also carry `xsec`; the page ignores it.)
 - `.index.json` (local, not published): what `out_rivers/` holds, so a run needn't read every
   profile. The index files always list every river with a profile, whatever a run selected:
   `--ids` or `--continent` runs, or a failed recompute, leave the others listed. Rebuilt from the
@@ -142,9 +147,9 @@ published pour point, with area, depth, volume and quality flags) and `.index.js
 Resumable like the rivers: a TD whose window and settings are unchanged is skipped
 (`lakewin.LAKES_REV`: bump it when the results change); a TD gone from the dataset loses its files.
 
-Time: the earlier pipeline's estimate was 7-12 hours for the world's ~6,300 TDs on 6 cores
-(15-60 s per TD, more with the wider or the large-lake pass), and its output ~30 GB, nearly all
-terrain grids. Workers: at most one per 3 GB of memory. Publish to the **test** bucket only:
+Time: about 17 hours for the world's ~6,300 TDs on 5 workers (15-60 s per TD, more with the
+wider or the large-lake pass); about 11 on 7. Output ~30 GB, nearly all terrain grids. Workers:
+at most one per 3 GB of memory (5 on 18 GB); `--workers` overrides it if memory allows. Publish to the **test** bucket only:
 `wgprofile --out out_lakes push r2:<test-bucket>/lakes/v1` (the terrain grids go up first,
 uncompressed, and are pruned on their own, at most `--max-delete`).
 
@@ -162,26 +167,9 @@ Serve the repo root (`python3 -m http.server 8770`) and open `http://127.0.0.1:8
 localhost, `profile.js` reads `tools/wgprofile/out_rivers/`; `?rivers=<url>` points it anywhere
 else.
 
-**Lab view** (hidden): add `?lab=1` (on while it is in the address: ◀ ▶ and the list keep it, Copy
-link leaves it out). For each TD
-on the open river, the flood test from its lake profile (a light band: the water level behind a
-plug at each km; orange where it ponds into a wide basin) and the pour points it discovers (numbered
-diamonds, #1 the best: spill depth x lake area). Click a diamond for its lake on the map (from the
-terrain grid, at the fullest level that stays behind the plug), with its area, depth and volume;
-Esc clears it. A click anywhere else on the profile within a TD's window plugs the river there (the
-nearest flood-test point, every km), and the profile shows the plug and the lake behind it. Lakes:
-shown / hidden (or L) hides all of it, to compare with the plain profile. Water above the river (a slider
-under the sea level): water that high above the river all along it, on the profile and the map (the ground lower than it within 30 km, each spot against the nearest
-point of the river, from the same AWS terrain tiles as the sea). At a TD the valleys on both
-sides of the ridge fill while the ridge stays dry; in a canyon the water stays one ribbon. The
-river's water line is its bed made to fall all the way from the source (Copernicus beds in
-narrow canyons catch the rims, so there it can sit tens of metres high). The river list gains
-lake sorts (area, depth, volume: each river's biggest lake, discovered or at the dataset's pour
-point) and a filter for bounded lakes (closed all round) or unbounded ones (reaching the edge of
-the area searched: their numbers are minimums, shown with ≥). Lake data, first found: `?lakes=<url>`; on localhost `tools/wgprofile/out_lakes/`,
-then `tools/wgprofile/out/` (the earlier pipeline's output); `<meta name="wgp-lakes">`; the test
-bucket's `lakes/v1/`, then its `profiles/v1/` (the earlier pipeline's). Profiles from the earlier
-pipeline are placed on the river by position (their line was traced on its own).
+**Lab view** (hidden): add `?lab=1`. It reads the lake pass's output (on localhost
+`tools/wgprofile/out_lakes/`; `?lakes=<url>` points it anywhere else). What it shows:
+`docs/river-profiles-notes.md`.
 
 ## Publishing (needs the bucket owner)
 1. An R2 API token with write access to the bucket; `rclone config` → remote `r2`, type S3 / Cloudflare.

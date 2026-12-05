@@ -15,10 +15,11 @@ the same method:
   (``SEA``), so the line is the average of the ground. Coastal water inside a tile is in the
   tile (Copernicus gives it a height near 0).
 
-Checked against the dataset where it has numbers (19,202 segments of 400 rivers): our average
-at each segment's point differs from the dataset's (its segment height plus its relative
-elevation) by 2.0 m in the median, 5.3 m at the 90th percentile; correlation 1.000. A 40 km or a
-10 km circle is off by 16-19 m in the median, so "20 km" is the diameter.
+Checked against the dataset on every segment it has numbers for (138,713 on 2,912 rivers): our
+average at each segment's point differs from the dataset's (its segment height plus its relative
+elevation) by 2.0 m in the median, 5.5 m at the 90th percentile, 13 m at the 99th; correlation
+0.99996. The few over 100 m (0.08%) are in the steepest high mountains. A 40 km or a 10 km
+circle is off by 16-19 m in the median, so "20 km" is the diameter.
 
 What we store is the average ground itself (m above sea level), not relative to the bed: the
 page draws it as it is, and the "above the river" figure is the line minus the page's bed.

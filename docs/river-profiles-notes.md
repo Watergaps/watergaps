@@ -5,19 +5,27 @@ the one you open, its elevation profile from source to mouth and a sea level you
 
 The lake and pour-point tools (the flood test, candidate gaps, the review workflow, link
 previews) were built first and are kept on the `elevation_profile_lakes` branch. Of those, the
-flood test and the pour points it discovers are back behind a hidden lab view (`?lab=1`) and an
-optional pipeline pass (`wgprofile rivers --lakes`): see tools/wgprofile/README.md. In the lab view a click on
-the profile plugs the river there and floods the lake; L (or Lakes: shown / hidden) hides it all. Water above the river (lab slider): the sea level's
-view measured from the river instead, so a TD's ridge shows dry across the river with water on
-both sides anywhere along it.
+flood test and the pour points it discovers are back behind a hidden lab view (`?lab=1`, below)
+and an optional pipeline pass (`wgprofile rivers --lakes`, see tools/wgprofile/README.md).
+
+This file describes the page; tools/wgprofile/README.md how its data is made and published.
 
 ## What the page shows (`profile.js`, `wgp-core.js`)
 - **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
-  the others are left out so ◀ ▶ steps from TD to TD). Each row: name, length and drop; region (continent, basin); average
-  gradient, whether it reaches the sea or ends inland, and how many TDs are on it. Search by
-  name, basin or id; filter by continent or a region you draw, and/or "In map view" (only the
-  rivers whose extent crosses what the map shows; it follows your panning, not the moves the page
-  makes when a river opens); sort longest first (the default: the rivers people know open the
+  the others are left out so ◀ ▶ steps from TD to TD). Each row: name, length · drop, and how
+  many TDs are on it; its hover tip adds the region (continent, basin), the source and mouth
+  heights, the average gradient, whether it reaches the sea or ends inland, and trunk or
+  tributary. Search by name, basin or id.
+  - **Where**: one switch, either **In map view (N)** (only the rivers whose extent crosses what
+    the map shows) or the area menu: Everywhere, your regions, ✏ Draw a region…, or a continent.
+    Choosing an area turns In map view off, and the map zooms to the area (a continent: the extent
+    of its rivers). In map view follows only your own panning and zooming, not the page's moves
+    (opening a river, stepping with N / P), so stepping through the list doesn't change it.
+  - **Regions**: drawn on the map (double-click to finish), used straight away and saved as
+    "Region 1", "Region 2"…; ✎ beside the menu edits the chosen one: rename, ✥ Reshape (drag a
+    corner; drag an edge's middle to add one; Alt+click removes one), 🔗 Share (copies a link with
+    its name and shape), 🗑 Delete (with Undo for a few seconds).
+  - Sort longest first (the default: the rivers people know open the
   list), by most watergaps, name (named rivers first, then tributaries, then those known only by
   a number), region, drop, gradient, north to south or west to east. Your choices are kept in the
   browser. Rows are drawn only as they scroll into
@@ -28,7 +36,7 @@ both sides anywhere along it.
     Several TDs under the click: a list to choose from first (only TD reaches and pour points
     are listed). Another feature (a watershed stream, a point up/downstream) opens its river if
     it has a profile, else the Details tab alone. A click on empty map leaves the tray open;
-  - tabs: Profile | Details; everything opens on Profile until you choose a tab (then that
+  - tabs: Profile | Details | Notes; everything opens on Profile until you choose a tab (then that
     tab, remembered). Details has the
     "Comment / Suggest correction / Report error" link (a prefilled GitHub issue) and the
     attributes of the chosen TD's reach and pour point, else of the river or the feature clicked;
@@ -57,6 +65,7 @@ both sides anywhere along it.
     (or its link's). The profile shows the sea over
     the bed; the map shades everything lower than the level.
   - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
+  - ] or N / [ or P: the next / previous river in the list (as ▶ ◀).
   - ← / →: the next pour point upstream / downstream (in the lab view, the discovered ones too,
     each flooding its lake): the profile pans to it at the same zoom, the map centres on it.
   - m / ft (miles in feet), Copy link (the river, sea level, zoom, list), the tray's height
@@ -65,6 +74,32 @@ both sides anywhere along it.
   map's attribution), so it follows the slider live everywhere. It is a "bathtub": low ground
   inland (the Caspian, the Dead Sea, Death Valley) turns blue too, whether or not the sea could
   reach it. The readout's tooltip says so.
+
+## Lab view (hidden: `?lab=1`)
+On while it is in the address (◀ ▶ and the list keep it; Copy link leaves it out). Its lake data
+comes from the pipeline's lake pass (`wgprofile rivers --lakes`); first found: `?lakes=<url>`; on
+localhost `tools/wgprofile/out_lakes/`, then `tools/wgprofile/out/` (the earlier pipeline's
+output); `<meta name="wgp-lakes">`; the test bucket's `lakes/v1/`, then its `profiles/v1/` (the
+earlier pipeline's, placed on the river by position: their line was traced on its own).
+- For each TD on the open river, the flood test from its lake profile (a light band: the water
+  level behind a plug at each km; orange where it ponds into a wide basin) and the pour points it
+  discovers (numbered diamonds, #1 the best: spill depth x lake area). Click a diamond for its
+  lake on the map (from the terrain grid, at the fullest level that stays behind the plug), with
+  its area, depth and volume; Esc clears it.
+- A click anywhere else on the profile within a TD's window plugs the river there (the nearest
+  flood-test point, every km), and the profile shows the plug and the lake behind it.
+- Lakes: shown / hidden (or L) hides all of it, to compare with the plain profile.
+- **Water above the river** (a slider under the sea level): the sea level's view measured from
+  the river instead: water that high above the river all along it, on the profile and the map
+  (the ground lower than it within 30 km, each spot against the nearest point of the river, from
+  the same AWS terrain tiles as the sea). At a TD the valleys on both sides of the ridge fill
+  while the ridge stays dry; in a canyon the water stays one ribbon. The river's water line is its
+  bed made to fall all the way from the source (Copernicus beds in narrow canyons catch the rims,
+  so there it can sit tens of metres high).
+- The river list gains lake sorts (area, depth, volume: each river's biggest lake, discovered or
+  at the dataset's pour point) and a filter for bounded lakes (closed all round) or unbounded
+  ones (reaching the edge of the area searched: their numbers are minimums, shown with ≥).
+- ← / → also step through the discovered pour points, each flooding its lake.
 
 ## Data (`tools/wgprofile`, `wgprofile rivers`)
 See `tools/wgprofile/README.md`. In short: the dataset's stream lines traced along the valley
@@ -95,6 +130,13 @@ without a river.
   zoom in (before, it looked in the layer straight away).
 
 ## Open items
+- **Gorges the elevation data doesn't resolve.** Where a gorge is narrower than Copernicus can
+  see, the data shows no floor through it at all, so no trace or breach finds one and the traced
+  line can cross a ridge (e.g. the Firuzabad gorge on Shur-e Dehram, 20818816 - 3: even the
+  lowest ground within 500 m of OpenStreetMap's river line climbs 135 m). Each profile records its
+  worst leftover climb (`trace.max_sill_m`): over 50 m on 414 rivers, over 150 m on 93. Options:
+  follow OpenStreetMap's river line where it has one (fixes the map line, not the heights), and
+  mark such stretches as uncertain on the profile.
 - Rivers that cross the tiles Copernicus withholds (Armenia, Azerbaijan) have no elevation there:
   the Kura's "mouth" is the last point with data (595 m), not the Caspian (-28 m). Such ends
   should be marked as missing and the drop left blank.
