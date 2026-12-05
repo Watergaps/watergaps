@@ -100,6 +100,12 @@ test('the tab you chose is kept: another TD (or a visit later) opens on it, at t
   await page.locator('#wgp-det summary').click();
   const h1 = await h();
   await page.reload(); await ready(page);
+  // the reloaded link opens its river and fits the map to it: let that finish first, or on a slow
+  // machine the map moves after the TD is placed and the click misses it
+  await expect(page.locator('#wgp-td')).toHaveText('TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-sub')).not.toContainText('loading');
+  const still = () => page.evaluate(() => new Promise((ok) => { const c = map.getView().getCenter().join(); setTimeout(() => ok(!map.getView().getAnimating() && map.getView().getCenter().join() === c), 300); }));
+  await expect.poll(still).toBe(true);
   await place(page, [reach(TD6, R1), pp(TD6, R1)]);
   await click(page);
   await expect(page.locator('#wgp-tabs button[data-v=det]')).toHaveClass(/on/);
