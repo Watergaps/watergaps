@@ -456,30 +456,34 @@ test('A: "In map view" is in the area dropdown with its count, one choice with t
   await expect(chip).toBeHidden();                                               // but no more offers this session
 });
 
-test('prototype A/B: B is a switch, Everywhere | In map view | the area dropdown', async ({ page }) => {
+test('prototype A/B: B is a switch, In map view | the area dropdown (Everywhere or an area)', async ({ page }) => {
   await page.goto(url(null, '&list=1'));
   const rows = page.locator('#wgp-rl .row[data-i]'), seg = page.locator('#wgp-rl-ivseg'), area = page.locator('#wgp-rl-region');
+  const vb = seg.locator('button[data-v="1"]');
   await expect(rows).toHaveCount(3);
   await expect(seg).toBeHidden();                                                // A by default
   await page.locator('#wgp-rl-ab').click();
   await expect(seg).toBeVisible();
-  await expect(seg.locator('#wgp-rl-region')).toHaveCount(1);                    // the area dropdown is the third part
+  await expect(seg.locator('button')).toHaveCount(1);                            // two parts: the button and the dropdown
+  await expect(seg.locator('#wgp-rl-region')).toHaveCount(1);
   await expect(area.locator('option[value="+view"]')).toHaveCount(0);
-  await expect(seg.locator('button[data-v="0"]')).toHaveText('Everywhere (3)');
-  expect((await seg.boundingBox()).height).toBeGreaterThan(20);                 // not squeezed by the list below it
-  await expect(seg.locator('button[data-v="0"]')).toHaveClass(/on/);
-  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));
-  await expect(seg.locator('button[data-v="1"]')).toHaveText('In map view (1)');
-  await expect(page.locator('#wgp-rl-ivchip')).toBeHidden();                     // no chip in B
-  await seg.locator('button[data-v="1"]').click();
-  await expect(rows).toHaveCount(1);
-  await expect(area).toHaveValue('');
-  await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent: the map view part goes off
+  await expect(area.locator('option:checked')).toHaveText('Everywhere (3)');
   await expect(area).toHaveClass(/on/);
-  await expect(seg.locator('button[data-v="1"]')).not.toHaveClass(/on/);
-  await seg.locator('button[data-v="0"]').click();
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));
+  await expect(vb).toHaveText('In map view (1)');
+  expect((await seg.boundingBox()).height).toBeGreaterThan(20);                 // not squeezed by the list below it
+  await expect(page.locator('#wgp-rl-ivchip')).toBeHidden();                     // no chip in B
+  await vb.click();
+  await expect(rows).toHaveCount(1);
+  await expect(vb).toHaveClass(/on/);
+  await expect(area).not.toHaveClass(/on/);
+  await expect(area.locator('option:checked')).toHaveText('Area…');
+  await area.selectOption('');                                                   // Everywhere, from the dropdown
   await expect(rows).toHaveCount(3);
-  await expect(area).toHaveValue('');
+  await expect(vb).not.toHaveClass(/on/);
+  await expect(area).toHaveClass(/on/);
+  await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent
+  await expect(area).toHaveClass(/on/);
   await page.reload();
   await expect(seg).toBeVisible();                                               // remembered
   await page.locator('#wgp-rl-ab').click();
