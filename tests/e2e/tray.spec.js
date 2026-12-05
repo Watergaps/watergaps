@@ -7,6 +7,13 @@ const { test, expect } = require('@playwright/test');
 const DATA = '/tests/e2e/.fixture/out/';
 const R1 = '1 - 1', R2 = '2 - 1';
 const url = (river, extra = '') => `/?${river ? 'river=' + encodeURIComponent(river) + '&' : ''}rivers=${encodeURIComponent(DATA)}${extra}`;
+// A map move of yours: the page counts only moves that come from your gestures, so hold a small
+// drag on the map around the move.
+async function userMove(page, act) {
+  const vp = page.viewportSize(), x = vp.width - 160, y = 160;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 6, y + 6, { steps: 3 });
+  await act(); await page.waitForTimeout(150); await page.mouse.up();
+}
 
 test.beforeEach(async ({ page }) => {
   // Waiting for the document is enough: each test then waits for what it checks. The
@@ -304,14 +311,13 @@ test('zooming or panning the map zooms the profile to the stretch of the river i
   const x = async () => (await copied(page)).get('x');
   const look = (fromKm, toKm) => page.evaluate(([fromKm, toKm, data]) => fetch(data + 'rivers/r_1_1.json').then((r) => r.json()).then((d) => {
     const at = (km) => { const i = Math.min(d.lon.length - 1, Math.round(km * 1000 / d.station_m)); return ol.proj.fromLonLat([d.lon[i], d.lat[i]]); };
-    if (!window.__later) { const t = Date.now; Date.now = () => t() + 5000; window.__later = 1; }   // past the page's own fit on opening
     map.getView().fit(ol.extent.boundingExtent([at(fromKm), at(toKm)]),
       { padding: [20, 20, document.getElementById('wgp').getBoundingClientRect().height + 20, 20], duration: 0 });
   }), [fromKm, toKm, DATA]);
   await expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);   // the page's own fit, done
-  await look(20, 30);                                                         // you zoom the map in on km 20-30
+  await userMove(page, () => look(20, 30));                                   // you zoom the map in on km 20-30
   await expect.poll(async () => (await x()).split(',').map(Number).map(Math.round)).toEqual([20, 30]);
-  await look(0, 999);                                                         // and out to all of it
+  await userMove(page, () => look(0, 999));                                   // and out to all of it
   await expect(page.locator('#wgp-zall')).toBeDisabled();
 });
 
@@ -379,7 +385,7 @@ test('the list starts longest first; "most watergaps" sorts by their number', as
   const rows = page.locator('#wgp-rl .row[data-i]');
   await expect(rows).toHaveCount(3);
   await expect(page.locator('#wgp-rl-sort')).toHaveValue('km');
-  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+  await expect(page.locator('#wgp-rl-region')).toHaveValue('');
   await expect(rows.first()).toContainText('Down River');                    // 70 km, the longest
   await page.locator('#wgp-rl-sort').selectOption('tds');
   await expect(rows.first()).toContainText('2 TDs');
@@ -387,19 +393,98 @@ test('the list starts longest first; "most watergaps" sorts by their number', as
 
 test('"In map view" lists only the rivers crossing the map, follows your panning, and can be undone', async ({ page }) => {
   await page.goto(url(null, '&list=1'));
-  const rows = page.locator('#wgp-rl .row[data-i]');
+  const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region');
   await expect(rows).toHaveCount(3);
-  await page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); });
-  await page.locator('#wgp-rl-inview').check();
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); }));
+  await area.selectOption('+view');
   await expect(rows).toHaveCount(3);
-  await page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30])));   // far away
+  await userMove(page, () => page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30]))));   // far away
   await expect(rows).toHaveCount(0);
   await expect(page.locator('#wgp-rl-n')).toHaveText('0 of 3');
   const more = page.locator('#wgp-rl [data-act=showall]');
   await expect(more).toContainText('3 more outside the map view');
   await more.click();
   await expect(rows).toHaveCount(3);
-  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+  await expect(area).toHaveValue('');
+});
+
+test('In map view: stepping through the list keeps it; only your own map moves refilter it', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region');
+  await expect(rows).toHaveCount(3);
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); }));
+  await area.selectOption('+view');
+  await expect(rows).toHaveCount(3);
+  const names = await page.locator('#wgp-rl .row[data-i] .nm').allTextContents();
+  await rows.first().click();                                                    // the page zooms the map to it
+  await expect(page.locator('#wgp-rl .row.cur .nm')).toHaveText(names[0]);
+  await page.evaluate(() => map.getView().setZoom(14));                         // a late move of the page's, not yours
+  await page.waitForTimeout(400);
+  await expect(rows).toHaveCount(3);                                             // the list stays
+  await page.keyboard.press(']');
+  await expect(page.locator('#wgp-rl .row.cur .nm')).toHaveText(names[1]);
+  await page.keyboard.press('n');
+  await expect(page.locator('#wgp-rl .row.cur .nm')).toHaveText(names[2]);
+  await expect(rows).toHaveCount(3);
+  await userMove(page, () => page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30]))));   // you move away
+  await expect(rows).toHaveCount(0);
+});
+
+test('A: "In map view" is in the area dropdown with its count, one choice with the areas; a chip offers it after you move the map', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), chip = page.locator('#wgp-rl-ivchip'), area = page.locator('#wgp-rl-region');
+  const viewOpt = area.locator('option[value="+view"]');
+  await expect(rows).toHaveCount(3);
+  await expect(area.locator('option').first()).toHaveText('Everywhere (3)');
+  await expect(viewOpt).toHaveText(/^In map view \(\d+\)$/);                      // the count, from the start
+  await expect(chip).toBeHidden();                                               // not before you move the map
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));   // only the tributary
+  await expect(viewOpt).toHaveText('In map view (1)');
+  await expect(chip).toContainText('List only the 1 river in this map view');
+  await page.locator('#wgp-rl-ivgo').click();
+  await expect(area).toHaveValue('+view');
+  await expect(rows).toHaveCount(1);
+  await expect(chip).toBeHidden();
+  await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent: the map view is off
+  await expect(area).not.toHaveValue('+view');
+  await userMove(page, () => page.evaluate(() => map.getView().setZoom(11.5)));
+  await expect(chip).toBeVisible();                                              // offered again after the next move
+  await page.locator('#wgp-rl-ivx').click();
+  await expect(chip).toBeHidden();
+  await userMove(page, () => page.evaluate(() => map.getView().setZoom(12)));
+  await expect(viewOpt).toHaveText('In map view (1)');                           // the count still follows
+  await expect(chip).toBeHidden();                                               // but no more offers this session
+});
+
+test('prototype A/B: B is a switch, Everywhere | In map view | the area dropdown', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), seg = page.locator('#wgp-rl-ivseg'), area = page.locator('#wgp-rl-region');
+  await expect(rows).toHaveCount(3);
+  await expect(seg).toBeHidden();                                                // A by default
+  await page.locator('#wgp-rl-ab').click();
+  await expect(seg).toBeVisible();
+  await expect(seg.locator('#wgp-rl-region')).toHaveCount(1);                    // the area dropdown is the third part
+  await expect(area.locator('option[value="+view"]')).toHaveCount(0);
+  await expect(seg.locator('button[data-v="0"]')).toHaveText('Everywhere (3)');
+  expect((await seg.boundingBox()).height).toBeGreaterThan(20);                 // not squeezed by the list below it
+  await expect(seg.locator('button[data-v="0"]')).toHaveClass(/on/);
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));
+  await expect(seg.locator('button[data-v="1"]')).toHaveText('In map view (1)');
+  await expect(page.locator('#wgp-rl-ivchip')).toBeHidden();                     // no chip in B
+  await seg.locator('button[data-v="1"]').click();
+  await expect(rows).toHaveCount(1);
+  await expect(area).toHaveValue('');
+  await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent: the map view part goes off
+  await expect(area).toHaveClass(/on/);
+  await expect(seg.locator('button[data-v="1"]')).not.toHaveClass(/on/);
+  await seg.locator('button[data-v="0"]').click();
+  await expect(rows).toHaveCount(3);
+  await expect(area).toHaveValue('');
+  await page.reload();
+  await expect(seg).toBeVisible();                                               // remembered
+  await page.locator('#wgp-rl-ab').click();
+  await expect(page.locator('#wgp-rl .ctl #wgp-rl-region')).toHaveCount(1);       // back in A: after the search box
+  await page.evaluate(() => localStorage.removeItem('wgp-ivui'));
 });
 
 test('zoomed far out only the pour points are drawn; the other layers download afterwards in the background', async ({ page }) => {

@@ -80,8 +80,20 @@
   #wgp-rl .ctl { display:flex; flex-wrap:wrap; gap:6px; padding:6px 8px; border-bottom:1px solid #eee; }
   #wgp-rl .ctl input { flex:1 1 100%; box-sizing:border-box; padding:4px 6px; border:1px solid #ccc; border-radius:3px; font-size:12px; }
   #wgp-rl .ctl select { font-size:11px; padding:2px; border:1px solid #ccc; border-radius:3px; max-width:150px; }
-  #wgp-rl .ctl .inview { display:inline-flex; align-items:center; gap:3px; font-size:11px; color:#333; cursor:pointer; white-space:nowrap; }
-  #wgp-rl .ctl .inview input { margin:0; }
+  /* prototype (temporary): A = checkbox + count + chip, B = the switch */
+  #wgp-rl-ab { font-size:10px !important; font-weight:700; color:#fff !important; background:#8a5cc2 !important; border-radius:3px; padding:1px 5px; }
+  #wgp-rl-ivseg { display:none; flex:0 0 auto; margin:6px 8px 0; border:1px solid #c9d3df; border-radius:6px; overflow:hidden; }
+  #wgp-rl-ivseg button { flex:1 1 0; border:0; background:#fff; padding:5px 6px; font-size:12px; color:#333; cursor:pointer; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #wgp-rl-ivseg button + button { border-left:1px solid #c9d3df; }
+  #wgp-rl-ivseg select { flex:1 1 0; min-width:0; max-width:none; border:0; border-left:1px solid #c9d3df; border-radius:0; background:#fff; padding:5px 4px; font-size:12px; color:#333; cursor:pointer; }
+  #wgp-rl-ivseg button.on, #wgp-rl-ivseg select.on { background:#257de0; color:#fff; font-weight:600; }
+  #wgp-rl-ivseg select option, #wgp-rl-ivseg select optgroup { background:#fff; color:#333; font-weight:400; }
+  #wgp-rl.ivB #wgp-rl-ivseg { display:flex; }
+  #wgp-rl.ivB #wgp-rl-ivchip { display:none !important; }
+  #wgp-rl-ivchip { display:flex; flex:0 0 auto; align-items:center; gap:4px; margin:2px 8px 6px; padding:3px 4px 3px 10px; background:#e8f1fc; border:1px solid #b9d3f3; border-radius:16px; }
+  #wgp-rl-ivchip #wgp-rl-ivgo { flex:1 1 auto; text-align:left; border:0; background:none; color:#1a64b8; font-weight:600; font-size:12px; cursor:pointer; padding:2px 0; }
+  #wgp-rl-ivchip #wgp-rl-ivgo:hover { text-decoration:underline; }
+  #wgp-rl-ivchip .x { flex:0 0 auto; border:0; background:none; color:#57718f; font-size:15px; line-height:1; cursor:pointer; padding:0 6px; }
   #wgp-rl #wgp-rl-region { max-width:170px; }
   #wgp-rl .mini { font-size:11px; padding:1px 6px; border:1px solid #ccc; background:#fff; border-radius:3px; cursor:pointer; }
   #wgp-rl .rows { flex:1 1 auto; min-height:60px; overflow-y:auto; }
@@ -1217,7 +1229,8 @@
   if (!SORTS[RL.st.sort]) RL.st.sort = SORT0;
   if (!LAB) RL.st.lake = '';
   var rl = document.createElement('div'); rl.id = 'wgp-rl';
-  rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
+  rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-ab" data-tip="Prototype (temporary): switch the In map view design between A, In map view in the area dropdown plus a chip after you move the map, and B, a switch at the top of the list: Everywhere, In map view, or an area">A/B</button><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
+    '<div id="wgp-rl-ivseg" role="radiogroup"><button data-v="0" role="radio"></button><button data-v="1" role="radio" data-tip="List only the rivers that cross the part of the map you are looking at. The list follows as you pan and zoom (but not when opening a river moves the map)."></button></div>' +
     '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river or basin (e.g. Mangoky)…">' +
     '<select id="wgp-rl-region" title="Area: which rivers to list"></select>' +
     '<button id="wgp-rl-regshare" class="mini" title="Copy a link to this region (its name and shape), to share it" style="display:none">🔗</button>' +
@@ -1228,12 +1241,12 @@
     '<option value="ns">Sort: north → south</option><option value="we">Sort: west → east</option>' +
     (LAB ? '<optgroup label="Biggest lake first (lab)"><option value="la">Sort: lake area</option><option value="ld">Sort: lake depth</option><option value="lv">Sort: lake volume</option></optgroup>' : '') + '</select>' +
     (LAB ? '<select id="wgp-rl-lake" title="Lab: which lakes count"><option value="">All lakes</option><option value="b">Bounded lakes</option><option value="u">Unbounded lakes</option></select>' : '') +
-    '<label class="inview" title="List only the rivers that cross the part of the map you are looking at. The list follows as you pan and zoom (but not when opening a river moves the map)."><input type="checkbox" id="wgp-rl-inview">In map view</label>' +
     '</div>' +
     '<div class="ctl" id="wgp-rl-drawhint" style="display:none"><span style="flex:1 1 auto">✏ Click on the map to outline the region; <b>double-click</b> to finish.</span><button id="wgp-rl-drawcancel" class="mini">Cancel (Esc)</button></div>' +
     '<div class="ctl" id="wgp-rl-saverow" style="display:none"><span class="k" style="flex:1 1 100%">Name the region you drew:</span>' +
     '<input id="wgp-rl-regname" type="text" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Region name, e.g. Western Madagascar" style="flex:1 1 auto">' +
     '<button id="wgp-rl-regsave" class="mini">Save</button><button id="wgp-rl-regcancel" class="mini">Cancel</button></div>' +
+    '<div id="wgp-rl-ivchip" style="display:none"><button id="wgp-rl-ivgo"></button><button id="wgp-rl-ivx" class="x" title="Don\'t offer this again in this session" aria-label="Dismiss">×</button></div>' +
     '<div class="rows" id="wgp-rl-rows"></div><div class="foot">Click a river to open it. ◀ ▶ in the profile (or the [ ] keys) step through this list.</div>';
   var rlBtn = document.createElement('button'); rlBtn.id = 'wgp-rl-open'; rlBtn.textContent = '☰ Rivers';
   rlBtn.title = 'List the rivers';
@@ -1264,7 +1277,7 @@
     return RL.loading;
   }
   function listed(filters) {
-    var st = filters === false ? { q: RL.st.q, region: '', sort: RL.st.sort } : RL.st, q = searchText(st.q.trim());
+    var st = filters === false ? { q: RL.st.q, region: '', sort: RL.st.sort } : filters || RL.st, q = searchText(st.q.trim());
     var area = areaOf(st.region), v = st.inview ? RL.view : null;
     var out = (RL.rows || []).filter(function (r) {
       if (q && r.hay.indexOf(q) < 0) return false;
@@ -1396,7 +1409,11 @@
     var opt = function (v, label, c) { return '<option value="' + esc(v) + '">' + esc(label) + (c != null ? ' (' + c.toLocaleString() + ')' : '') + '</option>'; };
     var conts = {};
     rows.forEach(function (r) { var c = CONT[r.cont] || r.cont; if (c) conts[c] = 1; });
-    var html = opt('', 'All rivers', rows.length) +
+    // where the rivers come from: one choice. A (prototype): Everywhere, In map view, then the
+    // areas, all in this dropdown; B: Everywhere and In map view are the switch's first two
+    // parts and this dropdown, its third, holds the areas.
+    var B = rl.classList.contains('ivB');
+    var html = (B ? '<option value="">Area…</option>' : opt('', 'Everywhere', rows.length) + opt('+view', 'In map view', viewCount())) +
       '<optgroup label="Your regions">' + getRegions().map(function (g) { return opt('r:' + g.name, g.name, count(function (r) { return inRegion(r, g); })); }).join('') +
       opt('+draw', '✏ Draw a region…') + '</optgroup>' +
       '<optgroup label="Continents">' + Object.keys(conts).sort().map(function (c) { return opt('c:' + c, c, count(function (r) { return (CONT[r.cont] || r.cont) === c; })); }).join('') + '</optgroup>';
@@ -1404,13 +1421,17 @@
     sel.innerHTML = html;
     sel.value = RL.st.region;
     if (sel.value !== RL.st.region) { RL.st.region = ''; sel.value = ''; }
+    if (!B && RL.st.inview) sel.value = '+view';
+    sel.classList.toggle('on', B && !!RL.st.region);
     document.getElementById('wgp-rl-regdel').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
     document.getElementById('wgp-rl-regshare').style.display = /^r:/.test(RL.st.region) ? '' : 'none';
   }
   function chooseArea(v) {
     var sel = document.getElementById('wgp-rl-region');
-    if (v === '+draw') { sel.value = RL.st.region; startDraw(); return; }
+    if (v === '+draw') { sel.value = RL.st.inview && sel.querySelector('option[value="+view"]') ? '+view' : RL.st.region; startDraw(); return; }
     stopDraw();
+    if (v === '+view') { RL.st.inview = true; RL.st.region = ''; RL.view = mapView(); v = ''; }
+    else RL.st.inview = false;
     RL.st.region = v;
     var a = areaOf(v); if (a && a.box) fitBox(a.box);
     showRegionOutline(a && a.region);
@@ -1483,6 +1504,27 @@
       else if (bot > box.scrollTop + box.clientHeight) box.scrollTop = bot - box.clientHeight;
     }
     paintRows(true);
+    inviewHint();
+  }
+  // How many rivers cross the map view, on the "In map view" choice (A: in the dropdown, B: on
+  // the switch); and in A, after you move the map yourself with it off, a chip offering it.
+  var ivChipOff = (function () { try { return sessionStorage.getItem('wgp-ivchip-off') === '1'; } catch (e) { return false; } })(), ivMoved = false;
+  function viewCount() {
+    if (!RL.rows || !RL.view) return null;
+    var n = 0; RL.rows.forEach(function (r) { if (C.inView(r, RL.view)) n++; }); return n;
+  }
+  function inviewHint() {
+    var chip = document.getElementById('wgp-rl-ivchip'), n = viewCount();
+    if (!chip || !RL.rows) return;
+    var all = RL.rows.length, lab = 'In map view' + (n == null ? '' : ' (' + n.toLocaleString() + ')');
+    var o = document.querySelector('#wgp-rl-region option[value="+view"]'); if (o) o.textContent = lab;
+    var seg = document.querySelectorAll('#wgp-rl-ivseg button'), ev = !RL.st.inview && !RL.st.region;
+    seg[0].textContent = 'Everywhere (' + all.toLocaleString() + ')'; seg[1].textContent = lab;
+    seg[0].classList.toggle('on', ev); seg[1].classList.toggle('on', !!RL.st.inview);
+    seg[0].setAttribute('aria-checked', String(ev)); seg[1].setAttribute('aria-checked', String(!!RL.st.inview));
+    var offer = n != null && ivMoved && !ivChipOff && !RL.st.inview && n > 0 && n < all && !rl.classList.contains('ivB');
+    chip.style.display = offer ? 'flex' : 'none';
+    if (offer) document.getElementById('wgp-rl-ivgo').textContent = '📍 List only the ' + n.toLocaleString() + ' river' + (n === 1 ? '' : 's') + ' in this map view';
   }
   // The river list is a column docked on the left, below the title box; the map (and the
   // tray inside it) moves over to make room.
@@ -1562,7 +1604,7 @@
   document.getElementById('wgp-next').addEventListener('click', function () { step(1); });
   document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
     if (ev.target.closest('[data-act=showall]')) {
-      RL.st.region = ''; RL.st.inview = false; rlInview.checked = false; showRegionOutline(null);
+      RL.st.region = ''; RL.st.inview = false; showRegionOutline(null);
       renderAreaOptions(); saveListState(); renderList(); syncList(true); return;
     }
     var row = ev.target.closest('.row[data-i]');
@@ -1579,31 +1621,77 @@
     rlT = setTimeout(function () { RL.st.q = rlQ.value; renderList(); syncList(true); }, 150);
   });
   // ---- In map view: the list keeps to the rivers crossing what the map shows. It follows your
-  // own panning and zooming; moves the page makes itself (opening a river, choosing an area) are
-  // left out, or ◀ ▶ would reshuffle the list under you.
-  var rlInview = document.getElementById('wgp-rl-inview'), ourMoveUntil = 0;
-  function ourMove() { ourMoveUntil = Date.now() + 1500; }
+  // own panning and zooming, and only that: a move counts as yours when it comes from a drag, a
+  // pinch, the wheel, a double-click, the + / − buttons or the arrow keys on the map. Moves the
+  // page makes itself (opening a river, ◀ ▶ / N P / [ ], choosing an area, the panels resizing
+  // the map) never refilter it, or stepping would reshuffle the list under you. The profile's
+  // zoom to the stretch in view follows the same rule.
+  var gestureAt = 0, pressAt = null, dragged = false;
+  function markGesture() { gestureAt = Date.now(); }
+  function userMoving() { return dragged || Date.now() - gestureAt < 1500; }
+  function watchGestures() {
+    var vp = map.getViewport(), el = map.getTargetElement();
+    vp.addEventListener('pointerdown', function (e) { pressAt = [e.clientX, e.clientY]; dragged = false; }, true);
+    vp.addEventListener('pointermove', function (e) {
+      if (pressAt && e.buttons && Math.abs(e.clientX - pressAt[0]) + Math.abs(e.clientY - pressAt[1]) > 3) { dragged = true; markGesture(); }
+    }, true);
+    window.addEventListener('pointerup', function () { if (dragged) markGesture(); pressAt = null; dragged = false; }, true);
+    window.addEventListener('pointercancel', function () { pressAt = null; dragged = false; }, true);
+    vp.addEventListener('wheel', markGesture, { capture: true, passive: true });
+    vp.addEventListener('dblclick', markGesture, true);
+    vp.addEventListener('click', function (e) { if (e.target.closest('.ol-zoom, .ol-zoom-extent, .ol-rotate')) markGesture(); }, true);
+    document.addEventListener('keydown', function (e) {
+      if (el && el.contains(e.target) && /^(Arrow(Up|Down|Left|Right)|\+|-|=)$/.test(e.key)) markGesture();
+    }, true);
+  }
+  function ourMove() { gestureAt = 0; dragged = false; }   // the page is moving the map: not yours
+  if (RL.st.inview && RL.st.region) RL.st.inview = false;   // from before they were one choice
   function mapView() {
     if (typeof map === 'undefined' || !map.getView || !map.getSize()) return null;
     var e = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
     return C.viewBox(e[0], e[1], e[2], e[3]);
   }
-  rlInview.checked = !!RL.st.inview;
-  rlInview.addEventListener('change', function () {
-    RL.st.inview = rlInview.checked; if (RL.st.inview) RL.view = mapView();
-    saveListState(); renderList(); syncList(true);
+  // prototype (temporary): A/B between the two In map view designs, remembered in this browser
+  var ivB = (function () { try { return localStorage.getItem('wgp-ivui') === 'B'; } catch (e) { return false; } })();
+  // B moves the area dropdown into the switch, as its third part; A puts it back after the search box
+  function placeArea() {
+    rl.classList.toggle('ivB', ivB);
+    var sel = document.getElementById('wgp-rl-region');
+    if (ivB) document.getElementById('wgp-rl-ivseg').appendChild(sel);
+    else document.getElementById('wgp-rl-q').insertAdjacentElement('afterend', sel);
+    renderAreaOptions(); inviewHint();
+  }
+  placeArea();
+  document.getElementById('wgp-rl-ab').addEventListener('click', function () {
+    ivB = !ivB; try { localStorage.setItem('wgp-ivui', ivB ? 'B' : 'A'); } catch (e) {}
+    placeArea();
+    toast('In map view: design ' + (ivB ? 'B, the switch' : 'A, the dropdown and the chip'));
+  });
+  document.getElementById('wgp-rl-ivseg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    chooseArea(b.dataset.v === '1' ? '+view' : '');
+  });
+  document.getElementById('wgp-rl-ivgo').addEventListener('click', function () { chooseArea('+view'); });
+  document.getElementById('wgp-rl-ivx').addEventListener('click', function () {
+    ivChipOff = true; try { sessionStorage.setItem('wgp-ivchip-off', '1'); } catch (e) {}
+    inviewHint();
   });
   var ivTries = 0, ivT = setInterval(function () {
     if (typeof map === 'undefined' || !map.on || !map.getSize()) { if (++ivTries > 100) clearInterval(ivT); return; }
     clearInterval(ivT);
-    RL.view = mapView();
+    RL.view = mapView(); watchGestures();
     map.on('moveend', function () {
-      if (Date.now() < ourMoveUntil) return;
+      if (!userMoving()) {
+        // not yours: with In map view on, the list (and its count) keeps the view you chose;
+        // off, the count follows every move
+        if (!RL.st.inview) { RL.view = mapView(); inviewHint(); }
+        return;
+      }
       viewFromMap();
-      RL.view = mapView();
-      if (RL.st.inview && RL.rows) { renderList(); syncList(true); }
+      RL.view = mapView(); ivMoved = true;
+      if (RL.st.inview && RL.rows) { renderList(); syncList(true); } else inviewHint();
     });
-    if (RL.st.inview && RL.rows) { renderList(); syncList(true); }
+    if (RL.st.inview && RL.rows) { renderList(); syncList(true); } else inviewHint();
   }, 200);
   var rlSort = document.getElementById('wgp-rl-sort');
   rlSort.value = RL.st.sort;
