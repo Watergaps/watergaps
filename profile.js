@@ -793,9 +793,22 @@
     var lo = Infinity, hi = -Infinity;
     for (var i = i0; i <= i1; i++) if (BED[i] != null) { lo = Math.min(lo, BED[i]); hi = Math.max(hi, BED[i]); }
     if (!isFinite(lo)) { lo = 0; hi = 10; }
-    // the swath average elevation (wgp-core landLine), the segments in view
-    var LAND = C.landLine(D).filter(function (q) { return q.to >= view[0] && q.from <= view[1]; });
-    LAND.forEach(function (q) { if (q.z != null) { hi = Math.max(hi, q.z); lo = Math.min(lo, q.z); } });
+    // the swath average elevation (wgp-core landLine): the segments in view and one more on each
+    // side, so the line runs to the edges (clipped there) even when the view is inside one
+    // segment; the height scale takes the line where it is in view (at the edges, interpolated)
+    var ALL = C.landLine(D), ia = ALL.findIndex(function (q) { return q.to >= view[0]; }), ib = -1;
+    ALL.forEach(function (q, k) { if (q.from <= view[1]) ib = k; });
+    var LAND = ia < 0 || ib < ia ? [] : ALL.slice(Math.max(0, ia - 1), ib + 2);
+    var landAt = function (km) {        // the line's height at km (between two midpoints); null: none
+      for (var k = 1; k < LAND.length; k++) {
+        var p0 = LAND[k - 1], p1 = LAND[k];
+        if (p0.s <= km && km <= p1.s) return p0.z == null || p1.z == null ? null : p0.z + (p1.z - p0.z) * (km - p0.s) / (p1.s - p0.s || 1);
+      }
+      return null;
+    };
+    LAND.concat([{ s: view[0], z: landAt(view[0]) }, { s: view[1], z: landAt(view[1]) }]).forEach(function (q) {
+      if (q.z != null && q.s >= view[0] && q.s <= view[1]) { hi = Math.max(hi, q.z); lo = Math.min(lo, q.z); }
+    });
     hi = Math.max(hi, sea.level, labTop(), riseTop());
     var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
     X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };

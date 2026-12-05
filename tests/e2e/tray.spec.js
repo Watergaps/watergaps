@@ -305,6 +305,15 @@ test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, �
   expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor
 });
 
+test('the swath average line stays when the profile is zoomed inside one segment', async ({ page }) => {
+  await page.goto(url(R1));                                                     // 10 km segments
+  const pts = () => page.evaluate(() => { const e = document.querySelector('#wgp-prof .wgp-land'); return e ? e.getAttribute('d').split(/[ML]/).length - 1 : 0; });
+  await expect.poll(pts).toBeGreaterThan(2);
+  for (let i = 0; i < 4; i++) await page.locator('#wgp-zin').click();           // 70 km -> under 5 km: inside one segment
+  await expect(page.locator('#wgp-prof text', { hasText: /\.\d km$|\d km$/ }).first()).toBeVisible();
+  expect(await pts()).toBeGreaterThanOrEqual(2);                               // still a line, run to the edges
+});
+
 test('zooming or panning the map zooms the profile to the stretch of the river in view', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
