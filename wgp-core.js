@@ -114,6 +114,15 @@
   // (~450 m cells), far too coarse for a river bed. Only the relative elevation is the dataset's.
   function landLine(d) {
     var S = d.s_km, B = d.bed;
+    if (!hasRel(d.td) && d.swath && d.swath.z) {
+      // ours (pipeline swath.py), for rivers the dataset has no relative elevation for: the
+      // average ground itself, every step_km from the source (the last at the river's end)
+      var st = d.swath.step_km || 1, len = d.summary && d.summary.len_km, n = d.swath.z.length;
+      return d.swath.z.map(function (z, k) {
+        var sk = k === n - 1 && len != null ? len : k * st;
+        return { s: sk, z: z, from: Math.max(0, sk - st / 2), to: sk + st / 2, ours: true };
+      });
+    }
     var near = function (s) { var lo = 0, hi = S.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; } return (s - S[lo] < S[hi] - s) ? lo : hi; };
     return segments(d.td, d.summary && d.summary.len_km).map(function (g) {
       var q = { s: (g.from + g.to) / 2, z: null, from: g.from, to: g.to }, v = [];
@@ -124,6 +133,20 @@
       q.z = v[v.length >> 1] + g.rel;
       return q;
     });
+  }
+  function hasRel(td) { return !!(td && td.rel && td.rel.some(function (v) { return v != null; })); }
+  // Is there a swath line, and whose: 'dataset' (Lee 2026's relative elevation), 'ours'
+  // (computed, where the dataset has none), or null.
+  function swathSource(d) { return hasRel(d && d.td) ? 'dataset' : d && d.swath && d.swath.z && d.swath.z.some(function (v) { return v != null; }) ? 'ours' : null; }
+  // Our swath line's height at km s (between its points), or null.
+  function swathAt(d, s) {
+    if (swathSource(d) !== 'ours') return null;
+    var L = landLine(d);
+    for (var k = 1; k < L.length; k++) {
+      var a = L[k - 1], b = L[k];
+      if (a.s <= s && s <= b.s) return a.z == null || b.z == null ? null : a.z + (b.z - a.z) * (s - a.s) / (b.s - a.s || 1);
+    }
+    return null;
   }
   // The sea-level slider's top: the highest of the river bed (the pipeline's summary.top) and
   // the land-around line.
@@ -553,7 +576,7 @@
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
     smoothBed: smoothBed, fallingFit: fallingFit,
-    segments: segments, landLine: landLine, landTop: landTop, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
+    segments: segments, landLine: landLine, swathSource: swathSource, swathAt: swathAt, landTop: landTop, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
     viewBox: viewBox, inView: inView, nameRank: nameRank,

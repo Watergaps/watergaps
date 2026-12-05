@@ -42,11 +42,13 @@ both sides anywhere along it.
     the map (above the tray): all of it in view, the whole profile; none of it, the profile stays.
     The page's own map moves (fitting the map to the profile) don't count;
   - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a hollow red ring on the bed
-    ("Pour point (approx.)": the dataset's pour points can be 10 km or more off), and where the
-    dataset has them (2,916 rivers), the **swath average elevation**: per segment, the river bed
-    plus its relative elevation (the average ground in a 20 km circle, 10 km on 5 km-spaced
-    streams, above the river). On one height scale with the bed; drawn over the river and the
-    sea, so where the swath is lower than the river (negative relative elevation) it shows;
+    ("Pour point (approx.)": the dataset's pour points can be 10 km or more off), and the
+    **swath average elevation**: the average ground in a 20 km circle around the river. Where
+    the dataset has it (2,916 rivers, about 200 km and longer), per 10 km segment: the river
+    bed plus the dataset's relative elevation. For the other 2,280 rivers the pipeline computes
+    it by the same method (`swath.py`: Copernicus averaged to ~900 m, every km), which matches
+    the dataset's to within ~2 m where both exist. On one height scale with the bed; drawn over
+    the river and the sea, so where the swath is lower than the river it shows;
   - a **Notes** tab: the data's quirks in plain words (HydroSHEDS lines, the elevation data,
     gorges narrower than it, the smoothed bed, negative relative elevation, approximate pour
     points, segment positions on a traced river). The same text for every river;

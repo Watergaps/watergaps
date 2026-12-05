@@ -116,6 +116,20 @@ test('the land around: the bed\'s median along each segment plus its relative el
   assert.equal(C.landTop({ s_km: [0, 1], bed: [10, 5], summary: { len_km: 1, top: 10 } }), 10);   // no segments: the bed
 });
 
+test('our swath line where the dataset has none: every km to the end, its height between points, whose it is', () => {
+  const d = { s_km: [0, 1, 2, 2.5], bed: [300, 290, 280, 275], summary: { len_km: 2.5, top: 300 },
+    td: { seg_km: 10, rel: [null], tr: [0] }, swath: { step_km: 1, d_km: 20, z: [400, 380, 360, 350] } };
+  assert.deepEqual(C.landLine(d).map(q => [q.s, q.z]), [[0, 400], [1, 380], [2, 360], [2.5, 350]]);   // the last at the river's end
+  assert.equal(C.swathSource(d), 'ours');
+  assert.equal(C.swathAt(d, 1.5), 370);
+  assert.equal(C.landTop(d), 400);                                                   // the slider reaches it
+  const theirs = { ...d, td: { seg_km: 10, rel: [50], tr: [0] } };                    // the dataset's numbers win
+  assert.equal(C.swathSource(theirs), 'dataset');
+  assert.equal(C.swathAt(theirs, 1.5), null);
+  assert.equal(C.landLine(theirs).length, 1);
+  assert.equal(C.swathSource({ ...d, swath: undefined }), null);
+});
+
 // a river falling 2 m a station, with DEM noise, a 2-station spike (+60, +40 m) and a 150 m pit
 const NOISY = () => { const b = Array.from({ length: 40 }, (_, i) => 1000 - 2 * i + (i % 3 - 1) * 1.5); b[12] += 60; b[13] += 40; b[25] -= 150; return b; };
 

@@ -312,7 +312,7 @@
       <p><b>Elevation data.</b> Outside the United States: Copernicus GLO-30, a 30 m surface model. It measures the top of whatever is there, so forest and buildings add metres. A few areas are read at about 120 m. In the United States: USGS 3DEP, about 10 m, bare earth. The data used is named under each profile.</p>
       <p><b>Narrow gorges.</b> A gorge narrower than the data's cells (a slot a few metres wide in rock) can read as a solid wall across the valley. Where the river has to pass through such a wall, its trace cuts through, and the bed is drawn as a straight line across.</p>
       <p><b>The river bed.</b> The elevation data reads high in places (trees, bridges, buildings, narrow gorges), and a river never runs uphill. The bed drawn is the closest line to the data that never rises, following its lower values, lightly smoothed. Rapids and small steps are smoothed out; waterfalls and lakes remain.</p>
-      <p><b>Swath average elevation.</b> The average elevation of a swath 20 km wide centred on the river (10 km on smaller streams), per segment of the river, from the dataset's relative elevation, drawn above our river bed. Only rivers the dataset divides into segments have it (about 200 km long or more). Where the dataset's relative elevation is negative the line falls below the river bed. That usually comes from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than our river bed.</p>
+      <p><b>Swath average elevation.</b> The average elevation of a swath 20 km wide centred on the river. For rivers of about 200 km and longer it comes from the dataset: per 10 km segment, its relative elevation, drawn above our river bed. The dataset has none for shorter rivers, so for those it is computed here by the same method, from the elevation data averaged to about 900 m cells, every km along the river; where both exist the two agree to within a few metres. Where the dataset's relative elevation is negative the line falls below the river bed. That usually comes from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than our river bed.</p>
       <p><b>Pour points.</b> Approximate: placed by the dataset, sometimes 10 km or more from where the river actually enters the transverse drainage.</p>
       <p><b>Segments along the river.</b> The dataset measures its segments along its own line. On the traced river they are placed by location, so their kilometres can shift a little against the dataset's.</p>
     </div>
@@ -640,10 +640,12 @@
   // ------------------------------------------------------------ drawing
   function drawAll() { drawProfile(); legend(); }
   function legend() {
-    var td = D && D.td, rel = td && td.rel, reaches = td && td.reaches && td.reaches.length;
+    var td = D && D.td, sw = C.swathSource(D), reaches = td && td.reaches && td.reaches.length;
     document.getElementById('wgp-legend').innerHTML = '<span data-tip="The river\'s bed from its source (left) to its mouth (right): the lowest ground within 90 m of the river, every 200 m or so, from the elevation data named under the chart. Smoothed so it never runs uphill (see Notes).">' +
       '<i style="background:' + V('--river') + ';box-shadow:inset 0 2px 0 ' + BED_LINE + '"></i>River bed</span>' +
-      (rel ? '<span data-tip="The average elevation of a swath 20 km wide centred on the river (10 km on smaller streams), per segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the swath is lower than the river (see Notes).">' +
+      (sw ? '<span data-tip="' + (sw === 'dataset'
+        ? 'The average elevation of a swath 20 km wide centred on the river, per 10 km segment of the river: the river bed plus the dataset\'s relative elevation there. Below the bed where the swath is lower than the river (see Notes).'
+        : 'The average elevation of a swath 20 km wide centred on the river, every km. The dataset has none for this river (it covers rivers of about 200 km and longer), so it is computed here from the elevation data by the dataset\'s method (see Notes).') + '">' +
              '<i style="background:' + LAND_LINE + ';height:2px;vertical-align:3px"></i>Swath average elevation</span>' : '') +
       (reaches ? '<span data-tip="The stretch of the river the dataset identifies as a transverse drainage: where the river cuts across a ridge or mountain range instead of flowing around it. Red along the bed, the ground under it shaded; its ID is above the chart.">' +
                  '<i style="background:' + TD_TINT + ';box-shadow:inset 0 3px 0 ' + TD_RED + '"></i>TD reach</span>' +
@@ -666,6 +668,8 @@
   function tipAt(i) {
     var b = D.bed[i], dd = b == null ? null : sea.level - b, s = D.s_km[i];
     var seg = C.segmentAt(D.td, s, D.summary.len_km), reach = C.reachAt(D.td, s);
+    var sz = C.swathAt(D, s);                       // ours: the line minus the bed here
+    if ((!seg || seg.rel == null) && sz != null && b != null) seg = { rel: Math.round(sz - b), tr: false };
     var span = view[1] - view[0], pp = D.td && (D.td.reaches || []).find(function (r) { return r.pp != null && Math.abs(r.pp - s) <= span / 150; });
     return '<b>km ' + s.toFixed(1) + '</b> from the source<br><span class="k">River bed</span> ' + fmt(b) + ' asl' +
       (dd == null ? '' : '<br>' + (dd > 0 ? '<span class="k">Under the sea by</span> ' + fmt(dd) : '<span class="k">Above the sea by</span> ' + fmt(-dd))) +

@@ -89,6 +89,14 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   minus the river's height there) and whether it is transverse. This needs no terrain: every
   run adds it to all profiles after computing, rewriting only those whose TDs changed, so an
   update to these files never recomputes a river.
+- Each profile the dataset gives no relative elevation for (2,280 rivers, those under about
+  200 km) gets our own `swath` block (`swath.py`): `{step_km: 1, d_km: 20, z: [m, …]}`, the
+  average ground in a circle 20 km across around a point every km along the river, from
+  Copernicus averaged to ~900 m cells (`dem_lowres/120`; open sea left out). Absolute heights,
+  not relative to the bed. Checked against the dataset where it has numbers: 2.0 m median
+  difference over 19,202 segments (a 40 km or 10 km circle is 16–19 m off, so 20 km is the
+  diameter). Runs after the TDs on every `rivers` run, redone only where the line or the
+  method changed; `wgprofile swath` runs it alone on the profiles already in `out_rivers/`.
 - `rivers.json`: one summary row per river (~1.4 MB for 5,196), loaded only when the list is
   opened (or ◀ ▶ used). With each river's extent (`bb`, for "In map view"). Rows are rebuilt
   from the profiles on every run, so a new field needs no recompute.

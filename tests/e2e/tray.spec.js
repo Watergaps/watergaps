@@ -1,5 +1,5 @@
 // The river profile tray and the river list, end to end in a real browser (fresh
-// profile per test). Data: the synthetic fixture (make_fixture.py): Down River (70 km,
+// profile per test). Data: the synthetic fixture (make_fixture.py): Down River (71 km,
 // falling east), Backwards (drawn mouth first in the layer) and a tributary of Down
 // River that ends inland.
 const { test, expect } = require('@playwright/test');
@@ -40,7 +40,7 @@ const copied = async (page) => {
 test('a river opens with its whole profile and summary', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toHaveText('Down River');
-  await expect(sub(page)).toContainText('70 km, from');
+  await expect(sub(page)).toContainText('71 km, from');
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   for (const gone of ['#wgp-xs', '#wgp-strip']) await expect(page.locator(gone)).toHaveCount(0);   // no cross-section
@@ -59,7 +59,7 @@ test('the river list: every river with its summary, search and sorts', async ({ 
   const rows = page.locator('#wgp-rl .row[data-i]');
   await expect(rows).toHaveCount(3);
   const down = rows.filter({ hasText: 'Down River' }).first();
-  await expect(down).toContainText('70 km');
+  await expect(down).toContainText('71 km');
   await expect(down).toContainText('↓356 m');
   await expect(down).toContainText('2 TDs');
   await expect(down).not.toContainText('m/km');                      // the row: length, drop and TDs only;
@@ -303,6 +303,19 @@ test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, �
   await page.locator('#wgp-zin').click(); await page.locator('#wgp-zall').click();
   await expect(hint).toHaveText('Drag over the chart to zoom');
   expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor
+});
+
+test('a river the dataset has no relative elevation for gets our swath line, every km, and its hover', async ({ page }) => {
+  await page.goto(url(R2));
+  const leg = page.locator('#wgp-legend [data-tip*="computed here"]');
+  await expect(leg).toContainText('Swath average elevation');
+  const pts = () => page.evaluate(() => { const e = document.querySelector('#wgp-prof .wgp-land'); return e ? e.getAttribute('d').split(/[ML]/).length - 1 : 0; });
+  await expect.poll(pts).toBeGreaterThan(30);                                    // a point every km of 39
+  const box = await page.locator('#wgp-prof').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator('#wgp-tip')).toContainText(/Swath average [+−][\d,]+ m (above|below) the river/);
+  await page.goto(url(R1));                                                      // the dataset's own: its tip says so
+  await expect(page.locator('#wgp-legend [data-tip*="relative elevation there"]')).toContainText('Swath average elevation');
 });
 
 test('the swath average line stays when the profile is zoomed inside one segment', async ({ page }) => {

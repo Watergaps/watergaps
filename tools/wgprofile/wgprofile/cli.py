@@ -445,6 +445,7 @@ def cmd_rivers(a):
             if k % 500 == 0:
                 _write_index(out, idx)                       # progress survives an interrupted run
         tdblocks = _annotate(out, idx, lay)
+        _swath(out, idx, a.data)
         _write_index(out, idx)
         log(f"rivers: done in {(time.time() - t0) / 60:.1f} min: {len(todo) - err} computed, {err} errors; "
             f"rivers.json lists {len(idx):,}")
@@ -452,6 +453,46 @@ def cmd_rivers(a):
             err += _lakes_stage(a, [r["id"] for r in recs if r["id"] in idx], idx, tdblocks)
         if err:
             sys.exit(2)
+
+
+def _swath(out: Path, idx: dict, data: Path) -> None:
+    """Our swath average line (swath.py) on every profile the dataset gives no relative
+    elevation for. Needs only the river's line, not its bed, and is redone only where the line
+    or the method changed, so it runs over all of them each time (after _annotate, which says
+    which profiles have the dataset's numbers)."""
+    from . import swath
+    from .biglake import LowRes
+    from .dem import TileStore
+    low = LowRes(TileStore(data, log=lambda *a: None), data, log=log)
+    changed, ours, t0 = 0, 0, time.time()
+    for k, (i, e) in enumerate(sorted(idx.items()), 1):
+        f = out / "rivers" / f"{e['slug']}.json"
+        if not f.exists():
+            continue
+        prof = json.loads(f.read_text())
+        if swath.add(prof, low):
+            text = json.dumps(prof, separators=(",", ":"), allow_nan=False)
+            write_atomic(f, text)
+            e["sha"] = _sha(text.encode())
+            changed += 1
+        ours += "swath" in prof
+        if k % 500 == 0:
+            log(f"  swath: {k:,}/{len(idx):,} profiles, {changed:,} updated ({time.time() - t0:.0f}s)")
+    log(f"rivers: our swath average line: on {ours:,} profiles (the dataset has none for them), "
+        f"{changed:,} updated in {(time.time() - t0) / 60:.1f} min")
+
+
+def cmd_swath(a):
+    """Only the swath pass (swath.py), over the profiles already in out/: nothing is recomputed."""
+    out = a.out
+    if not (out / INDEX).exists():                           # rebuilding it needs the dataset's river list, and
+        sys.exit(f"no {INDEX} in {out}: run `wgprofile rivers` first")   # would remove profiles not on it
+    with RunLock(a.data):
+        idx = _load_index(out, {})
+        if not idx:
+            sys.exit(f"no profiles in {out}")
+        _swath(out, idx, a.data)
+        _write_index(out, idx)
 
 
 LAKE_INDEX = ".index.json"   # out_lakes/: {TD id: {f: file stem, h: inputs hash, sha: profile's}}
@@ -674,6 +715,7 @@ def main(argv=None):
                    help="also the lake pass (lakewin.py): the flood test around each TD's pour point and the pour points "
                         "it discovers, for the page's lab view (?lab=1). Slow: hours for the world")
     s.add_argument("--lakes-out", type=Path, default=HERE / "out_lakes", help="where the lake pass writes (default out_lakes/)")
+    sub.add_parser("swath", help="only our swath average line, on the profiles already computed (swath.py)")
     s = sub.add_parser("push")
     s.add_argument("remote")
     s.add_argument("--dry-run", action="store_true")
@@ -684,13 +726,13 @@ def main(argv=None):
     a.data_given = a.data is not None
     if a.data is None:
         a.data = default_data()
-    if a.cmd == "rivers":
+    if a.cmd in ("rivers", "swath"):
         check_data(a)
     import signal
     import threading
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, _on_sigterm)
-    {"rivers": cmd_rivers, "push": cmd_push}[a.cmd](a)
+    {"rivers": cmd_rivers, "swath": cmd_swath, "push": cmd_push}[a.cmd](a)
 
 
 if __name__ == "__main__":
