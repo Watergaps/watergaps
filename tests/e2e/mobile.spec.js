@@ -29,7 +29,7 @@ test.describe('phone', () => {
 
   test('the tray fits the screen: every control on it, the profile wide, the rest in the ⋯ menu', async ({ page }) => {
     await page.goto(url(R1));
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);   // no sideways scrolling
     for (const id of ['#wgp-prev', '#wgp-next', '#wgp-listbtn', '#wgp-more', '#wgp-close']) {
       const b = await box(page, id);
@@ -58,14 +58,14 @@ test.describe('phone', () => {
 
   test('Profile, Details and Notes only: no cross-section anywhere', async ({ page }) => {
     await page.goto(url(R1));
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
     await expect(page.locator('#wgp-tabs button')).toHaveText(['📈Profile', '📋Details', '📝Notes']);
     for (const gone of ['#wgp-xs', '#wgp-strip', '#wgp-menu-xs']) await expect(page.locator(gone)).toHaveCount(0);
   });
 
   test('a finger reads the profile, two fingers zoom it, a double-tap shows the whole river', async ({ page }) => {
     await page.goto(url(R1));
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
     await touch(page, 'pointerdown', [[1, 0.3]]);
     await touch(page, 'pointermove', [[1, 0.5]]);
     await touch(page, 'pointerup', [[1, 0.5]]);
@@ -93,12 +93,12 @@ test.describe('phone', () => {
     await page.locator('#wgp-rl-rows .row[data-i]').first().click();
     await expect(page.locator('#wgp-rl')).toBeHidden();
     await expect(page.locator('#wgp')).toHaveClass(/open/);
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
   });
 
   test('the tray\'s handle: a drag resizes it, a tap does nothing', async ({ page }) => {
     await page.goto(url(R1));
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
     const h = async () => (await box(page, '#wgp')).height;
     const h0 = await h();
         // a finger on the handle: touch events (what the handle listens to for a finger)
@@ -123,12 +123,20 @@ test.describe('phone', () => {
     await expect.poll(h).toBeGreaterThan(h1 + 80);
   });
 
-  test('the profile takes about a sixth of the screen; nothing in the tray is selected by a long press', async ({ page }) => {
-    await page.goto(url(R1));
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  test('layout A: the profile takes about a sixth of the screen; B: two charts stacked in a taller tray; the layers panel starts folded', async ({ page }) => {
+    await page.goto(url(R1, '&ab=a'));
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
+    await expect(page.locator('.layer-switcher .panel')).toBeHidden();            // a phone: folded, not over the map
     const p = await box(page, '#wgp-prof'), t = await box(page, '#wgp');
     expect(p.height).toBeGreaterThan(664 * 0.12); expect(p.height).toBeLessThan(664 * 0.22);
     expect(t.height).toBeLessThan(664 * 0.36);
+    await page.locator('#wgp-more').click();
+    await page.locator('#wgp-menu-ab button[data-v=b]').click();                    // the layout: in the ⋯ menu
+    await expect(page.locator('#wgp-rel .wgp-bar').first()).toBeVisible();
+    const p2 = await box(page, '#wgp-prof'), r2 = await box(page, '#wgp-rel'), t2 = await box(page, '#wgp');
+    expect(r2.y).toBeGreaterThan(p2.y + p2.height - 2);                              // stacked
+    expect(Math.min(p2.height, r2.height)).toBeGreaterThan(80);
+    expect(t2.height).toBeLessThan(664 * 0.52);
     // a long press selects nothing (the handle and the chart are dragged, not selected)
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('wgp-resize')).webkitUserSelect || getComputedStyle(document.getElementById('wgp-resize')).userSelect)).toBe('none');
   });
@@ -136,7 +144,7 @@ test.describe('phone', () => {
 
 test('closing the tray leaves the river marked on the map, until another opens', async ({ page }) => {
   await page.goto(url(R1));
-  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
   const marked = () => page.evaluate(() => map.getLayers().getArray().filter((l) => l.getZIndex && l.getZIndex() === 0.5).map((l) => l.getSource().getFeatures().length)[0]);
   expect(await marked()).toBe(1);
   await page.locator('#wgp-close').click();
@@ -167,7 +175,7 @@ test.describe('tablet', () => {
 
   test('keeps the desktop layout, with the touch gestures', async ({ page }) => {
     await page.goto(url(R1));
-    await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
     await expect(page.locator('#wgp-share')).toBeVisible();
     await expect(page.locator('#wgp-more')).toBeHidden();
     await expect(page.locator('#wgp .side')).toBeHidden();              // no side column outside the lab

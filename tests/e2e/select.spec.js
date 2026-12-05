@@ -107,12 +107,11 @@ test('the tab you chose is kept: another TD (or a visit later) opens on it, at t
   await expect.poll(h).toBeGreaterThan(h1 - 30);
 });
 
-test('the layers panel: in line with the search, above everything when open, closed by a click elsewhere or Esc', async ({ page }) => {
+test('the layers panel: open at the start, in line with the search, above everything, closed by a click elsewhere or Esc', async ({ page }) => {
   await page.goto(url(R1)); await ready(page);
   const top = async (s) => (await page.locator(s).boundingBox()).y;
   expect(await top('.layer-switcher button')).toBe(await top('#search-container'));
-  await page.locator('.layer-switcher button').click();
-  await expect(page.locator('.layer-switcher .panel')).toBeVisible();
+  await expect(page.locator('.layer-switcher .panel')).toBeVisible();          // open from the start, so the symbols are explained
   await expect(page.locator('.layer-switcher button')).toBeVisible();          // still there, to close it
   await page.mouse.click(300, 300);
   await expect(page.locator('.layer-switcher .panel')).toBeHidden();
@@ -124,7 +123,7 @@ test('the layers panel: in line with the search, above everything when open, clo
 
 test('another TD of the open river: only the choice changes', async ({ page }) => {
   await page.goto(url(R1)); await ready(page);
-  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
   await page.waitForTimeout(600);                                            // the map's own move to the river
   await place(page, [reach(TD3, R1)]);
   const h0 = await page.evaluate(() => history.length);

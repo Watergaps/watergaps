@@ -348,3 +348,15 @@ test('floodLake / heldLevel: water that reaches the sea (no elevation) runs off 
   const h = C.heldLevel(G, 45, 60, 500, 10, 40);                 // the flood test said +40 (no sea)
   assert.ok(h.sea && h.leaked && h.above < 20 && h.above > 18);   // holds below the channel at 30
 });
+
+test('relBars: the dataset\'s segments with their transversity; none where the dataset has no values', () => {
+  const S = Array.from({ length: 251 }, (_, i) => i * 0.1);                       // 25 km, a station every 100 m
+  const theirs = { s_km: S, bed: S.map(() => 100), summary: { len_km: 25 },
+    td: { seg_km: 10, rel: [40, null, -5], tr: [1, 0, 0] } };
+  const B = C.relBars(theirs);
+  assert.deepEqual(B.map((b) => [b.k, b.from, b.to, b.rel, b.tr]),
+    [[1, 0, 10, 40, true], [2, 10, 20, null, false], [3, 20, 25, -5, false]]);
+  assert.equal(C.relAt(B, 12).k, 2); assert.equal(C.relAt(B, 99), null);
+  // no dataset values (a short river): no bars, even with our own swath line
+  assert.deepEqual(C.relBars({ ...theirs, td: { seg_km: 10, rel: [null], tr: [0] }, swath: { step_km: 1, d_km: 20, z: Array(26).fill(300) } }), []);
+});

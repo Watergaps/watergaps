@@ -152,9 +152,12 @@
         // in the page, not the map (the map's controls can't rise above the title, the list and the tray)
         var ls = new ol.control.LayerSwitcher({ target: document.body, activationMode: 'click', collapsed: true, label: '', collapseLabel: '', tipLabel: 'Layers', collapseTipLabel: 'Close the layers' });
         map.addControl(ls);
+        // open at the start on a desktop or tablet, so the map's symbols are explained; folded on a
+        // phone (as profile.js defines one), where it would cover most of the map
+        if (!matchMedia('(max-width: 600px), (max-height: 480px) and (pointer: coarse)').matches) ls.showPanel();
         // the layers panel closes on a click (a tap) anywhere else, or Esc
         document.addEventListener('pointerdown', function (e) { if (ls.element.classList.contains('shown') && !ls.element.contains(e.target)) ls.hidePanel(); }, true);
-        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ls.element.classList.contains('shown')) { e.stopImmediatePropagation(); ls.hidePanel(); } }, true);   // (not the tray too)
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ls.element.classList.contains('shown') && !document.querySelector('#wgp-keys.open, #wgp-lab-info[style*="block"]')) { e.stopImmediatePropagation(); ls.hidePanel(); } }, true);   // (not the tray too)
 
         // Search Marker Overlay Layer (rendered directly on map at maximum zIndex)
         var highlightSource = new ol.source.Vector();
@@ -427,8 +430,8 @@
         map.getView().on('change:resolution', function () { document.body.classList.toggle('zoomed-out', map.getView().getResolution() > NEAR_RES); });
         document.body.classList.toggle('zoomed-out', map.getView().getResolution() > NEAR_RES);
 
-        // The layers panel and the search start folded away: the ≡ button and the 🔍
-        // button (or the / key) open them.
+        // The search starts folded away (the layers panel too, on a phone): the 🔍 button (or the
+        // / key) and the ≡ button open them.
         (function () {
             var sc = document.getElementById('search-container'), si = document.getElementById('search-input');
             // The search box and the layers panel share the top-right corner: opening one closes the other.
@@ -466,7 +469,7 @@
 
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
-        <script src="wgp-core.js?v=2026-12-04.13"></script>
-        <script src="profile.js?v=2026-12-04.51"></script>
+        <script src="wgp-core.js?v=2026-12-05.5"></script>
+        <script src="profile.js?v=2026-12-05.6"></script>
     </body>
 </html>

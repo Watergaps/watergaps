@@ -12,10 +12,11 @@ This file describes the page; tools/wgprofile/README.md how its data is made and
 
 ## What the page shows (`profile.js`, `wgp-core.js`)
 - **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
-  the others are left out so ◀ ▶ steps from TD to TD). Each row: name, length · drop, and how
-  many TDs are on it; its hover tip adds the region (continent, basin), the source and mouth
-  heights, the average gradient, whether it reaches the sea or ends inland, and trunk or
-  tributary. Search by name, basin or id.
+  the others are left out so ◀ ▶ steps from TD to TD), in a column on the left that ends at
+  the tray's top (the tray keeps the whole width). Each row: the name and ⓘ, whose tip (hover,
+  or a tap) gives the length, the drop, the TDs on it, the region (continent, basin), the source
+  and mouth heights, the average gradient, whether it reaches the sea or ends inland, and trunk
+  or tributary. Search by name, basin or id.
   - **Where**: one switch, either **In map view (N)** (only the rivers whose extent crosses what
     the map shows) or the area menu: Everywhere, your regions, ✏ Draw a region…, or a continent.
     Choosing an area turns In map view off, and the map zooms to the area (a continent: the extent
@@ -46,24 +47,34 @@ This file describes the page; tools/wgprofile/README.md how its data is made and
   - the profile, source (left) to mouth; drag across it to zoom in (a zoom cursor and a hint
     beside the zoom buttons say so), double-click or ⤢ for the whole river, 🔍+ / 🔍− twice / half
     as close around the middle;
-  - zooming or panning the map zooms the profile to the stretch of the river in what you see of
-    the map (above the tray): all of it in view, the whole profile; none of it, the profile stays.
-    The page's own map moves (fitting the map to the profile) don't count;
-  - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a hollow red ring on the bed
-    ("Pour point (approx.)": the dataset's pour points can be 10 km or more off), and the
-    **swath average elevation**: the average ground in a 20 km circle around the river. Where
-    the dataset has it (2,916 rivers, about 200 km and longer), per 10 km segment: the river
-    bed plus the dataset's relative elevation. For the other 2,280 rivers the pipeline computes
-    it by the same method (`swath.py`: Copernicus averaged to ~900 m, every km), which matches
-    the dataset's to within ~2 m where both exist. On one height scale with the bed; drawn over
-    the river and the sea, so where the swath is lower than the river it shows;
+  - the map's own zooming and panning leave the profile alone (close up it is too coarse to
+    add anything); hovering the river on the map moves the profile's crosshair and card there;
+  - each river opens with the tray at its full height, so the key shows (a height you drag
+    lasts while the tray stays open);
+  - **two layouts, A / B**, to compare (the Layout toggle beside the key, a letter in the chart's
+    corner; ⋯ on a phone; remembered, and `&ab=` in a link): **A** one chart with two y axes,
+    the relative elevation as bars on the left axis and the river's elevation as a line on the
+    right (as the dataset's own site draws them), the two axes' zeros on one line (the river's
+    axis reaches down to sea level, so a river high above it sits in the chart's upper part); **B** two charts side by side (stacked on a
+    phone, in a taller tray): the river's elevation, with the transverse segments shaded, and
+    the relative elevation, their zeros at one height (side by side). One zoom and one crosshair and card for both;
+  - the river's elevation: a blue line, red along each TD reach (its ID above the chart), its
+    pour point a small solid red dot ("Pour point (approx.)": the dataset's pour points can be
+    10 km or more off);
+  - the **relative elevation**, bars per 10 km segment: the average ground in a 20 km circle
+    around the river minus the river's elevation. Where the dataset has it (2,916 rivers, about
+    200 km and longer), its own, red where it classifies the segment as transverse, grey where
+    not. The other 2,280 rivers have none: the key says so, layout A shows only the river's
+    axis, and B's second chart is empty with a note. (The pipeline's own swath line for them,
+    `swath.py`, is still in the profile files, but the page doesn't draw it: computed bars in a
+    third colour were too easily confused with the dataset's grey ones.);
   - a **Notes** tab: the data's quirks in plain words (HydroSHEDS lines, the elevation data,
     gorges narrower than it, the smoothed bed, negative relative elevation, approximate pour
     points, segment positions on a traced river). The same text for every river;
   - **Sea level**: a slider from today's level to a little above the highest ground along the
-    river, and − / + or the ↑ / ↓ keys by 10 m (Shift: 1 m). Each river opens with the sea at today's level
-    (or its link's). The profile shows the sea over
-    the bed; the map shades everything lower than the level.
+    river, and − / + or the ↑ / ↓ keys by 10 m (Shift: 1 m). The level you set stays as you go from river to river (the
+    map, the list, ◀ ▶); closing the profile (or opening a feature without one) takes it back to
+    today's level, where the next river opens (unless its link gives one). The profile shows the sea over the river; the map shades everything lower than the level.
   - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
   - ] or N / [ or P: the next / previous river in the list (as ▶ ◀).
   - ← / →: the next pour point upstream / downstream (in the lab view, the discovered ones too,
@@ -109,15 +120,16 @@ about 120 m elsewhere), a river bed every 200 m or so, and a summary per river.
 ## Links
 `?river=<STREAM_INDEX_NO>` opens a river; `&sea=<m>` the sea level, `&x=<from>,<to>` the
 profile zoom (km), `&list=1` the list (`&area=`, `&rg=` a drawn region's shape, `&sort=`),
-`&h=` the tray's height, `&u=ft` feet. Links from the lakes version (`?td=`) open the map
+`&h=` the tray's height, `&u=ft` feet, `&ab=a|b` the layout. Links from the lakes version (`?td=`) open the map
 without a river.
 
 ## Changes to the page beyond the river view (for the PR)
 - The description strip sits between the title box and the search / layers buttons. On screens
   narrower than 900 px there is no room for it: the description is hidden there, and the "Work in
   progress / Leave feedback" note shows under the title box (beside the zoom buttons) instead.
-- The layers panel and the search box start folded away (the ≡ and 🔍 buttons, or the / key,
-  open them).
+- The layers panel starts open on a desktop or tablet, so the map's symbols are explained (a
+  click elsewhere or Esc folds it); on a phone it starts folded, as does the search box (the ≡
+  and 🔍 buttons, or the / key, open them).
 - Zoomed far out (coarser than 10 km a pixel, about zoom 4: where the pour-point dots grow to full
   size) only the pour points show; the
   lines and the points up/downstream of the pour points (160 MB of the 175 MB) show, and are

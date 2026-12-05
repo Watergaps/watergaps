@@ -148,6 +148,18 @@
     }
     return null;
   }
+  // The relative elevation as bars, the dataset's own segments: [{k (1-based), from, to (km),
+  // rel (m, null: none), tr (transverse or not)}]. None for rivers it has no values for.
+  function relBars(d) {
+    var len = d.summary && d.summary.len_km;
+    if (hasRel(d.td)) return segments(d.td, len).map(function (g) { return { k: g.k, from: g.from, to: g.to, rel: g.rel, tr: g.tr }; });
+    return [];   // the dataset has none (rivers under ~200 km): no bars
+  }
+  // The bar at km s (or null).
+  function relAt(bars, s) {
+    for (var k = 0; k < bars.length; k++) if (bars[k].from <= s && s <= bars[k].to) return bars[k];
+    return null;
+  }
   // The sea-level slider's top: the highest of the river bed (the pipeline's summary.top) and
   // the land-around line.
   function landTop(d) {
@@ -188,7 +200,8 @@
   // ?river=<STREAM_INDEX_NO> opens that river. The rest of the state a link can carry:
   //   &sea=<m>  the sea level   &x=<from>,<to>  the profile zoomed to that stretch (km)
   //   &list=1  the river list open (&area=, &rg=, &sort=)   &h=<tray height px>   &u=ft
-  var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u', 'td'];
+  //   &ab=a|b  the profile's layout (A: one chart, two axes; B: two charts)
+  var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u', 'td', 'ab'];
   // A link to river `id` (none: the map alone) from the page at `href`, with state `st`
   // (keys not in st are removed; other parameters, e.g. ?rivers=, are kept).
   function riverLink(href, id, st) {
@@ -576,7 +589,7 @@
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
     smoothBed: smoothBed, fallingFit: fallingFit,
-    segments: segments, landLine: landLine, swathSource: swathSource, swathAt: swathAt, landTop: landTop, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
+    segments: segments, landLine: landLine, swathSource: swathSource, swathAt: swathAt, relBars: relBars, relAt: relAt, landTop: landTop, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
     viewBox: viewBox, inView: inView, nameRank: nameRank,
