@@ -464,7 +464,7 @@ test('prototype A/B: B is a switch, In map view | the area dropdown (Everywhere 
   await expect(seg).toBeHidden();                                                // A by default
   await page.locator('#wgp-rl-ab').click();
   await expect(seg).toBeVisible();
-  await expect(seg.locator('button')).toHaveCount(1);                            // two parts: the button and the dropdown
+  await expect(seg.locator('button[data-v]')).toHaveCount(1);                          // two parts: the button and the dropdown
   await expect(seg.locator('#wgp-rl-region')).toHaveCount(1);
   await expect(area.locator('option[value="+view"]')).toHaveCount(0);
   await expect(area.locator('option:checked')).toHaveText('Everywhere (3)');
@@ -484,11 +484,72 @@ test('prototype A/B: B is a switch, In map view | the area dropdown (Everywhere 
   await expect(area).toHaveClass(/on/);
   await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent
   await expect(area).toHaveClass(/on/);
+  await page.evaluate(() => localStorage.setItem('wgp-regions', JSON.stringify([{ name: 'Box', poly: [[7, 45], [8, 45], [8, 46], [7, 46], [7, 45]], bbox: [7, 45, 8, 46] }])));
+  await page.reload();
+  await area.selectOption('r:Box');
+  await expect(seg.locator('#wgp-rl-regedit')).toBeVisible();                     // a saved region: ✎ Edit is in the switch, after the dropdown
+  const [ab, eb] = [await area.boundingBox(), await seg.locator('#wgp-rl-regedit').boundingBox()];
+  expect(Math.abs(ab.y - eb.y)).toBeLessThan(4);
+  await seg.locator('#wgp-rl-regedit').click();                                  // ✎ opens the edit row, and keeps the region
+  await expect(page.locator('#wgp-rl-saverow')).toBeVisible();
+  await expect(page.locator('#wgp-rl-regname')).toHaveValue('Box');
+  await expect(area).toHaveValue('r:Box');
+  await expect(vb).not.toHaveClass(/on/);
+  await page.evaluate(() => localStorage.removeItem('wgp-regions'));
   await page.reload();
   await expect(seg).toBeVisible();                                               // remembered
   await page.locator('#wgp-rl-ab').click();
   await expect(page.locator('#wgp-rl .ctl #wgp-rl-region')).toHaveCount(1);       // back in A: after the search box
   await page.evaluate(() => localStorage.removeItem('wgp-ivui'));
+});
+
+test('drawing a region: used and saved as "Region N" straight away; ✎ Edit renames, reshapes or deletes it', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region'), row = page.locator('#wgp-rl-saverow');
+  await expect(rows).toHaveCount(3);
+  await page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(9); });
+  await area.selectOption('+draw');
+  const at = (lon, lat) => page.evaluate(([lon, lat]) => { const p = map.getPixelFromCoordinate(ol.proj.fromLonLat([lon, lat])), r = map.getViewport().getBoundingClientRect(); return [r.left + p[0], r.top + p[1]]; }, [lon, lat]);
+  const pts = [await at(7.1, 45.3), await at(7.6, 45.3), await at(7.6, 45.7)];
+  for (const [x, y] of pts) { await page.mouse.click(x, y); await page.waitForTimeout(120); }
+  const [x, y] = await at(7.1, 45.7); await page.mouse.dblclick(x, y);
+  await expect(area).toHaveValue('r:Region 1');                                  // used straight away
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Saved as “Region 1”');
+  await expect(page.locator('#wgp-rl-regname')).toBeFocused();
+  await expect(page.locator('#wgp-rl-ivchip')).toBeHidden();                     // the finishing double-click isn't a map move of yours
+  await page.keyboard.type('Upper Down');                                        // the name is selected: typing replaces it
+  await page.keyboard.press('Enter');
+  await expect(area).toHaveValue('r:Upper Down');
+  await expect(row).toBeHidden();
+  await expect(area.locator('option[value="r:Region 1"]')).toHaveCount(0);       // renamed, not copied
+  await area.selectOption('+draw');
+  for (const [x, y] of pts) { await page.mouse.click(x, y); await page.waitForTimeout(120); }
+  await page.mouse.dblclick(x, y);
+  await expect(area).toHaveValue('r:Region 1');                                  // the next free number
+  await page.locator('#wgp-rl-regcancel').click();                               // Done: keeps the name
+  await expect(row).toBeHidden();
+  await expect(area).toHaveValue('r:Region 1');
+  // ✎ Edit: rename, reshape, delete (and undo)
+  await page.locator('#wgp-rl-regedit').click();
+  await expect(row).toBeVisible();
+  await expect(page.locator('#wgp-rl-regname')).toHaveValue('Region 1');
+  await page.locator('#wgp-rl-regshape').click();
+  await expect(page.locator('#wgp-rl-shapehint')).toBeVisible();
+  const poly = () => page.evaluate(() => JSON.parse(localStorage.getItem('wgp-regions')).find((g) => g.name === 'Region 1').poly);
+  const before = await poly();
+  await expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);   // the zoom to the region, done
+  const [cx, cy] = await at(before[1][0], before[1][1]);                         // drag a corner (where it is now)
+  await page.mouse.move(cx - 3, cy - 3); await page.mouse.move(cx, cy); await page.waitForTimeout(100); await page.mouse.down(); await page.mouse.move(cx + 40, cy + 30, { steps: 5 }); await page.mouse.up();
+  await expect.poll(async () => JSON.stringify(await poly())).not.toBe(JSON.stringify(before));
+  await page.locator('#wgp-rl-regdel').click();
+  await expect(area).toHaveValue('');
+  await expect(area.locator('option[value="r:Region 1"]')).toHaveCount(0);
+  await expect(page.locator('#wgp-toast')).toContainText('Deleted the region “Region 1”');
+  await page.locator('#wgp-toast .act').click();                                 // Undo
+  await expect(area).toHaveValue('r:Region 1');
+  expect(JSON.stringify(await poly())).not.toBe(JSON.stringify(before));         // with its new shape
+  await page.evaluate(() => localStorage.removeItem('wgp-regions'));
 });
 
 test('zoomed far out only the pour points are drawn; the other layers download afterwards in the background', async ({ page }) => {
