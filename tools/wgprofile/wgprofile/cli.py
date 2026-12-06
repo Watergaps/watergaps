@@ -678,12 +678,13 @@ def cmd_push(a):
     # 3. then remove what out/ no longer has (the index no longer points to it)
     #    at most --max-delete files: rclone stops with an error past that
     prune = ["rclone", "sync", src, a.remote, "--max-delete", str(a.max_delete)] + keep_local + common
-    steps = [data, index, prune]
+    steps = [data, index] if a.no_prune else [data, index, prune]
     if (a.out / "terrain").is_dir():
         # the lakes' terrain grids (PNG, already compressed): published as they are, before
         # the profiles that point to them, and pruned on their own (at most --max-delete)
         plain = [x for x in common if x not in ("Content-Encoding: gzip", "Content-Type: application/json", "--header-upload")]
-        terrain = ["rclone", "sync", str(a.out / "terrain"), a.remote.rstrip("/") + "/terrain", "--max-delete", str(a.max_delete),
+        terrain = ["rclone", "copy" if a.no_prune else "sync", str(a.out / "terrain"), a.remote.rstrip("/") + "/terrain"] + \
+                  ([] if a.no_prune else ["--max-delete", str(a.max_delete)]) + [
                    "--exclude", "*.tmp", "--header-upload", "Content-Type: image/png"] + plain
         steps.insert(0, terrain)
     for cmd in steps:
@@ -720,6 +721,7 @@ def main(argv=None):
     s.add_argument("remote")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--max-delete", type=int, default=100, help="most files a push may delete (default 100)")
+    s.add_argument("--no-prune", action="store_true", help="upload only: delete nothing from the bucket")
     s.add_argument("--allow-shrink", action="store_true",
                    help="push even though out/ lists far fewer rivers than the published manifest")
     a = ap.parse_args(argv)

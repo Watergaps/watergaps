@@ -51,23 +51,23 @@ This file describes the page; tools/wgprofile/README.md how its data is made and
     add anything); hovering the river on the map moves the profile's crosshair and card there;
   - each river opens with the tray at its full height, so the key shows (a height you drag
     lasts while the tray stays open);
-  - **two layouts, A / B**, to compare (the Layout toggle beside the key, a letter in the chart's
-    corner; ⋯ on a phone; remembered, and `&ab=` in a link): **A** one chart with two y axes,
-    the relative elevation as bars on the left axis and the river's elevation as a line on the
-    right (as the dataset's own site draws them), the two axes' zeros on one line (the river's
-    axis reaches down to sea level, so a river high above it sits in the chart's upper part); **B** two charts side by side (stacked on a
-    phone, in a taller tray): the river's elevation, with the transverse segments shaded, and
-    the relative elevation, their zeros at one height (side by side). One zoom and one crosshair and card for both;
-  - the river's elevation: a blue line, red along each TD reach (its ID above the chart), its
+  - **one chart, two y axes** (as the dataset's own site draws it): the relative elevation as
+    bars on the left axis, the river's elevation as a line on the right, the two axes' zeros
+    on one line (the river's axis reaches down to sea level, so a river high above it sits in
+    the chart's upper part). A side-by-side two-chart layout was tried (December 2026) and
+    dropped;
+  - the river's elevation: a blue line with a white outline, each TD's ID above the chart, its
     pour point a small solid red dot ("Pour point (approx.)": the dataset's pour points can be
-    10 km or more off);
+    10 km or more off); the transverse segments shaded the chart's full height;
   - the **relative elevation**, bars per 10 km segment: the average ground in a 20 km circle
-    around the river minus the river's elevation. Where the dataset has it (2,916 rivers, about
-    200 km and longer), its own, red where it classifies the segment as transverse, grey where
-    not. The other 2,280 rivers have none: the key says so, layout A shows only the river's
-    axis, and B's second chart is empty with a note. (The pipeline's own swath line for them,
-    `swath.py`, is still in the profile files, but the page doesn't draw it: computed bars in a
-    third colour were too easily confused with the dataset's grey ones.);
+    around the river minus the river's elevation, from the dataset (`stream_profiles.json`;
+    2,916 rivers, about 200 km and longer): red where it classifies the segment as transverse,
+    grey where not. Negative values (the swath lower than the river) aren't drawn, as they
+    mostly come from the data (see Notes); the hover card still gives the dataset's value. The
+    other 2,280 rivers have none: the key says so, and the chart shows only the river's axis.
+    (The pipeline's own swath line for them, `swath.py`, is still in the profile files, but the
+    page doesn't draw it: computed bars in a third colour were too easily confused with the
+    dataset's grey ones.);
   - a **Notes** tab: the data's quirks in plain words (HydroSHEDS lines, the elevation data,
     gorges narrower than it, the smoothed bed, negative relative elevation, approximate pour
     points, segment positions on a traced river). The same text for every river;
@@ -120,7 +120,7 @@ about 120 m elsewhere), a river bed every 200 m or so, and a summary per river.
 ## Links
 `?river=<STREAM_INDEX_NO>` opens a river; `&sea=<m>` the sea level, `&x=<from>,<to>` the
 profile zoom (km), `&list=1` the list (`&area=`, `&rg=` a drawn region's shape, `&sort=`),
-`&h=` the tray's height, `&u=ft` feet, `&ab=a|b` the layout. Links from the lakes version (`?td=`) open the map
+`&h=` the tray's height, `&u=ft` feet. Links from the lakes version (`?td=`) open the map
 without a river.
 
 ## Changes to the page beyond the river view (for the PR)

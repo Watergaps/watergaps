@@ -171,31 +171,16 @@
   #wgp svg { display:block; width:100%; font-size:10.5px; user-select:none; min-height:0; }
   #wgp .panes { flex:1 1 auto; display:flex; min-height:80px; position:relative; }
   #wgp .panes svg { flex:1 1 0; min-width:0; width:auto; height:100%; }
-  #wgp.ab-a #wgp-rel { display:none; }
-  #wgp.ab-b #wgp-rel { border-left:1px solid #eee; }
-  html.wgp-phone #wgp.ab-b .panes { flex-direction:column; }
-  html.wgp-phone #wgp.ab-b #wgp-rel { border-left:0; border-top:1px solid #eee; }
   #wgp svg text.wgp-axt { font-size:12.5px; fill:#555; }
   #wgp svg text.wgp-rax { fill:#2f6fb3; }
-  /* the layout being shown (A / B): the toggle, and a letter in the chart's corner */
-  #wgp .legrow { display:flex; align-items:flex-start; gap:8px; }
-  #wgp .legrow .legend { flex:1 1 auto; min-width:0; }
-  #wgp .ab { flex:0 0 auto; display:inline-flex; align-items:stretch; border:2px solid #1a64b8; border-radius:6px; overflow:hidden; margin:2px 10px 2px 0; font-size:11px; }
-  #wgp .ab .lbl { padding:3px 7px; background:#eef4fb; color:#1a64b8; font-weight:700; }
-  #wgp .ab button { border:0; border-left:1px solid #c9d7ea; background:#fff; color:#333; padding:3px 9px; font-size:11px; cursor:pointer; }
-  #wgp .ab button b { font-size:12px; margin-right:3px; }
-  #wgp .ab button.on { background:#1a64b8; color:#fff; font-weight:600; }
-  #wgp-abtag { position:absolute; left:4px; top:2px; width:22px; height:22px; border-radius:50%; background:#1a64b8; color:#fff;
-    font:700 13px/22px 'Segoe UI',Tahoma,sans-serif; text-align:center; opacity:.85; pointer-events:auto; }
-  /* a phone: the layout toggle in the ⋯ menu; B's two charts stacked, in a taller tray */
-  html.wgp-phone #wgp .ab { display:none; }
-  html.wgp-phone #wgp.ab-b { height:calc(30vh + 124px); }
   #wgp svg text { fill:var(--t2); }
   /* the TD IDs can be selected and copied (the chart under them can't: dragging there zooms) */
   #wgp svg text.wgp-tdl { fill:#a8321f; font-size:10px; font-weight:600; cursor:text; user-select:text; -webkit-user-select:text; }
   #wgp svg text.wgp-tdl::selection { fill:#fff; background:#a8321f; }
   #wgp .grid line { stroke:var(--grid); }
   #wgp .cap { font-size:11px; color:var(--t2); padding:2px 10px; }
+  #wgp .legrow { display:flex; align-items:flex-start; gap:8px; }
+  #wgp .legrow .legend { flex:1 1 auto; min-width:0; }
   #wgp .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11px; padding:2px 10px 4px; color:#333; }
   #wgp .legend i { display:inline-block; width:14px; height:9px; margin-right:4px; vertical-align:-1px; border-radius:2px; }
   #wgp .tools { display:flex; align-items:center; gap:10px; font-size:11px; color:#333; padding:0 10px 2px; }
@@ -281,7 +266,6 @@
   #wgp-menu button.act { border:1px solid #ccc; background:#fff; border-radius:3px; padding:6px 10px; font-size:13px; cursor:pointer; text-align:left; }
   #wgp-menu .seg button { padding:5px 10px; font-size:12px; }
   #wgp-legend .none { color:#777; font-style:italic; }
-  #wgp-rel .wgp-norel { fill:#777; font-style:italic; }
   html.wgp-phone #wgp #wgp-legend { display:none; }
   html.wgp-phone #wgp.legend-on #wgp-legend { display:flex; }
   html.wgp-phone #wgp .tools { gap:6px; padding:4px 8px 2px; }
@@ -328,7 +312,6 @@
       <div id="wgp-menu" role="menu">
         <button class="act" data-act="share">🔗 Copy link</button>
         <div class="mi"><span>Units</span><span class="seg" id="wgp-menu-units"><button data-v="m">m</button><button data-v="ft">ft</button></span></div>
-        <div class="mi"><span>Layout</span><span class="seg" id="wgp-menu-ab"><button data-v="a">A one chart</button><button data-v="b">B two</button></span></div>
         <div class="mi"><span>Key</span><span class="seg" id="wgp-menu-key"><button data-v="0">hidden</button><button data-v="1">shown</button></span></div>
       </div>
     </header>
@@ -341,14 +324,13 @@
       <p><b>Elevation data.</b> Outside the United States: Copernicus GLO-30, a 30 m surface model. It measures the top of whatever is there, so forest and buildings add metres. A few areas are read at about 120 m. In the United States: USGS 3DEP, about 10 m, bare earth. The data used is named under each profile.</p>
       <p><b>Narrow gorges.</b> A gorge narrower than the data's cells (a slot a few metres wide in rock) can read as a solid wall across the valley. Where the river has to pass through such a wall, its trace cuts through, and the bed is drawn as a straight line across.</p>
       <p><b>The river bed.</b> The elevation data reads high in places (trees, bridges, buildings, narrow gorges), and a river never runs uphill. The bed drawn is the closest line to the data that never rises, following its lower values, lightly smoothed. Rapids and small steps are smoothed out; waterfalls and lakes remain.</p>
-      <p><b>Relative elevation.</b> The average elevation of a swath 20 km wide centred on the river, minus the river's elevation, per 10 km segment. For rivers of about 200 km and longer it comes from the dataset, which also classifies each segment as transverse (red) or not (grey). The dataset has none for shorter rivers, so those show only the river's elevation. Negative values (the swath lower than the river) usually come from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than ours.</p>
+      <p><b>Relative elevation.</b> The average elevation of a swath 20 km wide centred on the river, minus the river's elevation, per 10 km segment. For rivers of about 200 km and longer it comes from the dataset, which also classifies each segment as transverse (red) or not (grey). The dataset has none for shorter rivers, so those show only the river's elevation. Negative values (the swath lower than the river) aren't drawn: they usually come from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than ours.</p>
       <p><b>Pour points.</b> Approximate: placed by the dataset, sometimes 10 km or more from where the river actually enters the transverse drainage.</p>
       <p><b>Segments along the river.</b> The dataset measures its segments along its own line. On the traced river they are placed by location, so their kilometres can shift a little against the dataset's.</p>
     </div>
     <div class="body">
       <div class="main">
-        <div class="legrow"><div class="legend" id="wgp-legend"></div>
-          <span class="ab" id="wgp-ab" role="group" aria-label="Layout" data-tip="Two layouts of the profile, to compare. A: one chart with two y axes (relative elevation left, river elevation right). B: two charts side by side."><span class="lbl">Layout</span><button data-v="a"><b>A</b> one chart, two axes</button><button data-v="b"><b>B</b> two charts</button></span></div>
+        <div class="legrow"><div class="legend" id="wgp-legend"></div></div>
         <div class="tools" id="wgp-sea-row">
           <span>Sea level</span>
           <button id="wgp-sea-dn" aria-label="Lower the sea level" data-tip="Lower the sea level by 10 (Shift: by 1). Keys: ↓, Shift+↓">−</button>
@@ -365,7 +347,7 @@
             </span>
           </span>
         </div>
-        <div class="panes"><svg id="wgp-prof"></svg><svg id="wgp-rel"></svg><span id="wgp-abtag"></span></div>
+        <div class="panes"><svg id="wgp-prof"></svg></div>
         <div class="tip" id="wgp-tip"></div>
         <div class="cap" id="wgp-foot" style="padding-bottom:6px"></div>
       </div>
@@ -528,7 +510,7 @@
     if (new URLSearchParams(location.search).get('h') && !root.classList.contains('open') && trayH) return;   // a link's height, on its first river
     root.style.height = ''; trayH = null;
   }
-  function clearSvgs() { ['wgp-prof', 'wgp-rel'].forEach(function (k) { var e = document.getElementById(k); if (e) e.innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
+  function clearSvgs() { ['wgp-prof'].forEach(function (k) { var e = document.getElementById(k); if (e) e.innerHTML = ''; }); var m = root.querySelector('.msg'); if (m) m.remove(); }
   function ourFeature(kind, geom) {
     var f = new ol.Feature({});
     if (geom) f.setGeometry(geom);
@@ -684,35 +666,9 @@
   })();
 
   // ------------------------------------------------------------ drawing
-  // Two layouts, to compare (A/B, the toggle in the legend row; &ab= in a link):
-  //   A  one chart, two y axes: the relative elevation as bars (left axis) and the river's
-  //      elevation as a line (right axis), as the dataset's own site draws them;
-  //   B  two charts side by side (stacked on a phone): the river's elevation (a line, the
-  //      transverse segments shaded) and the relative elevation (bars). One zoom, one crosshair.
-  var AB = (function () {
-    var q = new URLSearchParams(location.search).get('ab');
-    if (q === 'a' || q === 'b') return q;
-    try { var v = localStorage.getItem('wgp-ab'); if (v === 'a' || v === 'b') return v; } catch (e) {}
-    return 'b';
-  })();
+  // One chart, two y axes (as the dataset's own site draws it): the relative elevation as bars
+  // (left axis) and the river's elevation as a line (right axis), the transverse segments shaded.
   var BARS = [];      // the open river's relative elevation per segment (wgp-core relBars)
-  var REL = null;     // layout B: the relative-elevation chart's geometry (see drawRel)
-  function setAB(v) {
-    AB = v; try { localStorage.setItem('wgp-ab', v); } catch (e) {}
-    syncAB();
-    if (D) requestAnimationFrame(function () { drawAll(); });
-  }
-  function syncAB() {
-    root.classList.toggle('ab-a', AB === 'a'); root.classList.toggle('ab-b', AB === 'b');
-    document.querySelectorAll('#wgp-ab button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === AB); b.setAttribute('aria-pressed', b.dataset.v === AB); });
-    var t = document.getElementById('wgp-abtag');
-    if (t) { t.textContent = AB.toUpperCase(); t.setAttribute('data-tip', AB === 'a' ? 'Layout A: one chart, two y axes' : 'Layout B: two charts side by side'); }
-  }
-
-  document.getElementById('wgp-ab').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-v]'); if (b && b.dataset.v !== AB) setAB(b.dataset.v);
-  });
-  syncAB();
 
   function drawAll() { drawProfile(); legend(); }
   function barColor(b) { return b.tr ? BAR_TR : BAR_NOT; }
@@ -722,14 +678,13 @@
     var bar = function (c) { return '<i style="background:' + c + ';width:8px;height:11px;vertical-align:-2px"></i>'; };
     var REL_TIP = 'Relative elevation: the average elevation of a swath 20 km wide centred on the river, minus the river\'s elevation, per 10 km segment. ';
     document.getElementById('wgp-legend').innerHTML =
-      '<span data-tip="The river\'s elevation from its source (left) to its mouth (right): the lowest ground within 90 m of the river, every 200 m or so, from the elevation data named under the chart. Smoothed so it never runs uphill (see Notes).' + (AB === 'a' ? ' Right axis.' : '') + '">' +
+      '<span data-tip="The river\'s elevation from its source (left) to its mouth (right): the lowest ground within 90 m of the river, every 200 m or so, from the elevation data named under the chart. Smoothed so it never runs uphill (see Notes).' + (hasBars() ? ' Right axis.' : '') + '">' +
       '<i style="background:' + RIVER_BLUE + ';height:2.5px;vertical-align:3px"></i>River elevation</span>' +
-      (reaches ? '<span data-tip="The stretch of the river the dataset identifies as a transverse drainage: where the river cuts across a ridge or mountain range instead of flowing around it. Its ID is above the chart.">' +
-                 '<i style="background:' + TD_RED + ';height:3px;vertical-align:3px"></i>TD reach</span>' +
+      (reaches ? 
                  '<span data-tip="Where the dataset places the pour point into the transverse drainage. Approximate: it can be 10 km or more from where the river actually enters it."><i style="background:' + TD_RED + ';border-radius:50%;width:7px;height:7px;vertical-align:0"></i>Pour point (approx.)</span>' : '') +
-      (AB === 'b' && anyTr ? '<span data-tip="The segments of the river the dataset classifies as transverse, shaded on the river\'s elevation."><i style="background:' + TD_RED + ';opacity:.22"></i>Transverse segment</span>' : '') +
-      (anyTr ? '<span data-tip="' + REL_TIP + 'Red: segments the dataset classifies as transverse.' + (AB === 'a' ? ' Left axis.' : '') + '">' + bar(BAR_TR) + 'Transverse relative elev.</span>' : '') +
-          (anyNot ? '<span data-tip="' + REL_TIP + 'Grey: segments the dataset classifies as not transverse.' + (AB === 'a' ? ' Left axis.' : '') + '">' + bar(BAR_NOT) + 'Non-transverse relative elev.</span>' : '') +
+      (anyTr ? '<span data-tip="The segments of the river the dataset classifies as transverse, shaded on the river\'s elevation."><i style="background:' + TD_RED + ';opacity:.22"></i>Transverse segment</span>' : '') +
+      (anyTr ? '<span data-tip="' + REL_TIP + 'Red: segments the dataset classifies as transverse.' + ' Left axis.' + '">' + bar(BAR_TR) + 'Transverse relative elev.</span>' : '') +
+          (anyNot ? '<span data-tip="' + REL_TIP + 'Grey: segments the dataset classifies as not transverse.' + ' Left axis.' + '">' + bar(BAR_NOT) + 'Non-transverse relative elev.</span>' : '') +
       (D && !hasBars() ? '<span class="none" data-tip="' + NO_REL + '.">No relative elevation (river under ~200 km)</span>' : '') +
       '<span data-tip="The sea at the level set with the Sea level slider (0 m: today\'s sea level). Wherever the river is lower than that, it would be under the sea.">' +
       '<i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend() +
@@ -737,11 +692,11 @@
   }
 
   var X, Y, M = { l: 56, r: 24, t: 12, b: 20 }, W, H, i0, i1;
-  // Hover (over either chart, or the river on the map) = crosshair in each chart, the info card
-  // and the map's dot; drag = zoom both to that stretch; double-click = the whole river.
+  // Hover (over the chart, or the river on the map) = crosshair, the info card and the map's dot;
+  // drag = zoom to that stretch; double-click = the whole river.
   var hov = null;
   function sAt(px) { return view[0] + (px - M.l) / (W - M.l - M.r) * (view[1] - view[0]); }
-  // the elevation chart as a pane (the relative chart is one too: REL)
+  // the chart as a pane: its svg, margins and scale
   function elevPane() { return { svg: document.getElementById('wgp-prof'), l: M.l, r: M.r, w: W, X: X, sAt: sAt }; }
   function hoverLayer(svg, base) {
     hov = { cross: el('line', { y1: M.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg),
@@ -762,16 +717,15 @@
   }
   // The readout at station i: the crosshair in each chart, the dot on the river line, the card
   // beside the crosshair in `pane` (where the pointer is; the elevation chart for the map).
-  var hovAt = null;   // the readout shown: {i, rel: on the relative chart}, put back after a redraw
+  var hovAt = null;   // the readout shown: {i}, put back after a redraw
   function showAt(i, pane) {
     if (!hov || !D) return;
     pane = pane || elevPane();
-    hovAt = { i: i, rel: pane.svg.id === 'wgp-rel' };
+    hovAt = { i: i };
     var S = D.s_km, xx = X(S[i]), tip = document.getElementById('wgp-tip');
     hov.cross.setAttribute('x1', xx); hov.cross.setAttribute('x2', xx); hov.cross.setAttribute('visibility', 'visible');
     if (D.bed[i] != null) { hov.dot.setAttribute('cx', xx); hov.dot.setAttribute('cy', Y(D.bed[i])); hov.dot.setAttribute('visibility', 'visible'); }
     else hov.dot.setAttribute('visibility', 'hidden');
-    if (REL) { var rx = REL.X(S[i]); REL.cross.setAttribute('x1', rx); REL.cross.setAttribute('x2', rx); REL.cross.setAttribute('visibility', 'visible'); }
     tip.innerHTML = tipAt(i);
     tip.style.display = 'block';
     var px = pane.X(S[i]), cr = pane.svg.getBoundingClientRect(), pr = (tip.offsetParent || root).getBoundingClientRect();
@@ -784,7 +738,7 @@
   function hoverOff() {
     hovAt = null;
     if (!hov) return;
-    [hov.cross, hov.dot].concat(REL ? [REL.cross] : []).forEach(function (c) { c.setAttribute('visibility', 'hidden'); });
+    [hov.cross, hov.dot].forEach(function (c) { c.setAttribute('visibility', 'hidden'); });
     document.getElementById('wgp-tip').style.display = 'none';
     mapHover(restIdx());
   }
@@ -869,7 +823,7 @@
     svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
     // touching anywhere else puts the readout away
     document.addEventListener('pointerdown', function (ev) {
-      if (ev.pointerType !== 'mouse' && hov && !svg.contains(ev.target) && !ev.target.closest('#wgp-rel') && document.getElementById('wgp-tip').style.display === 'block') hoverOff();
+      if (ev.pointerType !== 'mouse' && hov && !svg.contains(ev.target) && document.getElementById('wgp-tip').style.display === 'block') hoverOff();
     }, true);
   })();
   // The zoom buttons, and the hint: how to zoom while the whole river shows, how to get back once zoomed.
@@ -880,19 +834,20 @@
     document.getElementById('wgp-zhint').textContent = full ? (touch ? 'Pinch the chart to zoom' : 'Drag over the chart to zoom')
       : (touch ? 'Double-tap: whole river' : 'Double-click: whole river');
   }
-  // The relative elevation's range in view (m), 0 always in it: [lo, hi].
+  // The relative elevation's range in view (m), from 0: [0, hi]. Negative values (the swath lower
+  // than the river) aren't drawn: they mostly come from the data, not the landscape (see Notes).
   function hasBars() { return BARS.some(function (b) { return b.rel != null; }); }
   function relRange() {
-    var lo = 0, hi = 0;
-    BARS.forEach(function (b) { if (b.rel != null && b.to >= view[0] && b.from <= view[1]) { lo = Math.min(lo, b.rel); hi = Math.max(hi, b.rel); } });
-    if (hi - lo < 10) hi = lo + 10;
-    var pad = (hi - lo) * 0.07; return [lo < 0 ? lo - pad : 0, hi + pad];
+    var hi = 0;
+    BARS.forEach(function (b) { if (b.rel != null && b.to >= view[0] && b.from <= view[1]) hi = Math.max(hi, b.rel); });
+    hi = Math.max(hi, 10); return [0, hi * 1.07];
   }
-  // The bars in view, into g, on x(s) and y(m): a bar from 0 to its value, a pixel apart when there's room.
+  // The bars in view, into g, on x(s) and y(m): a bar up from 0 to its value (none below 0), a
+  // pixel apart when there's room.
   function drawBars(g, x, y) {
     var y0 = y(0);
     BARS.forEach(function (b) {
-      if (b.rel == null || b.to < view[0] || b.from > view[1]) return;
+      if (b.rel == null || b.rel <= 0 || b.to < view[0] || b.from > view[1]) return;
       var a = x(b.from), w = x(b.to) - a, gap = w > 4 ? 1 : 0, yv = y(b.rel);
       el('rect', { class: 'wgp-bar' + (b.tr === true ? ' tr' : ''), x: (a + gap / 2).toFixed(1), width: Math.max(0.8, w - gap).toFixed(1),
         y: Math.min(y0, yv).toFixed(1), height: Math.max(0.5, Math.abs(yv - y0)).toFixed(1), fill: barColor(b) }, g);
@@ -905,9 +860,9 @@
   }
 
   function drawProfile() {
-    var svg = document.getElementById('wgp-prof'), rsv = document.getElementById('wgp-rel'); svg.innerHTML = ''; rsv.innerHTML = ''; REL = null;
+    var svg = document.getElementById('wgp-prof'); svg.innerHTML = '';
     W = svg.clientWidth; H = svg.clientHeight; if (W < 50 || H < 50 || !D) return;
-    var A = AB === 'a' && hasBars(), unit = ft ? 'ft' : 'm';   // A without bars: just the river's axis
+    var A = hasBars(), unit = ft ? 'ft' : 'm';   // no bars (a river the dataset has none for): just the river's axis
     M.l = isPhone() ? 62 : 72; M.r = A ? (isPhone() ? 62 : 72) : (isPhone() ? 12 : 20);   // room for the axis titles, clear of the edges
     var S = D.s_km, BED = D.bed;
     i0 = Math.max(0, nearestIdx(view[0]) - 1); i1 = Math.min(S.length - 1, nearestIdx(view[1]) + 1);
@@ -917,11 +872,10 @@
     hi = Math.max(hi, sea.level, labTop(), riseTop());
     var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
     // The two axes share one zero line (the relative elevation's 0, the river's sea level), as
-    // on the dataset's own site: in A on the one chart, in B across the two side by side (stacked
-    // on a phone, each keeps its own). The river's axis reaches down to 0 m, and whichever axis
-    // has less room below its zero gets more, so both zeros sit at the same height.
-    var RR = relRange(), align = A || !isPhone();
-    if (align) {
+    // on the dataset's own site: the river's axis reaches down to 0 m, and whichever axis has
+    // less room below its zero gets more, so both zeros sit at the same height.
+    var RR = relRange();
+    if (A) {
       lo = Math.min(lo, 0); hi = Math.max(hi, 1);
       var fr = -lo / (hi - lo), fb = -RR[0] / (RR[1] - RR[0]), f = Math.max(fr, fb);
       if (fr < f) lo = -f * hi / (1 - f);
@@ -966,26 +920,18 @@
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
     var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
     labBand(plot, base);
+    // the transverse segments, shaded the chart's full height behind everything
+    BARS.forEach(function (b) {
+      if (b.tr !== true || b.to < view[0] || b.from > view[1]) return;
+      var a = X(b.from); el('rect', { class: 'wgp-trband', x: a, width: Math.max(1, X(b.to) - a), y: M.t, height: Math.max(0, base - M.t), fill: TD_RED, 'fill-opacity': 0.14 }, plot);
+    });
     if (A) {
-      // the relative elevation's bars behind the river (its zero line where it is in range)
+      // the relative elevation's bars behind the river
       drawBars(el('g', {}, plot), X, YR);
-      if (RR[0] < 0) el('line', { x1: M.l, x2: W - M.r, y1: YR(0), y2: YR(0), stroke: '#999', 'stroke-width': 0.8 }, plot);
-    } else {
-      // the transverse segments, shaded behind the river
-      BARS.forEach(function (b) {
-        if (b.tr !== true || b.to < view[0] || b.from > view[1]) return;
-        var a = X(b.from); el('rect', { class: 'wgp-trband', x: a, width: Math.max(1, X(b.to) - a), y: M.t, height: Math.max(0, base - M.t), fill: TD_RED, 'fill-opacity': 0.14 }, plot);
-      });
     }
     // the river between stations a and b, as a line
     var bedPath = function (a, b) { var d = ''; for (var j = a; j <= b; j++) if (BED[j] != null) d += (d ? 'L' : 'M') + X(S[j]).toFixed(1) + ',' + Y(BED[j]).toFixed(1); return d; };
     var bedD = bedPath(i0, i1);
-    // each TD reach in view: its stations (at least two, so a short one shows)
-    var reachIdx = REACHES.filter(function (r) { return r.to >= view[0] && r.from <= view[1]; }).map(function (r) {
-      var a = nearestIdx(Math.max(r.from, view[0])), b = nearestIdx(Math.min(r.to, view[1]));
-      if (b <= a) { a = Math.max(i0, a - 1); b = Math.min(i1, a + 2); }
-      return [a, b];
-    });
 
     // the sea: from the river up to the chosen level, wherever the river is below it
     var yl = Y(sea.level), wd = 'M' + X(S[i0]).toFixed(1) + ',' + yl.toFixed(1) + 'L' + X(S[i1]).toFixed(1) + ',' + yl.toFixed(1);
@@ -995,17 +941,12 @@
     el('line', { x1: M.l, x2: W - M.r, y1: yl, y2: yl, stroke: SEA_LINE, 'stroke-width': 1.5 }, plot);
     el('text', { x: W - M.r - 4, y: yl - 4, 'text-anchor': 'end', style: 'fill:' + SEA_LINE + ';font-weight:600' }, svg).textContent = 'sea level ' + fmt(sea.level) + ' asl';
     riseProfile(plot, S, i0, i1);
-    // the river's line, and over it each TD reach in red with a white halo (over the sea, so a
-    // raised sea doesn't hide them)
+    // the river's line, blue throughout with a white halo, clear of the red bars behind it (and
+    // over the sea, so a raised sea doesn't hide it)
     if (bedD) {
-      el('path', { d: bedD, fill: 'none', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linejoin': 'round', 'stroke-opacity': 0.8 }, plot);
-      el('path', { class: 'wgp-river', d: bedD, fill: 'none', stroke: RIVER_BLUE, 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, plot);
+      el('path', { d: bedD, fill: 'none', stroke: '#fff', 'stroke-width': 5.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
+      el('path', { class: 'wgp-river', d: bedD, fill: 'none', stroke: RIVER_BLUE, 'stroke-width': 2.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
     }
-    reachIdx.forEach(function (ab) {
-      var d = bedPath(ab[0], ab[1]); if (!d) return;
-      el('path', { d: d, fill: 'none', stroke: '#fff', 'stroke-width': 5.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
-      el('path', { class: 'wgp-reach', d: d, fill: 'none', stroke: TD_RED, 'stroke-width': 2.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, plot);
-    });
     // the pour points: small solid red dots on the river (the chosen one larger, ringed)
     REACHES.forEach(function (r) {
       if (r.pp == null || r.pp < view[0] || r.pp > view[1]) return;
@@ -1017,35 +958,7 @@
     setZoomOut(view[0] <= S[0] + 1e-6 && view[1] >= S[S.length - 1] - 1e-6);
     hoverLayer(svg, base);
     labMarks(svg);
-    if (!A) drawRel(rsv, align ? RR : null);
-    if (hovAt && hovAt.i < S.length && document.getElementById('wgp-tip').style.display === 'block') showAt(hovAt.i, hovAt.rel && REL ? REL : null);
-  }
-  // Layout B's second chart: the relative elevation as bars, on the same stretch (and the same
-  // top margin, so the two line up).
-  function drawRel(svg, rr) {   // rr: the relative axis's range, set by drawProfile to line up the zeros
-    var w = svg.clientWidth, h = svg.clientHeight; if (w < 50 || h < 50 || !D) return;
-    var m = { l: isPhone() ? 62 : 72, r: isPhone() ? 12 : 20, t: M.t, b: M.b }, base = h - m.b, unit = ft ? 'ft' : 'm';
-    var x = function (s) { return m.l + (s - view[0]) / (view[1] - view[0]) * (w - m.l - m.r); };
-    var RR = rr || relRange(), y = function (v) { return m.t + (1 - (v - RR[0]) / (RR[1] - RR[0])) * (base - m.t); };
-    var g = el('g', { class: 'grid' }, svg);
-    niceTicks(conv(RR[0]), conv(RR[1]), 5).forEach(function (t) {
-      var yy = y(ft ? t / 3.28084 : t);
-      el('line', { x1: m.l, x2: w - m.r, y1: yy, y2: yy }, g);
-      el('text', { x: m.l - 6, y: yy + 4, 'text-anchor': 'end' }, svg).textContent = t.toLocaleString();
-    });
-    axisTitle(svg, 25, m.t, base, 'Relative elevation (' + unit + ')');
-    var kx = ft ? 0.621371 : 1;
-    niceTicks(view[0] * kx, view[1] * kx, Math.max(2, Math.min(8, Math.floor((w - m.l - m.r) / 75)))).forEach(function (t) { el('text', { x: x(t / kx), y: h - 5, 'text-anchor': 'middle' }, svg).textContent = t.toLocaleString() + (ft ? ' mi' : ' km'); });
-    var defs = el('defs', {}, svg), cp = el('clipPath', { id: 'wgp-rclip' }, defs);
-    el('rect', { x: m.l, y: 0, width: Math.max(0, w - m.l - m.r), height: h }, cp);
-    var plot = el('g', { 'clip-path': 'url(#wgp-rclip)' }, svg);
-    drawBars(plot, x, y);
-    if (RR[0] < 0) el('line', { x1: m.l, x2: w - m.r, y1: y(0), y2: y(0), stroke: '#999', 'stroke-width': 0.8 }, plot);
-    if (!hasBars())
-      el('text', { class: 'wgp-norel', x: (m.l + w - m.r) / 2, y: (m.t + base) / 2, 'text-anchor': 'middle' }, svg).textContent = NO_REL;
-    REL = { svg: svg, l: m.l, r: m.r, w: w, X: x, sAt: function (px) { return view[0] + (px - m.l) / (w - m.l - m.r) * (view[1] - view[0]); },
-            cross: el('line', { y1: m.t, y2: base, stroke: '#191919', visibility: 'hidden' }, svg) };
-    interact(REL, m.t, base);
+    if (hovAt && hovAt.i < S.length && document.getElementById('wgp-tip').style.display === 'block') showAt(hovAt.i);
   }
 
   // The map's dot rests here when the mouse isn't over the chart: the pour point ← / → went
@@ -1077,7 +990,7 @@
   var curTab = tabChosen || 'prof';
   function syncMenu() {
     var on = function (id, v) { document.querySelectorAll('#' + id + ' button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); }); };
-    on('wgp-menu-units', ft ? 'ft' : 'm'); on('wgp-menu-key', legendOn ? '1' : '0'); on('wgp-menu-ab', AB);
+    on('wgp-menu-units', ft ? 'ft' : 'm'); on('wgp-menu-key', legendOn ? '1' : '0');
     document.querySelectorAll('#wgp-tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === curTab); });
   }
   function layout() {
@@ -1121,7 +1034,6 @@
       if (b.dataset.act === 'share') { menu.classList.remove('open'); document.getElementById('wgp-share').click(); }
       else if (box === 'wgp-menu-units') { var u = document.querySelector('#wgp-units button[data-v=' + b.dataset.v + ']'); if (u) u.click(); }
       else if (box === 'wgp-menu-key') { legendOn = b.dataset.v === '1'; layout(); }
-      else if (box === 'wgp-menu-ab') { setAB(b.dataset.v); syncMenu(); }
     });
     document.getElementById('wgp-tabs').addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
@@ -1345,7 +1257,6 @@
     if (trayH) st.h = Math.round(root.getBoundingClientRect().height);   // only a height you chose
     if (ft) st.u = 'ft';
     if (selTD()) st.td = selTD();
-    st.ab = AB;
     return riverLink(D.id, st);
   }
   document.getElementById('wgp-share').addEventListener('click', function () {

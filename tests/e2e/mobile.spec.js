@@ -123,20 +123,13 @@ test.describe('phone', () => {
     await expect.poll(h).toBeGreaterThan(h1 + 80);
   });
 
-  test('layout A: the profile takes about a sixth of the screen; B: two charts stacked in a taller tray; the layers panel starts folded', async ({ page }) => {
-    await page.goto(url(R1, '&ab=a'));
+  test('the profile takes about a sixth of the screen; the layers panel starts folded; a long press selects nothing', async ({ page }) => {
+    await page.goto(url(R1));
     await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
     await expect(page.locator('.layer-switcher .panel')).toBeHidden();            // a phone: folded, not over the map
     const p = await box(page, '#wgp-prof'), t = await box(page, '#wgp');
     expect(p.height).toBeGreaterThan(664 * 0.12); expect(p.height).toBeLessThan(664 * 0.22);
     expect(t.height).toBeLessThan(664 * 0.36);
-    await page.locator('#wgp-more').click();
-    await page.locator('#wgp-menu-ab button[data-v=b]').click();                    // the layout: in the ⋯ menu
-    await expect(page.locator('#wgp-rel .wgp-bar').first()).toBeVisible();
-    const p2 = await box(page, '#wgp-prof'), r2 = await box(page, '#wgp-rel'), t2 = await box(page, '#wgp');
-    expect(r2.y).toBeGreaterThan(p2.y + p2.height - 2);                              // stacked
-    expect(Math.min(p2.height, r2.height)).toBeGreaterThan(80);
-    expect(t2.height).toBeLessThan(664 * 0.52);
     // a long press selects nothing (the handle and the chart are dragged, not selected)
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('wgp-resize')).webkitUserSelect || getComputedStyle(document.getElementById('wgp-resize')).userSelect)).toBe('none');
   });

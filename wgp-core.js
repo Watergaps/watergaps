@@ -200,8 +200,7 @@
   // ?river=<STREAM_INDEX_NO> opens that river. The rest of the state a link can carry:
   //   &sea=<m>  the sea level   &x=<from>,<to>  the profile zoomed to that stretch (km)
   //   &list=1  the river list open (&area=, &rg=, &sort=)   &h=<tray height px>   &u=ft
-  //   &ab=a|b  the profile's layout (A: one chart, two axes; B: two charts)
-  var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u', 'td', 'ab'];
+  var LINK_KEYS = ['river', 'sea', 'x', 'list', 'area', 'rg', 'sort', 'h', 'u', 'td'];
   // A link to river `id` (none: the map alone) from the page at `href`, with state `st`
   // (keys not in st are removed; other parameters, e.g. ?rivers=, are kept).
   function riverLink(href, id, st) {

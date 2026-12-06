@@ -148,7 +148,8 @@ Resumable like the rivers: a TD whose window and settings are unchanged is skipp
 (`lakewin.LAKES_REV`: bump it when the results change); a TD gone from the dataset loses its files.
 
 Time: about 17 hours for the world's ~6,300 TDs on 5 workers (15-60 s per TD, more with the
-wider or the large-lake pass); about 11 on 7. Output ~30 GB, nearly all terrain grids. Workers:
+wider or the large-lake pass); 18 on 7 (measured December 2026: 2-3 min per TD per worker on the
+traced rivers' lake windows, so 7 workers didn't save much over 5). Output ~30 GB, nearly all terrain grids. Workers:
 at most one per 3 GB of memory (5 on 18 GB); `--workers` overrides it if memory allows. Publish to the **test** bucket only:
 `wgprofile --out out_lakes push r2:<test-bucket>/lakes/v1` (the terrain grids go up first,
 uncompressed, and are pruned on their own, at most `--max-delete`).

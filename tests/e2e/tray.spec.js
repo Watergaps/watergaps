@@ -44,7 +44,7 @@ test('a river opens with its whole profile and summary', async ({ page }) => {
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();              // the river's elevation: a line
   for (const gone of ['#wgp-xs', '#wgp-strip']) await expect(page.locator(gone)).toHaveCount(0);   // no cross-section
-  await expect(page.locator('#wgp-prof .wgp-reach').first()).toBeVisible();      // each TD reach: red along the river
+  expect(await page.locator('#wgp-prof .wgp-trband').count()).toBeGreaterThan(0); // the transverse segments shaded
   await expect(page.locator('#wgp-prof .wgp-sea')).toHaveCount(0);               // nothing under the sea at today's level
   await expect(page.locator('#wgp-legend')).not.toContainText('raw');     // the bed drawn smoothed; the raw data not shown
   await expect(page.locator('#wgp .side')).toBeHidden();                     // its column: only for the lab's info
@@ -257,16 +257,29 @@ test('a link zoomed outside the river shows all of it; a huge sea level is cappe
   expect(+(await page.locator('#wgp-sea').inputValue())).toBeLessThanOrEqual(9000);
 });
 
-test('the profile shows the TD reach, the pour point and the relative elevation', async ({ page }) => {
-  await page.goto(url(R1, '&ab=b'));
+test('the profile: one chart, the relative elevation as bars (left axis) behind the river (right axis), pour points, transverse segments shaded', async ({ page }) => {
+  // a negative relative elevation in segment 2: not drawn (a spike below 0 is mostly the data's)
+  await page.route(/rivers\/r_1_1\.json/, async (route) => {
+    const r = await route.fetch(), d = await r.json(); d.td.rel[1] = -20;
+    await route.fulfill({ response: r, json: d });
+  });
+  await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   await expect(page.locator('#wgp-prof .wgp-pp')).toHaveCount(2);                 // two TDs: small solid dots
-  for (const t of ['River elevation', 'TD reach', 'Pour point (approx.)', 'Transverse relative elev.', 'Non-transverse relative elev.'])
+  for (const t of ['River elevation', 'Pour point (approx.)', 'Transverse segment', 'Transverse relative elev.', 'Non-transverse relative elev.'])
     await expect(page.locator('#wgp-legend')).toContainText(t);
-  await expect(page.locator('#wgp-legend')).not.toContainText('Swath');
-  expect(await page.locator('#wgp-rel .wgp-bar').count()).toBeGreaterThan(5);     // the relative elevation, a bar per segment
-  expect(await page.locator('#wgp-rel .wgp-bar.tr').count()).toBeGreaterThan(0);   // red where transverse
-  expect(await page.locator('#wgp-prof .wgp-trband').count()).toBeGreaterThan(0);  // and shaded on the river's chart
+  for (const t of ['Swath', 'TD reach', 'Layout']) await expect(page.locator('#wgp-legend')).not.toContainText(t);
+  await expect(page.locator('#wgp-ab, #wgp-abtag, #wgp-rel')).toHaveCount(0);    // one layout: no toggle, no second chart
+  await expect(page.locator('#wgp-prof .wgp-axt')).toHaveText(['Relative elevation (m)', 'River elevation (m asl)']);   // left and right
+  expect(await page.locator('#wgp-prof .wgp-rax').count()).toBeGreaterThan(1);    // the river's ticks on the right
+  expect(await page.locator('#wgp-prof .wgp-bar').count()).toBe(6);              // a bar per segment, none for the negative one
+  expect(await page.locator('#wgp-prof .wgp-bar.tr').count()).toBeGreaterThan(0); // red where transverse
+  expect(await page.locator('#wgp-prof .wgp-trband').count()).toBeGreaterThan(0); // the transverse segments shaded
+  expect(await page.locator('#wgp-prof .wgp-reach').count()).toBe(0);             // the river blue throughout
+  const zeros = await page.evaluate(() => { const t = [...document.querySelectorAll('#wgp-prof text')].filter((e) => e.textContent === '0');
+    return [t.find((e) => !e.classList.contains('wgp-rax') && e.getAttribute('text-anchor') === 'end'), t.find((e) => e.classList.contains('wgp-rax'))].map((e) => e && +e.getAttribute('y')); });
+  expect(zeros[0]).not.toBeUndefined(); expect(zeros[0]).toBeCloseTo(zeros[1], 1);   // both axes' 0 on one line
+  expect((await copied(page)).get('ab')).toBeNull();
   for (const it of await page.locator('#wgp-legend > span').all()) {                  // each legend item: a JS tooltip, no browser one
     expect((await it.getAttribute('data-tip')) || '').not.toBe('');
     expect(await it.getAttribute('title')).toBeNull();
@@ -279,12 +292,9 @@ test('the profile shows the TD reach, the pour point and the relative elevation'
   await expect(tip).toContainText('Pour point (approx.) of TD 1 - 1 - 3');
   await expect(tip).toContainText(/Relative elevation [+−][\d,]+ m/);
   await expect(tip).toContainText(/Segment \d+ transverse/);
-  // the crosshair in both charts
   // (a vertical line has no width, so Playwright never calls it visible: its attribute instead)
   await expect(page.locator('#wgp-prof line[stroke="#191919"]').first()).toHaveAttribute('visibility', 'visible');
-  await expect(page.locator('#wgp-rel line[stroke="#191919"]')).toHaveAttribute('visibility', 'visible');
 });
-
 test('the Notes tab: the data\'s quirks, in place of the profile; remembered like the others', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
@@ -315,54 +325,24 @@ test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, �
   expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor (and on the other chart)
 });
 
-test('a river the dataset has no relative elevation for: no bars, and the key and the second chart say so', async ({ page }) => {
-  await page.goto(url(R2, '&ab=b'));
+test('a river the dataset has no relative elevation for: no bars, just the river\'s axis, and the key says so', async ({ page }) => {
+  await page.goto(url(R2));
   await expect(page.locator('#wgp-legend .none')).toContainText('No relative elevation');
-  await expect(page.locator('#wgp-rel .wgp-norel')).toBeVisible();
-  expect(await page.locator('#wgp-rel .wgp-bar').count()).toBe(0);
-  await page.locator('#wgp-ab button[data-v=a]').click();                        // A: just the river's axis
   await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
   expect(await page.locator('#wgp-prof .wgp-bar').count()).toBe(0);
   expect(await page.locator('#wgp-prof .wgp-rax').count()).toBe(0);
+  await expect(page.locator('#wgp-prof .wgp-axt')).toHaveText(['River elevation (m asl)']);
   const box = await page.locator('#wgp-prof').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('#wgp-tip')).toContainText('km');
   await expect(page.locator('#wgp-tip')).not.toContainText('Relative elevation');
 });
 test('the bars stay when the profile is zoomed inside one segment', async ({ page }) => {
-  await page.goto(url(R1, '&ab=b'));                                            // 10 km segments
-  await expect.poll(() => page.locator('#wgp-rel .wgp-bar').count()).toBeGreaterThan(2);
+  await page.goto(url(R1));                                                     // 10 km segments
+  await expect.poll(() => page.locator('#wgp-prof .wgp-bar').count()).toBeGreaterThan(2);
   for (let i = 0; i < 4; i++) await page.locator('#wgp-zin').click();           // 70 km -> under 5 km: inside one segment
   await expect(page.locator('#wgp-prof text', { hasText: /\.\d km$|\d km$/ }).first()).toBeVisible();
-  expect(await page.locator('#wgp-rel .wgp-bar').count()).toBeGreaterThanOrEqual(1);
-});
-
-test('A / B: one chart with two y axes, or two charts; the toggle and the corner say which; a link keeps it', async ({ page }) => {
-  await page.goto(url(R1, '&ab=a'));
-  await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
-  await expect(page.locator('#wgp-ab button.on')).toContainText('one chart, two axes');
-  await expect(page.locator('#wgp-abtag')).toHaveText('A');
-  await expect(page.locator('#wgp-rel')).toBeHidden();
-  await expect(page.locator('#wgp-prof .wgp-axt')).toHaveText(['Relative elevation (m)', 'River elevation (m asl)']);   // left and right
-  expect(await page.locator('#wgp-prof .wgp-rax').count()).toBeGreaterThan(1);    // the river's ticks on the right
-  expect(await page.locator('#wgp-prof .wgp-bar').count()).toBeGreaterThan(5);    // the bars behind the river
-  const zeros = await page.evaluate(() => { const t = [...document.querySelectorAll('#wgp-prof text')].filter((e) => e.textContent === '0');
-    return [t.find((e) => !e.classList.contains('wgp-rax') && e.getAttribute('text-anchor') === 'end'), t.find((e) => e.classList.contains('wgp-rax'))].map((e) => e && +e.getAttribute('y')); });
-  expect(zeros[0]).not.toBeUndefined(); expect(zeros[0]).toBeCloseTo(zeros[1], 1);   // both axes' 0 on one line
-  expect((await copied(page)).get('ab')).toBe('a');
-  await page.locator('#wgp-ab button[data-v=b]').click();
-  await expect(page.locator('#wgp-ab button.on')).toContainText('two charts');
-  await expect(page.locator('#wgp-abtag')).toHaveText('B');
-  await expect(page.locator('#wgp-rel')).toBeVisible();
-  await expect(page.locator('#wgp-prof .wgp-axt')).toHaveText(['River elevation (m asl)']);
-  await expect(page.locator('#wgp-rel .wgp-axt')).toHaveText(['Relative elevation (m)']);
-  expect(await page.locator('#wgp-prof .wgp-bar').count()).toBe(0);
-  const zerosB = await page.evaluate(() => ['wgp-prof', 'wgp-rel'].map((id) => { const sv = document.getElementById(id), t = [...sv.querySelectorAll('text')].find((e) => e.textContent === '0');
-    return t ? sv.getBoundingClientRect().top + +t.getAttribute('y') : null; }));
-  expect(zerosB[0]).not.toBeNull(); expect(zerosB[0]).toBeCloseTo(zerosB[1], 1);   // B: the two charts' 0 at one height
-  expect((await copied(page)).get('ab')).toBe('b');
-  await page.goto(url(R1));                                                        // the choice is kept
-  await expect(page.locator('#wgp-abtag')).toHaveText('B');
+  expect(await page.locator('#wgp-prof .wgp-bar').count()).toBeGreaterThanOrEqual(1);
 });
 
 test('the map no longer zooms the profile: it keeps the whole river (or your own zoom)', async ({ page }) => {
@@ -381,7 +361,7 @@ test('the map no longer zooms the profile: it keeps the whole river (or your own
 });
 
 test('hovering the open river on the map moves the crosshair and the card on the profile', async ({ page }) => {
-  await page.goto(url(R1, '&ab=b'));
+  await page.goto(url(R1));
   await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
   await expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);
   const at = (km) => page.evaluate(([km, data]) => fetch(data + 'rivers/r_1_1.json').then((r) => r.json()).then((d) => {
@@ -392,7 +372,7 @@ test('hovering the open river on the map moves the crosshair and the card on the
   await page.mouse.move(x - 3, y - 3); await page.mouse.move(x, y);
   await expect(page.locator('#wgp-tip')).toBeVisible();
   await expect(page.locator('#wgp-tip')).toContainText(/km (19|20|21)\.\d from the source/);
-  await expect(page.locator('#wgp-rel line[stroke="#191919"]')).toHaveAttribute('visibility', 'visible');
+  await expect(page.locator('#wgp-prof line[stroke="#191919"]').first()).toHaveAttribute('visibility', 'visible');
   await page.mouse.move(x, y - 150);                                                // off the river
   await expect(page.locator('#wgp-tip')).toBeHidden();
 });
