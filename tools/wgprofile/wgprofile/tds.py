@@ -12,6 +12,11 @@ Sources (the site's published data, fetched by fetch.py):
   average ground height in a circle around the segment's point (20 km across at 10 km
   spacing, 10 km at 5 km) minus the river's height there: how high the land around stands
   above the river. Not every river has segments.
+  Since December 2026 some rivers number their segments from 0 (read the same way, from the
+  first), and some pour points give no spacing or one that doesn't fit the segments (then 5 or
+  10 km, whichever fits the river's length). Segments that don't cover the river either way
+  (their count times the spacing under 0.7 or over 1.3 of the dataset line's length) are left
+  out: they can't be placed.
   The segments' own elevation is not kept: it is HydroSHEDS (~450 m cells), too coarse for a
   river bed; the page adds the relative elevation to the profile's bed instead.
 
@@ -35,6 +40,20 @@ def _spacing_km(v) -> float | None:
         return None
 
 
+def _segments(pts: list) -> dict:
+    """One river's segments from stream_profiles.json, numbered from 0 or from 1: {"rel": [m or
+    None per segment], "tr": [0/1 per segment]}, in order from the source."""
+    base = 0 if min(int(q[0]) for q in pts) == 0 else 1
+    n = max(int(q[0]) for q in pts) - base + 1
+    rel, tr = [None] * n, [0] * n
+    for q in pts:
+        k = int(q[0]) - base
+        if 0 <= k < n:
+            rel[k] = None if q[2] is None or not math.isfinite(float(q[2])) else int(round(float(q[2])))
+            tr[k] = 1 if int(q[3]) == 1 else 0
+    return {"rel": rel, "tr": tr}
+
+
 def load(reach: Path, pps: Path, segments: Path | None) -> dict:
     """Everything known about the TDs, by river (STREAM_INDEX_NO):
     {"reaches": [{"id", "coords", "method"}], "pp": {td id: (lon, lat)}, "seg": {"km", "rel", "tr"}}."""
@@ -51,19 +70,13 @@ def load(reach: Path, pps: Path, segments: Path | None) -> dict:
     for sid, td, sp, geom in zip(p["STREAM_INDEX_NO"], p["TD_INDEX_NO"], p["PT_SPACING"], p.geometry):
         if geom is not None and not geom.is_empty:
             out.setdefault(sid, {}).setdefault("pp", {})[td] = (geom.x, geom.y)
-            out[sid].setdefault("spacing", _spacing_km(sp))
+            if out[sid].get("spacing") is None:          # the first pour point with a spacing
+                out[sid]["spacing"] = _spacing_km(sp)
     if segments is not None and Path(segments).exists():
         for sid, pts in json.loads(Path(segments).read_text()).items():
-            if not pts or sid not in out or not out[sid].get("spacing"):
+            if not pts or sid not in out:
                 continue
-            n = max(int(q[0]) for q in pts)
-            rel, tr = [None] * n, [0] * n
-            for q in pts:
-                k = int(q[0]) - 1
-                if 0 <= k < n:
-                    rel[k] = None if q[2] is None or not math.isfinite(float(q[2])) else int(round(float(q[2])))
-                    tr[k] = 1 if int(q[3]) == 1 else 0
-            out[sid]["seg"] = {"km": out[sid]["spacing"], "rel": rel, "tr": tr}
+            out[sid]["seg"] = dict(_segments(pts), km=out[sid].get("spacing"))   # km None: block() infers it
     return out
 
 
@@ -115,7 +128,7 @@ def block(prof: dict, info: dict | None) -> dict | None:
             k = at(*pp)
             reaches.append({"id": td, "from": k, "to": k, "pp": k, "method": None})
     out: dict = {"reaches": sorted(reaches, key=lambda r: (r["from"], r["id"]))}
-    seg = info.get("seg")
+    seg = _fit(info.get("seg"), float(src["s"][-1]) if src else float(s[-1]))
     if seg:
         out.update({"seg_km": seg["km"], "rel": seg["rel"], "tr": seg["tr"]})
         if src:                    # each segment's ends, from the dataset's km to the traced one
@@ -123,6 +136,23 @@ def block(prof: dict, info: dict | None) -> dict | None:
             edges = np.interp(np.arange(len(seg["rel"]) + 1) * float(seg["km"]), skm, ss)
             out["seg_edges"] = [round(float(min(v, s[-1])), 2) for v in edges]
     return out if out["reaches"] or seg else None
+
+
+COVER = (0.7, 1.3)   # segments x spacing, as a share of the river's length on the dataset's line
+
+
+def _fit(seg: dict | None, length_km: float) -> dict | None:
+    """The segments with their spacing: the pour points' (seg["km"]) if the segments then cover
+    the river (see COVER), else 5 or 10 km, whichever covers it best; None when neither does
+    (the segments can't be placed)."""
+    if not seg or not seg.get("rel") or not length_km:
+        return None
+    n = len(seg["rel"])
+    fits = lambda c: COVER[0] <= n * c / length_km <= COVER[1]
+    for km in ([seg["km"]] if seg.get("km") else []) + sorted((5.0, 10.0), key=lambda c: abs(length_km / n - c)):
+        if fits(km):
+            return dict(seg, km=km)
+    return None
 
 
 def annotate(prof: dict, info: dict | None) -> bool:

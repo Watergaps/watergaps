@@ -353,3 +353,21 @@ def test_tds_and_segments_are_placed_by_location_on_a_traced_river():
     b = tds.block(prof, info)
     assert (b["reaches"][0]["from"], b["reaches"][0]["to"], b["reaches"][0]["pp"]) == (6.0, 8.4, 6.0)
     assert b["seg_edges"] == [0.0, 6.0, 12.0]                                     # 0, 5, 10 dataset km
+
+
+def test_segments_numbered_from_0_or_without_a_spacing_are_read_and_ones_that_dont_fit_left_out():
+    # December 2026 data: some rivers number their segments from 0, some pour points have no
+    # spacing (inferred from the length), and some segment sets cover a third of the river
+    from wgprofile import tds
+    from0 = tds._segments([[0, 1, 5.4, 1, 0], [1, 1, 6, 0, 1], [2, 1, None, 0, 0]])
+    from1 = tds._segments([[1, 1, 5.4, 1, 0], [2, 1, 6, 0, 1], [3, 1, None, 0, 0]])
+    assert from0 == from1 == {"rel": [5, 6, None], "tr": [1, 0, 0]}
+    two = {"km": None, "rel": [1, 2], "tr": [0, 1]}
+    assert tds._fit(two, 10.4)["km"] == 5.0                     # no spacing: 2 x 5 km fits 10.4 km
+    assert tds._fit(two, 19.0)["km"] == 10.0                    # 2 x 10 km fits 19 km
+    assert tds._fit(dict(two, km=5.0), 30.0) is None            # covers a third of the river: left out
+    assert tds._fit(dict(two, km=10.0), 21.0)["km"] == 10.0
+    assert tds._fit(dict(two, km=10.0), 10.4)["km"] == 5.0      # a spacing that doesn't fit: the one that does
+    prof = {"lon": [6.0, 6.1], "lat": [45.0, 45.0], "station_m": 200, "summary": {"len_km": 30.0}}
+    b = tds.block(prof, {"reaches": [], "pp": {}, "seg": dict(two, km=5.0)})
+    assert b is None                                            # nothing left to show

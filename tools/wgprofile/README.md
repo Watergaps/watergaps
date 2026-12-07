@@ -89,13 +89,16 @@ network-bound). Failures go to `<data>/failures.jsonl`; the run exits with 2, so
   never served from a cache.
 - Each profile's `td` block (`tds.py`): its TD reaches (km range, from the `TD reach` lines
   placed on the river) with their pour points (from `pour points into the td`), and, for the
-  rivers in `stream_profiles.json` (2,916 of them), each segment's relative elevation (Lee 2026:
-  the average ground in a circle around the segment's point, 20 km across at 10 km spacing,
-  minus the river's height there) and whether it is transverse. This needs no terrain: every
+  rivers in `stream_profiles.json`, each segment's relative elevation (Lee 2026: the average
+  ground in a circle around the segment's point, 20 km across at 10 km spacing, 10 km at 5 km,
+  minus the river's height there) and whether it is transverse. Its December 2026 update
+  numbers some rivers' segments from 0 and gives some a spacing that doesn't match them:
+  `tds.py` reads both, and leaves out the segments of a river they can't cover (see its
+  docstring). This needs no terrain: every
   run adds it to all profiles after computing, rewriting only those whose TDs changed, so an
   update to these files never recomputes a river.
-- Each profile the dataset gives no relative elevation for (2,280 rivers, those under about
-  200 km) gets our own `swath` block (`swath.py`): `{step_km: 1, d_km: 20, z: [m, …]}`, the
+- Each profile the dataset gave no relative elevation for (2,280 rivers before its December
+  2026 update) gets our own `swath` block (`swath.py`): `{step_km: 1, d_km: 20, z: [m, …]}`, the
   average ground in a circle 20 km across around a point every km along the river, from
   Copernicus averaged to ~900 m cells (`dem_lowres/120`; open sea left out). Absolute heights,
   not relative to the bed. Checked against the dataset on every segment it has numbers for

@@ -34,6 +34,10 @@
                 #abstract-box p { display: none; }
                 #abstract-box .disclaimer { margin: 0; font-size: 11px; }
             }
+            .doi-badge { display: inline-flex; vertical-align: middle; white-space: nowrap; font: 10.5px/1 'DejaVu Sans', Verdana, Geneva, sans-serif; border-radius: 3px; overflow: hidden; text-decoration: none; color: #fff; }
+            .doi-badge .k { background: #555; padding: 4px 5px; }
+            .doi-badge .v { background: #007ec6; padding: 4px 5px; }
+            .doi-badge:hover .v { background: #0069a8; }
             /* Phones (narrow, or a short touch screen in landscape): the title on one line with a
                small DOI link, the note one short line under it, and no zoom buttons on a touch
                screen (pinch). Tablets keep the desktop layout. */
@@ -41,7 +45,7 @@
                 #title-box { padding: 6px 10px; width: auto; max-width: calc(100% - 128px); box-sizing: border-box; display: flex; align-items: center; gap: 8px; }
                 #title-box h1 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
                 #title-box > div { margin: 0 !important; padding: 0 !important; border: 0 !important; flex-shrink: 0; }
-                #title-box > div > span, #title-box > div img { display: none !important; }
+                #title-box > div > span, .doi-badge span { display: none !important; }
                 #title-box > div a::after { content: 'DOI'; font: 600 10px/1 'Segoe UI', Tahoma, sans-serif; color: #fff; background: #1f7ed0; border-radius: 3px; padding: 3px 5px; }
                 #abstract-box { left: 10px; top: 50px; width: auto; max-width: calc(100% - 20px); padding: 3px 8px; }
                 #abstract-box .disclaimer { font-size: 0; }
@@ -118,10 +122,9 @@
         <div id="title-box" class="top-panel">
             <h1>Global Transverse Drainages</h1>
             <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee; display: flex; align-items: center; justify-content: space-between;">
-                <span style="font-size: 11px; color: #555; font-weight: 600;">Data Repository:</span>
-                <a href="https://doi.org/10.5281/zenodo.21988478" target="_blank" rel="noopener noreferrer" style="display: inline-flex; vertical-align: middle;">
-                    <img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21988478.svg" alt="DOI: 10.5281/zenodo.21988478" style="height: 18px;">
-                </a>
+                <span style="font-size: 11px; color: #555; font-weight: 600; white-space: nowrap; margin-right: 8px;">Data Repository:</span>
+                <!-- the DOI badge, drawn here (Zenodo's badge image fails whenever zenodo.org is slow or blocked) -->
+                <a class="doi-badge" href="https://doi.org/10.5281/zenodo.21988478" target="_blank" rel="noopener noreferrer"><span class="k">DOI</span><span class="v">10.5281/zenodo.21988478</span></a>
             </div>
         </div>
         
@@ -470,6 +473,6 @@
         map.on('pointermove', function(e) { if (e.dragging) return; var hit = map.hasFeatureAtPixel(map.getEventPixel(e.originalEvent)); map.getTargetElement().style.cursor = hit ? 'pointer' : ''; });
         </script>
         <script src="wgp-core.js?v=2026-12-05.8"></script>
-        <script src="profile.js?v=2026-12-05.8"></script>
+        <script src="profile.js?v=2026-12-07.2"></script>
     </body>
 </html>

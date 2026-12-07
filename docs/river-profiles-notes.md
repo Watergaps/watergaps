@@ -59,12 +59,13 @@ This file describes the page; tools/wgprofile/README.md how its data is made and
   - the river's elevation: a blue line with a white outline, each TD's ID above the chart, its
     pour point a small solid red dot ("Pour point (approx.)": the dataset's pour points can be
     10 km or more off); the transverse segments shaded the chart's full height;
-  - the **relative elevation**, bars per 10 km segment: the average ground in a 20 km circle
-    around the river minus the river's elevation, from the dataset (`stream_profiles.json`;
-    2,916 rivers, about 200 km and longer): red where it classifies the segment as transverse,
-    grey where not. Negative values (the swath lower than the river) aren't drawn, as they
+  - the **relative elevation**, bars per segment (10 km, or 5 km on shorter rivers): the
+    average ground in a circle around the river (20 km across, 10 km at 5 km spacing) minus the
+    river's elevation, from the dataset (`stream_profiles.json`; since its December 2026 update
+    all but a few of our rivers): red where it classifies the segment as transverse, grey
+    where not. Negative values (the swath lower than the river) aren't drawn, as they
     mostly come from the data (see Notes); the hover card still gives the dataset's value. The
-    other 2,280 rivers have none: the key says so, and the chart shows only the river's axis.
+    rivers without it: the key says so, and the chart shows only the river's axis.
     (The pipeline's own swath line for them, `swath.py`, is still in the profile files, but the
     page doesn't draw it: computed bars in a third colour were too easily confused with the
     dataset's grey ones.);

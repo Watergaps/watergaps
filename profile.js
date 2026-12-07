@@ -62,7 +62,7 @@
   // the river's elevation a blue line (as on the dataset's own site); the relative elevation's
   // bars red where the dataset calls the segment transverse, grey where not
   var RIVER_BLUE = '#2f6fb3', BAR_TR = '#e0715d', BAR_NOT = '#b4b4b4';
-  var NO_REL = 'The dataset has no relative elevation for this river (only for rivers of about 200 km and longer)';
+  var NO_REL = 'The dataset has no relative elevation for this river';
   var css = `
   #wgp { position:fixed; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:180px; box-sizing:border-box; z-index:3000;
     background:#fff; border-top:1px solid #ccc; box-shadow:0 -2px 10px rgba(0,0,0,.15);
@@ -324,7 +324,7 @@
       <p><b>Elevation data.</b> Outside the United States: Copernicus GLO-30, a 30 m surface model. It measures the top of whatever is there, so forest and buildings add metres. A few areas are read at about 120 m. In the United States: USGS 3DEP, about 10 m, bare earth. The data used is named under each profile.</p>
       <p><b>Narrow gorges.</b> A gorge narrower than the data's cells (a slot a few metres wide in rock) can read as a solid wall across the valley. Where the river has to pass through such a wall, its trace cuts through, and the bed is drawn as a straight line across.</p>
       <p><b>The river bed.</b> The elevation data reads high in places (trees, bridges, buildings, narrow gorges), and a river never runs uphill. The bed drawn is the closest line to the data that never rises, following its lower values, lightly smoothed. Rapids and small steps are smoothed out; waterfalls and lakes remain.</p>
-      <p><b>Relative elevation.</b> The average elevation of a swath 20 km wide centred on the river, minus the river's elevation, per 10 km segment. For rivers of about 200 km and longer it comes from the dataset, which also classifies each segment as transverse (red) or not (grey). The dataset has none for shorter rivers, so those show only the river's elevation. Negative values (the swath lower than the river) aren't drawn: they usually come from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than ours.</p>
+      <p><b>Relative elevation.</b> The average elevation of a swath 20 km wide centred on the river, minus the river's elevation, per segment (10 km long, or 5 km on shorter rivers, with a swath 10 km wide). It comes from the dataset, which also classifies each segment as transverse (red) or not (grey). The few rivers it has none for show only the river's elevation. Negative values (the swath lower than the river) aren't drawn: they usually come from the data rather than the landscape: the dataset's coarse river line can sit on a terrace or a ridge above the real channel, the swath can take in a lower neighbouring basin, and the dataset's elevations come from coarser data than ours.</p>
       <p><b>Pour points.</b> Approximate: placed by the dataset, sometimes 10 km or more from where the river actually enters the transverse drainage.</p>
       <p><b>Segments along the river.</b> The dataset measures its segments along its own line. On the traced river they are placed by location, so their kilometres can shift a little against the dataset's.</p>
     </div>
@@ -685,7 +685,7 @@
       (anyTr ? '<span data-tip="The segments of the river the dataset classifies as transverse, shaded on the river\'s elevation."><i style="background:' + TD_RED + ';opacity:.22"></i>Transverse segment</span>' : '') +
       (anyTr ? '<span data-tip="' + REL_TIP + 'Red: segments the dataset classifies as transverse.' + ' Left axis.' + '">' + bar(BAR_TR) + 'Transverse relative elev.</span>' : '') +
           (anyNot ? '<span data-tip="' + REL_TIP + 'Grey: segments the dataset classifies as not transverse.' + ' Left axis.' + '">' + bar(BAR_NOT) + 'Non-transverse relative elev.</span>' : '') +
-      (D && !hasBars() ? '<span class="none" data-tip="' + NO_REL + '.">No relative elevation (river under ~200 km)</span>' : '') +
+      (D && !hasBars() ? '<span class="none" data-tip="' + NO_REL + '.">No relative elevation in the dataset</span>' : '') +
       '<span data-tip="The sea at the level set with the Sea level slider (0 m: today\'s sea level). Wherever the river is lower than that, it would be under the sea.">' +
       '<i style="background:' + SEA_FILL + '"></i>Sea at the chosen level</span>' + labLegend() +
       (riseOn() ? '<span data-tip="Lab: water the chosen height above the river all along it (its bed\'s lowest point within ±0.5 km)"><i style="background:' + RISE_FILL + ';opacity:.6"></i>Water above the river</span>' : '');
@@ -1892,13 +1892,13 @@
   // for checking the algorithm against the dataset, not for visitors.
   var lab = { hidden: false, plugLayer: null, base: null, manifest: null, ready: null, items: [], seq: 0, sel: null, grids: {}, layer: null, plugSrc: null, canvas: null, status: '' };
   var RISE = '#f47230', LAB_OPT = { detect: 'basin', bSmin: 20, bRatio: 0.1, bAmin: 3 };
-  // Where the lake data lives, first match wins: ?lakes=<url>; on localhost the new pipeline's
-  // output, then the older one's; <meta name="wgp-lakes">; the test bucket (new, then older).
+  // Where the lake data lives, first match wins, as for the rivers: ?lakes=<url>; on localhost
+  // the new pipeline's output, then the older one's; <meta name="wgp-lakes"> (a test site's
+  // bucket); the site's own bucket, lakes/v1/ beside the rivers.
   function labBases() {
     var q = new URLSearchParams(location.search).get('lakes'), meta = document.querySelector('meta[name="wgp-lakes"]');
-    var TEST = 'https://pub-987a115438674a168a01b5bdf0030b09.r2.dev/';
     var list = q ? [q] : LOCAL ? ['tools/wgprofile/out_lakes/', 'tools/wgprofile/out/']
-      : (meta && meta.content ? [meta.content] : []).concat([TEST + 'lakes/v1/', TEST + 'profiles/v1/']);
+      : (meta && meta.content ? [meta.content] : []).concat([R2.replace(/rivers\/v1\/$/, 'lakes/v1/')]);
     return list.map(function (b) { return /\/$/.test(b) ? b : b + '/'; });
   }
   function labManifest() {
