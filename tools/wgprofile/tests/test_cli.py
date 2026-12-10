@@ -125,7 +125,7 @@ def test_the_published_copy_is_compressed_and_only_changed_files_are_redone(tmp_
     (out / "manifest.json").write_text('{"count": 1}')
     (out / ".index.json").write_text("{}")                             # local only
     g = cli.gz_mirror(out)
-    assert sorted(str(p.relative_to(g)) for p in g.rglob("*.json")) == ["manifest.json", "rivers/r_1_1.json"]
+    assert sorted(p.relative_to(g).as_posix() for p in g.rglob("*.json")) == ["manifest.json", "rivers/r_1_1.json"]
     first = (g / "rivers" / "r_1_1.json").read_bytes()
     assert gzip.decompress(first) == (out / "rivers" / "r_1_1.json").read_bytes() and len(first) < 100
     t0 = (g / "rivers" / "r_1_1.json").stat().st_mtime_ns
