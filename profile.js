@@ -197,7 +197,11 @@
   #wgp .zoom .hint { color:#888; font-style:italic; white-space:nowrap; }
   /* the slider gives way first; on a row too narrow for the hint too, the hint goes (never cut off) */
   #wgp #wgp-sea-row { container-type:inline-size; }
-  @container (max-width: 600px) { #wgp .zoom .hint { display:none; } }
+  @container (max-width: 780px) {
+    #wgp .zoom .hint { display:none; }
+    #wgp #wgp-sea-v { min-width:0; }
+  }
+  @container (max-width: 480px) { #wgp #wgp-sea-v .sea-sfx { display:none; } }
   #wgp .zoom .grp { display:inline-flex; flex-shrink:0; }
   #wgp .zoom .grp button { border-radius:0; margin-left:-1px; width:28px; height:22px; padding:0; display:inline-flex; align-items:center; justify-content:center; color:#333; }
   #wgp .zoom .grp button:first-child { border-radius:3px 0 0 3px; margin-left:0; }
@@ -225,7 +229,7 @@
   #wgp-rl-regedit.on { background:#e6effa; }
   #wgp-resize { position:absolute; left:0; right:0; top:-4px; height:8px; cursor:ns-resize; z-index:2; }
   #wgp-resize:hover { background:linear-gradient(#257de0, #257de0) center/60px 3px no-repeat; }
-  #wgp.tighter #wgp-legend { display:none !important; }
+  #wgp.tighter #wgp-legend, #wgp.legend-off #wgp-legend { display:none !important; }
   #wgp-tt { position:fixed; z-index:100002; display:none; max-width:340px; background:#222; color:#fff; font:11.5px/1.4 'Segoe UI',Tahoma,sans-serif;
     padding:6px 9px; border-radius:5px; box-shadow:0 2px 8px rgba(0,0,0,.25); pointer-events:none; white-space:pre-line; }
   #wgp-scale { position:absolute; left:56px; top:-34px; pointer-events:none; }
@@ -249,6 +253,48 @@
   /* ---- phones (html.wgp-phone: a narrow screen, or a short touch screen in landscape).
      Tablets keep the desktop layout. */
   #wgp-more, #wgp-menu { display:none; }
+  #wgp-menu.open { display:flex; position:absolute; right:6px; top:36px; z-index:6; flex-direction:column; gap:7px;
+    background:#fff; border:1px solid #ccc; border-radius:6px; box-shadow:0 4px 14px rgba(0,0,0,.2); padding:8px 10px; font-size:12px; min-width:190px; }
+  #wgp-menu .mi { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  #wgp-menu button.act { border:1px solid #ccc; background:#fff; border-radius:3px; padding:5px 9px; font-size:12px; cursor:pointer; text-align:left; color:#333; }
+  #wgp-menu button.act:hover { background:#f2f2f2; }
+  #wgp-menu .seg button { padding:4px 9px; font-size:11.5px; }
+  /* ---- narrow desktop windows (> 600px, not phone): tighten header progressively so controls never clip */
+  @media (min-width: 861px) {
+    html:not(.wgp-phone) #wgp-menu { display:none !important; }
+  }
+  @media (max-width: 1120px) {
+    html:not(.wgp-phone) #wgp header { gap:8px; padding:6px 10px; }
+    html:not(.wgp-phone) #wgp header .sub { display:none; }
+    html:not(.wgp-phone) #wgp #wgp-pos { min-width:36px; }
+    html:not(.wgp-phone) #wgp #wgp-pos .pos-filt { display:none; }
+    html:not(.wgp-phone) #wgp #wgp-listbtn .lbl,
+    html:not(.wgp-phone) #wgp #wgp-share .lbl,
+    html:not(.wgp-phone) #wgp #wgp-keysbtn .lbl { display:none; }
+    html:not(.wgp-phone) #wgp-tabs button { padding:0 7px; font-size:12.5px; gap:4px; }
+  }
+  @media (max-width: 860px) {
+    html:not(.wgp-phone) #wgp header { gap:6px; padding:5px 8px; }
+    html:not(.wgp-phone) #wgp header h2 { min-width:60px; }
+    html:not(.wgp-phone) #wgp-td { max-width:110px; }
+    html:not(.wgp-phone) #wgp #wgp-share,
+    html:not(.wgp-phone) #wgp #wgp-units,
+    html:not(.wgp-phone) #wgp #wgp-keysbtn { display:none; }
+    html:not(.wgp-phone) #wgp-more { display:inline-block; border:1px solid #ccc; background:#fff; border-radius:3px;
+      padding:2px 7px; font-size:13px; line-height:1.2; cursor:pointer; color:#333; }
+    html:not(.wgp-phone) #wgp-more:hover { background:#f2f2f2; }
+    html:not(.wgp-phone) #wgp .legend { gap:4px 10px; padding:2px 8px 3px; }
+    html:not(.wgp-phone) #wgp #wgp-foot { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  }
+  @media (max-width: 780px) {
+    html:not(.wgp-phone) #wgp #wgp-sea-row { gap:7px; padding:0 8px 2px; }
+  }
+  @media (max-width: 720px) {
+    html:not(.wgp-phone) #wgp-tabs .ic { display:none; }
+    html:not(.wgp-phone) #wgp-tabs button { padding:0 6px; font-size:12px; }
+    html:not(.wgp-phone) #wgp .wgp-nav button { padding:2px 5px; }
+    html:not(.wgp-phone) #wgp #wgp-pos { min-width:28px; }
+  }
   html.wgp-phone #wgp { height:calc(17vh + 124px); min-height:0; }
   html.wgp-phone.wgp-land #wgp { height:64vh; }
   html.wgp-phone #wgp header { gap:6px; padding:4px 8px; }
@@ -260,11 +306,10 @@
   html.wgp-phone #wgp-more { display:inline-block; border:1px solid #ccc; background:#fff; border-radius:3px; padding:4px 10px;
     font-size:15px; line-height:1; cursor:pointer; color:#333; }
   html.wgp-phone #wgp .x { font-size:20px; padding:2px 4px; }
-  html.wgp-phone #wgp-menu.open { display:flex; position:absolute; right:6px; top:40px; z-index:6; flex-direction:column; gap:8px;
-    background:#fff; border:1px solid #ccc; border-radius:6px; box-shadow:0 4px 14px rgba(0,0,0,.2); padding:10px 12px; font-size:13px; min-width:210px; }
-  #wgp-menu .mi { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-  #wgp-menu button.act { border:1px solid #ccc; background:#fff; border-radius:3px; padding:6px 10px; font-size:13px; cursor:pointer; text-align:left; }
-  #wgp-menu .seg button { padding:5px 10px; font-size:12px; }
+  html.wgp-phone #wgp-menu.open { top:40px; gap:8px; padding:10px 12px; font-size:13px; min-width:210px; }
+  html.wgp-phone #wgp-menu button.act { padding:6px 10px; font-size:13px; }
+  html.wgp-phone #wgp-menu .seg button { padding:5px 10px; font-size:12px; }
+  html.wgp-phone #wgp-menu-keys { display:none; }
   #wgp-legend .none { color:#777; font-style:italic; }
   html.wgp-phone #wgp #wgp-legend { display:none; }
   html.wgp-phone #wgp.legend-on #wgp-legend { display:flex; }
@@ -302,15 +347,16 @@
   root.innerHTML = `
     <div id="wgp-resize" title="Drag to resize the tray"></div>
     <header>
-      <span class="wgp-nav" title="Step through the river list (N / P, or ] [ )"><button id="wgp-prev" title="Previous river in the list (P)">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list (N)">▶</button><button id="wgp-listbtn" title="Show the list of rivers">☰ List</button></span>
+      <span class="wgp-nav" title="Step through the river list (N / P, or ] [ )"><button id="wgp-prev" title="Previous river in the list (P)">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list (N)">▶</button><button id="wgp-listbtn" title="Show the list of rivers">☰<span class="lbl"> List</span></button></span>
       <h2 id="wgp-title">River profile</h2><span id="wgp-td" data-tip="The TD chosen on the map (or with ← →): it is marked on the profile. Click to clear."></span><span class="sub" id="wgp-sub"></span><span class="sp"></span>
-      <button id="wgp-share" title="Copy a link to this river as you see it: sea level, profile zoom, river list, tray height and units">🔗 Copy link</button>
+      <button id="wgp-share" title="Copy a link to this river as you see it: sea level, profile zoom, river list, tray height and units">🔗<span class="lbl"> Copy link</span></button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
-      <button class="keys" id="wgp-keysbtn" title="Keyboard shortcuts and mouse tips (?)">⌨ ?</button>
-      <button id="wgp-more" aria-label="More" aria-haspopup="true">⋯</button>
+      <button class="keys" id="wgp-keysbtn" title="Keyboard shortcuts and mouse tips (?)"><span class="lbl">⌨ </span>?</button>
+      <button id="wgp-more" aria-label="More" aria-haspopup="true" title="More options">⋯</button>
       <button class="x" id="wgp-close" title="Close (Esc)">✖</button>
       <div id="wgp-menu" role="menu">
         <button class="act" data-act="share">🔗 Copy link</button>
+        <button class="act" data-act="keys" id="wgp-menu-keys">⌨ Keys and mouse</button>
         <div class="mi"><span>Units</span><span class="seg" id="wgp-menu-units"><button data-v="m">m</button><button data-v="ft">ft</button></span></div>
         <div class="mi"><span>Key</span><span class="seg" id="wgp-menu-key"><button data-v="0">hidden</button><button data-v="1">shown</button></span></div>
       </div>
@@ -604,8 +650,9 @@
     sl.max = Math.max(sea.top, Math.ceil(sea.level));
     sl.value = sea.level;
     var v = document.getElementById('wgp-sea-v');
-    v.textContent = isPhone() ? (sea.level < 0 ? '−' + fmt(-sea.level) : '+' + fmt(sea.level))
-      : sea.level < 0 ? fmt(-sea.level) + ' below today' : '+' + fmt(sea.level) + ' above today';
+    v.innerHTML = isPhone() ? esc(sea.level < 0 ? '−' + fmt(-sea.level) : '+' + fmt(sea.level))
+      : sea.level < 0 ? esc(fmt(-sea.level)) + '<span class="sea-sfx"> below today</span>'
+        : esc('+' + fmt(sea.level)) + '<span class="sea-sfx"> above today</span>';
     v.setAttribute('data-tip', 'Sea level ' + (sea.level < 0 ? fmt(-sea.level) + ' below' : fmt(sea.level) + ' above') + ' today\'s (' + fmt(sea.level) + ' asl). ' +
       'On the map, blue is everything lower than that, including low ground inland the sea might not reach. ' +
       (sea.min < 0 ? 'This river ends ' + fmt(-sea.min) + ' below sea level, in a closed basin: the slider starts there, dry. ' : '') +
@@ -983,14 +1030,15 @@
   // ---- phones and touch screens. A phone (narrow, or a short touch screen in landscape)
   // gets the compact tray: the ⋯ menu and no legend unless asked.
   // Tablets keep the desktop layout; every touch screen gets the touch gestures.
-  var legendOn = false;
+  var legendOn = false, legendOff = false;
   // The tab you chose (Details / Profile) is kept, across rivers, TDs and visits.
   // Until you choose one, everything opens on Profile.
   var tabChosen = (function () { try { var v = localStorage.getItem('wgp-tab'); return ['det', 'prof', 'notes'].indexOf(v) >= 0 ? v : null; } catch (e) { return null; } })();
   var curTab = tabChosen || 'prof';
   function syncMenu() {
     var on = function (id, v) { document.querySelectorAll('#' + id + ' button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); }); };
-    on('wgp-menu-units', ft ? 'ft' : 'm'); on('wgp-menu-key', legendOn ? '1' : '0');
+    var keyShown = isPhone() ? legendOn : (!legendOff && !root.classList.contains('tighter'));
+    on('wgp-menu-units', ft ? 'ft' : 'm'); on('wgp-menu-key', keyShown ? '1' : '0');
     document.querySelectorAll('#wgp-tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === curTab); });
   }
   function layout() {
@@ -1004,6 +1052,7 @@
     else if (tabs.parentNode === root) document.getElementById('wgp-td').insertAdjacentElement('afterend', tabs);
     root.classList.toggle('tab-prof', curTab === 'prof'); root.classList.toggle('tab-det', curTab === 'det'); root.classList.toggle('tab-notes', curTab === 'notes');
     root.classList.toggle('legend-on', legendOn);
+    root.classList.toggle('legend-off', !isPhone() && legendOff);
     // a height dragged on one layout doesn't carry over to the other
     if (was !== isPhone() && trayH) { root.style.height = ''; trayH = null; }
     if (was !== isPhone() && rl.classList.contains('open')) showList(true);
@@ -1032,8 +1081,17 @@
       var b = e.target.closest('button'); if (!b) return;
       var box = b.parentElement.id;
       if (b.dataset.act === 'share') { menu.classList.remove('open'); document.getElementById('wgp-share').click(); }
+      else if (b.dataset.act === 'keys') { menu.classList.remove('open'); keysShow(true); }
       else if (box === 'wgp-menu-units') { var u = document.querySelector('#wgp-units button[data-v=' + b.dataset.v + ']'); if (u) u.click(); }
-      else if (box === 'wgp-menu-key') { legendOn = b.dataset.v === '1'; layout(); }
+      else if (box === 'wgp-menu-key') {
+        if (isPhone()) legendOn = b.dataset.v === '1';
+        else legendOff = b.dataset.v !== '1';
+        layout();
+      }
+    });
+    var foot = document.getElementById('wgp-foot');
+    foot.addEventListener('mouseenter', function () {
+      foot.setAttribute('data-tip', foot.scrollWidth > foot.clientWidth ? foot.textContent : '');
     });
     document.getElementById('wgp-tabs').addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
@@ -1207,11 +1265,12 @@
   }).observe(document.getElementById('wgp-prof'));
   // When the tray is too short for the profile (at least 120 px), the legend goes.
   (function () {
-    var main = root.querySelector('.main'), prof = root.querySelector('.panes'), LEGEND = 22;   // the chart(s)
+    var main = root.querySelector('.main'), prof = root.querySelector('.panes'), leg = document.getElementById('wgp-legend'), legH = 22;   // the chart(s)
     new ResizeObserver(function () {
       if (!root.classList.contains('open')) return;
       var tighter = root.classList.contains('tighter');
-      var need = main.scrollHeight - prof.getBoundingClientRect().height + 120 + (tighter ? LEGEND : 0);   // with a 120 px profile
+      if (!tighter && !root.classList.contains('legend-off') && leg.offsetHeight) legH = Math.max(22, leg.offsetHeight);
+      var need = main.scrollHeight - prof.getBoundingClientRect().height + 120 + (tighter ? legH : 0);   // with a 120 px profile
       root.classList.toggle('tighter', need > main.clientHeight + 2);
     }).observe(main);
   })();
@@ -1265,14 +1324,19 @@
     if (url !== location.href) history.replaceState(history.state, '', url);
     var u = new URL(url); u.searchParams.delete('lab');            // the lab view isn't shared
     url = u.searchParams.toString() ? u.origin + u.pathname + '?' + u.searchParams.toString().replace(/\+/g, '%20') : u.origin + u.pathname;
-    var done = function () { btn.textContent = '✓ Link copied'; setTimeout(function () { btn.textContent = '🔗 Copy link'; }, 1800); };
+    var done = function () {
+      if (getComputedStyle(btn).display === 'none') { toast('Link copied.'); return; }
+      btn.innerHTML = '✓<span class="lbl"> Link copied</span>';
+      setTimeout(function () { btn.innerHTML = '🔗<span class="lbl"> Copy link</span>'; }, 1800);
+    };
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(url).then(done, function () { showShareInput(btn, url); });
     } else showShareInput(btn, url);
   });
   function showShareInput(btn, url) {  // no clipboard access: show the link, selected, to copy by hand
     var inp = document.getElementById('wgp-share-url');
-    if (!inp) { inp = document.createElement('input'); inp.id = 'wgp-share-url'; inp.readOnly = true; inp.style.cssText = 'width:320px;font-size:11px'; btn.insertAdjacentElement('afterend', inp); }
+    var anchor = getComputedStyle(btn).display === 'none' ? document.getElementById('wgp-more') : btn;
+    if (!inp) { inp = document.createElement('input'); inp.id = 'wgp-share-url'; inp.readOnly = true; inp.style.cssText = 'width:240px;max-width:45vw;font-size:11px'; anchor.insertAdjacentElement('afterend', inp); }
     inp.value = url; inp.select();
   }
   var riverParam = new URLSearchParams(location.search).get('river');
@@ -1695,9 +1759,10 @@
     loadRivers().then(function () {
       if (!RL.shown.length || RL.shown.length !== listed().length) RL.shown = listed();
       var i = RL.shown.findIndex(function (r) { return r.id === currentId; });
-      pos.textContent = (i >= 0 ? (i + 1).toLocaleString() + ' / ' + RL.shown.length.toLocaleString() : RL.shown.length ? '– / ' + RL.shown.length.toLocaleString() : '') +
-        (filterLabel() ? ' · ' + filterLabel() : '');
-      pos.title = filterLabel() ? 'The list is filtered to ' + filterLabel() + '. Change it under ☰ List.' : '';
+      var n = i >= 0 ? (i + 1).toLocaleString() + ' / ' + RL.shown.length.toLocaleString() : RL.shown.length ? '– / ' + RL.shown.length.toLocaleString() : '';
+      var fl = filterLabel();
+      pos.innerHTML = esc(n) + (fl ? '<span class="pos-filt"> · ' + esc(fl) + '</span>' : '');
+      pos.title = fl ? 'The list is filtered to ' + fl + '. Change it under ☰ List.' : '';
       prev.disabled = !RL.shown.length || i === 0; next.disabled = !RL.shown.length || i === RL.shown.length - 1;
       if (rl.classList.contains('open') && !drawn) renderList();
     }).catch(function () {});

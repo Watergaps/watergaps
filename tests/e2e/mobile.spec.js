@@ -177,3 +177,40 @@ test.describe('tablet', () => {
     await expect(page.locator('#wgp-tip')).toContainText('km');
   });
 });
+
+test.describe('narrow desktop', () => {
+  test.use({ viewport: { width: 750, height: 900 } });
+
+  test('packs secondary header controls into ⋯ so nothing clips, and keeps desktop defaults', async ({ page }) => {
+    await page.goto(url(R1));
+    await expect(page.locator('#wgp-prof .wgp-river')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(750);
+    for (const id of ['#wgp-prev', '#wgp-next', '#wgp-listbtn', '#wgp-title', '#wgp-tabs', '#wgp-more', '#wgp-close', '#wgp-zall']) {
+      const b = await box(page, id);
+      expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(750.5);
+    }
+    await expect(page.locator('#wgp-share')).toBeHidden();
+    await expect(page.locator('#wgp-units')).toBeHidden();
+    await expect(page.locator('#wgp-keysbtn')).toBeHidden();
+    await expect(page.locator('#wgp-zhint')).toBeHidden();
+    await expect(page.locator('#wgp-legend')).toBeVisible();
+    // the ⋯ menu: units, key toggle, and keyboard shortcuts
+    await page.locator('#wgp-more').click();
+    await page.locator('#wgp-menu-units button[data-v=ft]').click();
+    await expect(page.locator('#wgp-sea-v')).toContainText('ft');
+    await page.locator('#wgp-menu-key button[data-v="0"]').click();
+    await expect(page.locator('#wgp-legend')).toBeHidden();
+    await page.locator('#wgp-menu-key button[data-v="1"]').click();
+    await expect(page.locator('#wgp-legend')).toBeVisible();
+    await page.locator('#wgp-menu-keys').click();
+    await expect(page.locator('#wgp-keys')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#wgp-keys')).toBeHidden();
+    // down to 605 px (just above the phone breakpoint), every visible control still fits
+    await page.setViewportSize({ width: 605, height: 900 });
+    for (const id of ['#wgp-prev', '#wgp-next', '#wgp-listbtn', '#wgp-title', '#wgp-tabs', '#wgp-more', '#wgp-close', '#wgp-zall']) {
+      const b = await box(page, id);
+      expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(605.5);
+    }
+  });
+});
