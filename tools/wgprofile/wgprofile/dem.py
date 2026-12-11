@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
-from rasterio.windows import from_bounds
+from rasterio.windows import Window, from_bounds
 from affine import Affine
 from scipy.ndimage import map_coordinates
 
@@ -199,7 +199,12 @@ class Mosaic:
                 if min(lon1, r) <= max(lon0, l) or min(lat1, t) <= max(lat0, b):
                     continue
                 w = from_bounds(max(lon0, l), max(lat0, b), min(lon1, r), min(lat1, t), ds.transform)
-                w = w.round_offsets().round_lengths()
+                col0, row0 = max(0, math.floor(w.col_off)), max(0, math.floor(w.row_off))
+                col1 = min(ds.width, math.ceil(w.col_off + w.width))
+                row1 = min(ds.height, math.ceil(w.row_off + w.height))
+                if col1 <= col0 or row1 <= row0:
+                    continue
+                w = Window(col0, row0, col1 - col0, row1 - row0)
                 tr = ds.window_transform(w)
                 factor = (rdeg / abs(ds.transform.a)) if rdeg else 1.0
                 if factor > 1.5:
@@ -207,7 +212,7 @@ class Mosaic:
                     m = ds.read(1, window=w, out_shape=(oh, ow), masked=True,
                                 resampling=Resampling.average)
                     arr = m.astype(np.float32).filled(np.nan)
-                    tr = tr * Affine.scale(w.width / ow, w.height / oh)
+                    tr = tr @ Affine.scale(w.width / ow, w.height / oh)
                 else:
                     arr = ds.read(1, window=w, boundless=True, fill_value=np.nan).astype(np.float32)
                     nd = ds.nodata

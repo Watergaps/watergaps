@@ -58,3 +58,15 @@ def test_missing_tile_reads_as_no_data(tmp_path):
     m = Mosaic(st, 0.5, 0.2, 1.5, 0.8)
     z = m.sample(np.array([0.5, 1.5]), np.array([0.5, 0.5]))
     assert np.isfinite(z[0]) and np.isnan(z[1])
+
+
+def test_averaged_mosaic_clips_sliver_at_tile_edge(tmp_path):
+    """A box grazing the last fraction of a pixel on a tile's east or south edge must not
+    round col_off/row_off to ds.width/ds.height and fail RasterIO()."""
+    st = _store(tmp_path, {(0, 0): plane, (0, 1): plane, (1, 0): plane})
+    # Tile (0, 0) east edge is at 1 - PX/2; grazing 0.2 px inside it used to round col_off to width
+    m_east = Mosaic(st, 1 - 0.7 * PX, 0.2, 1.4, 0.8, res_deg=3 * PX)
+    assert np.isfinite(m_east.sample(np.array([1.1]), np.array([0.5]))[0])
+    # Tile (1, 0) south edge is at 1 + PX/2; grazing 0.2 px inside it used to round row_off to height
+    m_south = Mosaic(st, 0.2, 0.6, 0.8, 1 + 0.7 * PX, res_deg=3 * PX)
+    assert np.isfinite(m_south.sample(np.array([0.5]), np.array([0.8]))[0])
