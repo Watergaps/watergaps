@@ -206,6 +206,31 @@ test('the search: a TD reach near the place found opens as if clicked; the place
   await expect(page.locator('#wgp-td')).toHaveText('TD 1 - 1 - 6');
 });
 
+test('a click on an upstream or downstream point on a TD reach shows both the reach and the point attributes', async ({ page }) => {
+  await page.goto(url(null)); await ready(page);
+  await place(page, [
+    reach(TD6, R1),
+    ['Points downstream of PP', { TD_INDEX_NO: TD6, STREAM_INDEX_NO: R1, RIVER_NAME: 'Down River', ELEVATION: 165, PP_RELAT: 'Downstream', COMB_HYDROL_LITHOL: 'Metamorphics', TECTONIC_SETTING: 'Orogenic belt', DATABASE_INDEX_NO: 'DN-' + TD6 }],
+  ]);
+  await click(page);
+  await page.locator('#wgp-tabs button[data-v=det]').click();
+  await expect(page.locator('#wgp-det')).toContainText('Downstream point 165 m asl');
+  await expect(page.locator('#wgp-det')).toContainText('Metamorphics');
+  await expect(page.locator('#wgp-det')).toContainText('Orogenic belt');
+  await page.locator('#wgp-det summary').click();
+  await expect(page.locator('#wgp-det')).toContainText('TD reach');
+  await expect(page.locator('#wgp-det')).toContainText('Point downstream of PP');
+  await expect(page.locator('#wgp-det')).toContainText('DN-' + TD6);
+  // same for an upstream point
+  await page.evaluate(([td, r]) => WGProfile.pick([
+    { layer: 'TD reach', props: { TD_INDEX_NO: td, STREAM_INDEX_NO: r, RIVER_NAME: 'Down River', ID_METHOD: 'REM algorithm' } },
+    { layer: 'Points upstream of PP', props: { TD_INDEX_NO: td, STREAM_INDEX_NO: r, RIVER_NAME: 'Down River', ELEVATION: 310, PP_RELAT: 'Upstream', DATABASE_INDEX_NO: 'UP-' + td } },
+  ]), [TD6, R1]);
+  await expect(page.locator('#wgp-det')).toContainText('Upstream point 310 m asl');
+  await expect(page.locator('#wgp-det')).toContainText('Point upstream of PP');
+  await expect(page.locator('#wgp-det')).toContainText('UP-' + TD6);
+});
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   test('a tap on a TD opens the tray on Profile, the first tab; then Details', async ({ page }) => {

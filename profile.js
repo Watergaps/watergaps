@@ -2447,8 +2447,14 @@
   // attributes) with the TD chosen (marked on the profile);
   // several TDs give a list to choose from first. Another feature opens its river if it has
   // a profile, else the Details tab alone.
-  var det = null;   // {td, river, reach, pp} or {river, other}: the attributes of what was tapped
-  var KIND = function (title) { return /^TD reach$/.test(title) ? 'reach' : /^Pour points/.test(title) ? 'pp' : 'other'; };
+  var det = null;   // {td, river, reach, pp, up, down} or {river, other}: the attributes of what was tapped
+  var KIND = function (title) {
+    return /^TD reach$/.test(title) ? 'reach'
+      : /^Pour points/.test(title) ? 'pp'
+      : /^Points upstream/.test(title) ? 'up'
+      : /^Points downstream/.test(title) ? 'down'
+      : 'other';
+  };
   function clean(p) { var o = {}; for (var k in p) if (k !== 'geometry' && k !== 'id' && p[k] != null && String(p[k]).trim() !== '') o[k] = p[k]; return o; }
   function selTD() { return ppSel && ppSel.kind === 'pp' ? ppSel.r.id : null; }
   function ppFor(td) {
@@ -2517,7 +2523,7 @@
     seq++; currentId = null; D = null; ppSel = null; if (mapSrc) mapSrc.clear(); hoverDot = null;
     if (LAB) { lab.seq++; lab.items = []; labClear(); labTrace(); }
     clearSvgs(); root.classList.remove('picking'); root.classList.add('open', 'no-prof');
-    var pr = det.other || det.reach || det.pp || {};
+    var pr = det.other || det.reach || det.pp || det.up || det.down || {};
     document.getElementById('wgp-title').textContent = riverName(pr.RIVER_NAME || pr.NAME, null, pr.MAIN_RIV_NAME);
     document.getElementById('wgp-sub').textContent = '';
     syncSel(); syncList(); seaReset(); riseShow();
@@ -2529,7 +2535,7 @@
     var box = document.getElementById('wgp-pick');
     box.innerHTML = '<div class="hd">' + gs.length + ' TDs here' + (D ? ' <button data-back="1">Back to the profile</button>' : '') + '</div>' +
       gs.map(function (g, n) {
-        var pr = g.reach || g.pp || {};
+        var pr = g.reach || g.pp || g.up || g.down || {};
         return '<button class="opt" data-n="' + n + '"><b>TD ' + esc(C.tdName(g.td)) + '</b> · ' + esc(riverName(pr.RIVER_NAME, null, pr.MAIN_RIV_NAME)) +
           '<span>' + esc([pr.ID_METHOD, pr.MAIN_BAS_NAME && pr.MAIN_BAS_NAME + ' basin'].filter(Boolean).join(' · ')) + '</span></button>';
       }).join('');
@@ -2580,20 +2586,25 @@
       if (basin || cont) l1.push(esc([basin, cont].filter(Boolean).join(', ')));
     };
     if (td) {
-      var p = tdProps(td), pr = Object.assign({}, p.pp || {}, p.reach || {});
+      var p = tdProps(td), pr = Object.assign({}, p.down || {}, p.up || {}, p.pp || {}, p.reach || {});
       var r = ppFor(td) && ppFor(td).r;
       name = pr.RIVER_NAME || (D && D.meta && D.meta.RIVER_NAME) || 'Unnamed river'; id = td;
       l1.push('<span class="td">TD ' + esc(C.tdName(td)) + '</span>'); where(pr);
       if (r && r.from != null && r.to != null) fact('Reach', fmtKm(r.to - r.from) + ' (km ' + Math.round(r.from).toLocaleString() + '–' + Math.round(r.to).toLocaleString() + ')');
       if (p.pp && p.pp.ELEVATION != null && isFinite(+p.pp.ELEVATION)) fact('Pour point', fmt(+p.pp.ELEVATION) + ' asl');
+      if (p.up && p.up.ELEVATION != null && isFinite(+p.up.ELEVATION)) fact('Upstream point', fmt(+p.up.ELEVATION) + ' asl');
+      if (p.down && p.down.ELEVATION != null && isFinite(+p.down.ELEVATION)) fact('Downstream point', fmt(+p.down.ELEVATION) + ' asl');
       fact('Found by', pr.ID_METHOD || (r && r.method));
       fact('Dam', pr.DAM_NAME);
       fact('Rock', pr.COMB_HYDROL_LITHOL);
       fact('Tectonics', pr.TECTONIC_SETTING);
       if (+pr.ENDORHEIC === 1) l2.push('ends inland');
       if (+pr.GLACIAL === 1) l2.push('glacial');
-      raw = (p.reach ? '<h4>TD reach</h4>' + table(p.reach) : '') + (p.pp ? '<h4>Pour point</h4>' + table(p.pp) : '');
-      if (!p.reach && !p.pp) note = 'The dataset\'s fields for this TD come from the map: zoom in to it, or click it there.';
+      raw = (p.reach ? '<h4>TD reach</h4>' + table(p.reach) : '') +
+        (p.pp ? '<h4>Pour point</h4>' + table(p.pp) : '') +
+        (p.up ? '<h4>Point upstream of PP</h4>' + table(p.up) : '') +
+        (p.down ? '<h4>Point downstream of PP</h4>' + table(p.down) : '');
+      if (!p.reach && !p.pp && !p.up && !p.down) note = 'The dataset\'s fields for this TD come from the map: zoom in to it, or click it there.';
     } else if (det && det.other && (!D || det.river === currentId)) {
       var o = det.other; name = o.RIVER_NAME || o.NAME || 'Unnamed'; id = o.DATABASE_INDEX_NO || o.TD_INDEX_NO || o.STREAM_INDEX_NO || '';
       where(o);
@@ -2607,10 +2618,13 @@
       fact('TDs', ((D.td && D.td.reaches) || []).length);
       note = 'No TD chosen: click one on the map, or step to one with ← →.';
       raw = '<h4>River</h4>' + table(m);
-    } else if (det && (det.reach || det.pp)) {
-      var q = Object.assign({}, det.pp || {}, det.reach || {}); name = q.RIVER_NAME || 'Unnamed river'; id = det.td;
+    } else if (det && (det.reach || det.pp || det.up || det.down)) {
+      var q = Object.assign({}, det.down || {}, det.up || {}, det.pp || {}, det.reach || {}); name = q.RIVER_NAME || 'Unnamed river'; id = det.td;
       l1.push('<span class="td">TD ' + esc(C.tdName(det.td)) + '</span>'); where(q);
-      raw = (det.reach ? '<h4>TD reach</h4>' + table(det.reach) : '') + (det.pp ? '<h4>Pour point</h4>' + table(det.pp) : '');
+      raw = (det.reach ? '<h4>TD reach</h4>' + table(det.reach) : '') +
+        (det.pp ? '<h4>Pour point</h4>' + table(det.pp) : '') +
+        (det.up ? '<h4>Point upstream of PP</h4>' + table(det.up) : '') +
+        (det.down ? '<h4>Point downstream of PP</h4>' + table(det.down) : '');
     }
     if (!name) { box.innerHTML = ''; fitDet(); return; }
     box.innerHTML = '<div class="top"><div class="sum"><div class="l1"><b>' + esc(name) + '</b>' + (l1.length ? ' · ' + l1.join(' · ') : '') + '</div>' +
