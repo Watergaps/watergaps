@@ -229,6 +229,15 @@ test('a click on an upstream or downstream point on a TD reach shows both the re
   await expect(page.locator('#wgp-det')).toContainText('Upstream point 310 m asl');
   await expect(page.locator('#wgp-det')).toContainText('Point upstream of PP');
   await expect(page.locator('#wgp-det')).toContainText('UP-' + TD6);
+  // even if a TD reach has no pour point in the profile JSON (pp: null), clicking its point still shows its TD & point details
+  const NO_PP = '1 - 1 - 99 - Poss TD';
+  await page.evaluate(([td, r]) => WGProfile.pick([
+    { layer: 'TD reach', props: { TD_INDEX_NO: td, STREAM_INDEX_NO: r, RIVER_NAME: 'Down River', ID_METHOD: 'REM algorithm' } },
+    { layer: 'Points downstream of PP', props: { TD_INDEX_NO: td, STREAM_INDEX_NO: r, RIVER_NAME: 'Down River', ELEVATION: 140, PP_RELAT: 'Downstream', DATABASE_INDEX_NO: 'DN-' + td } },
+  ]), [NO_PP, R1]);
+  await expect(page.locator('#wgp-td')).toHaveText('TD 1 - 1 - 99');
+  await expect(page.locator('#wgp-det')).toContainText('Downstream point 140 m asl');
+  await expect(page.locator('#wgp-det')).toContainText('DN-' + NO_PP);
 });
 
 test.describe('phone', () => {

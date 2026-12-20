@@ -485,7 +485,7 @@
   var seq = 0, currentId = null;  // latest request wins if clicks outrun the network
   function open(id, st) {
     if (!id) return;
-    var my = ++seq; currentId = id; restore = st || null; ppSel = null;
+    var my = ++seq; currentId = id; restore = st || null; ppSel = null; tdSel = null;
     var wasOpen = root.classList.contains('open') && !!D;
     if (!root.classList.contains('open') || (st && st.keepMap)) trayFull();
     root.classList.remove('no-prof', 'picking'); if (!(st && st.td) && !(det && det.river === id)) det = null;
@@ -508,7 +508,8 @@
       D = C.expand(d); BARS = C.relBars(D);
       var ui = restore; restore = null;
       view = C.viewFor(D.s_km, ui && ui.x);       // the link's profile zoom, if it is within the river
-      ppSel = ui && ui.td ? ppFor(ui.td) : null;   // the TD tapped on the map (or the link's)
+      tdSel = ui && ui.td || null;
+      ppSel = tdSel ? ppFor(tdSel) : null;   // the TD tapped on the map (or the link's)
       var m = d.meta || {};
       document.getElementById('wgp-title').textContent = riverName(m.RIVER_NAME || m.NAME, null, m.MAIN_RIV_NAME);
       setSub();
@@ -547,7 +548,7 @@
     seq++; currentId = null; restore = null;
     // the river stays marked on the map (until another opens): only the readout's dot and line go
     root.classList.remove('open', 'no-prof', 'picking'); syncList(); if (mapSrc) mapSrc.clear(); hoverDot = null; D = null;
-    ppSel = null; det = null;
+    ppSel = null; tdSel = null; det = null;
     if (LAB) { lab.seq++; lab.items = []; labClear(); labTrace(); }
     seaReset(); riseShow();
   }
@@ -2220,6 +2221,7 @@
       it.S.forEach(function (s, j) { var d = Math.abs(s - s0); if (d <= tol && it.Q.sd[j] != null && (!best || d < best.d)) best = { it: it, j: j, d: d }; });
     });
     if (!best) { toast(lab.items.length ? 'No flood test here: it covers about 60 km above to 40 km below each pour point' : 'No lake data on this river'); return; }
+    tdSel = null;
     ppSel = { s: best.it.S[best.j], kind: 'lab', key: 'lab|' + best.it.r.id + '|' + best.j };   // ← / → go on from here
     labPick(best.it, best.j);
   }
@@ -2394,7 +2396,7 @@
   // ← the next pour point upstream, → downstream: the dataset's (red dots) and, in the lab view,
   // the discovered ones (diamonds; going to one floods its lake). The profile pans to keep it in
   // view (at the same zoom), the map centres on it, and the tip shows the heights there.
-  var ppSel = null;   // {s, kind: 'pp' | 'lab', key, ...}
+  var ppSel = null, tdSel = null;   // {s, kind: 'pp' | 'lab', key, ...}; tdSel keeps the TD id even if r.pp is null
   function ppList() {
     var out = [];
     ((D && D.td && D.td.reaches) || []).forEach(function (r) { if (r.pp != null) out.push({ s: r.pp, kind: 'pp', key: 'pp|' + r.id, r: r }); });
@@ -2416,7 +2418,7 @@
     goPP(next);
   }
   function goPP(p) {
-    ppSel = p; syncSel();
+    ppSel = p; tdSel = p.kind === 'pp' ? p.r.id : null; syncSel();
     var w = view[1] - view[0], a = D.s_km[0], b = D.s_km[D.s_km.length - 1];
     if (p.s < view[0] + w * 0.05 || p.s > view[1] - w * 0.05) {
       var lo = Math.max(a, Math.min(b - w, p.s - w / 2)); view = [lo, Math.min(b, lo + w)];
@@ -2456,7 +2458,7 @@
       : 'other';
   };
   function clean(p) { var o = {}; for (var k in p) if (k !== 'geometry' && k !== 'id' && p[k] != null && String(p[k]).trim() !== '') o[k] = p[k]; return o; }
-  function selTD() { return ppSel && ppSel.kind === 'pp' ? ppSel.r.id : null; }
+  function selTD() { return ppSel && ppSel.kind === 'pp' ? ppSel.r.id : tdSel; }
   function ppFor(td) {
     var r = ((D && D.td && D.td.reaches) || []).find(function (x) { return x.id === td; });
     return r && r.pp != null ? { s: r.pp, kind: 'pp', key: 'pp|' + r.id, r: r } : null;
@@ -2473,7 +2475,7 @@
   function selectTD(td) {
     if (!D) return;
     var p = td ? ppFor(td) : null;
-    ppSel = p;
+    ppSel = p; tdSel = td || null;
     if (p && view && (p.s < view[0] || p.s > view[1])) {
       var w = view[1] - view[0], a = D.s_km[0], b = D.s_km[D.s_km.length - 1], lo = Math.max(a, Math.min(b - w, p.s - w / 2));
       view = [lo, Math.min(b, lo + w)];
@@ -2520,7 +2522,7 @@
   }
   // the Details tab alone: a feature whose river has no profile
   function openInfo() {
-    seq++; currentId = null; D = null; ppSel = null; if (mapSrc) mapSrc.clear(); hoverDot = null;
+    seq++; currentId = null; D = null; ppSel = null; tdSel = null; if (mapSrc) mapSrc.clear(); hoverDot = null;
     if (LAB) { lab.seq++; lab.items = []; labClear(); labTrace(); }
     clearSvgs(); root.classList.remove('picking'); root.classList.add('open', 'no-prof');
     var pr = det.other || det.reach || det.pp || det.up || det.down || {};
@@ -2587,7 +2589,7 @@
     };
     if (td) {
       var p = tdProps(td), pr = Object.assign({}, p.down || {}, p.up || {}, p.pp || {}, p.reach || {});
-      var r = ppFor(td) && ppFor(td).r;
+      var r = ((D && D.td && D.td.reaches) || []).find(function (x) { return x.id === td; });
       name = pr.RIVER_NAME || (D && D.meta && D.meta.RIVER_NAME) || 'Unnamed river'; id = td;
       l1.push('<span class="td">TD ' + esc(C.tdName(td)) + '</span>'); where(pr);
       if (r && r.from != null && r.to != null) fact('Reach', fmtKm(r.to - r.from) + ' (km ' + Math.round(r.from).toLocaleString() + '–' + Math.round(r.to).toLocaleString() + ')');
