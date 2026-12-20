@@ -125,6 +125,13 @@ test('the layers panel: open at the start, in line with the search, above everyt
   await page.keyboard.press('Escape');
   await expect(page.locator('.layer-switcher .panel')).toBeHidden();
   await expect(page.locator('#wgp')).toHaveClass(/open/);                       // Esc closed the panel, not the tray
+  // clicking the search button while the overlays card is open closes overlays and opens search
+  await page.locator('.layer-switcher button').click();
+  await expect(page.locator('.layer-switcher .panel')).toBeVisible();
+  await page.locator('#search-btn').click();
+  await expect(page.locator('.layer-switcher .panel')).toBeHidden();
+  await expect(page.locator('#search-input')).toBeVisible();
+  await expect(page.locator('#search-input')).toBeFocused();
 });
 
 test('another TD of the open river: only the choice changes', async ({ page }) => {
